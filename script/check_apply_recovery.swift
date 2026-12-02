@@ -11,9 +11,9 @@ actor CoreRunner {
     var failure: String?
     init(binary: URL,home: URL,secret: String,geoPolicy: URL? = nil) { self.home = home; self.secret = secret }
     func setFailure(_ value: String) { failure = value }
-    func prepare(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy],ruleSubscriptions: [RuleSubscriptionSnapshot]) throws -> (String,URL) {
+    func prepare(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy],ruleSubscriptions: [RuleSubscriptionSnapshot],singleGroup: Bool = false) throws -> (String,URL) {
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:true)
-        let yaml = try ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret)
+        let yaml = try ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret,singleGroup:singleGroup)
         let file = home.appendingPathComponent("candidate.yaml")
         try yaml.write(to:file,atomically:true,encoding:.utf8)
         return (yaml,file)

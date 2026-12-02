@@ -19,12 +19,12 @@ actor CoreRunner {
         preparation = LumaRouteCore.CoreRunner(binary:binary,home:home,secret:secret,geoPolicy:geoPolicy)
     }
     func configure(_ value: String,delay: UInt64 = 0) { phase = value; self.delay = delay }
-    func prepare(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = []) throws -> (String,URL) {
-        let yaml = try ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret)
+    func prepare(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = [],singleGroup: Bool = false) throws -> (String,URL) {
+        let yaml = try ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret,singleGroup:singleGroup)
         return (yaml,home.appendingPathComponent("candidate.yaml"))
     }
-    func prepareWithMetadata(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = []) async throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
-        return try await preparation.prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions)
+    func prepareWithMetadata(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = [],singleGroup: Bool = false) async throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
+        return try await preparation.prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup)
     }
     func validate(file: URL) async throws {
         enteredValidation = true

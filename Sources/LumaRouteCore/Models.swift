@@ -243,7 +243,7 @@ public struct LogEntry: Codable, Identifiable, Sendable {
 }
 public enum Redactor {
     private static let expressions: [NSRegularExpression] = [
-        #"(?i)((?:https?|ssr?|vmess|vless|trojan|hysteria2?|hy2|tuic|socks5?|snell|wireguard|anytls)://)[^\s\"']+"#,
+        #"(?i)((?:https?|ssr?|vmess|vless|trojan|hysteria2?|hy2|tuic|socks(?:5h?)?|snell|wireguard|anytls)://)[^\s\"']+"#,
         #"(?i)(authorization[\s\"']*[:=][\s\"']*(?:(?:bearer|basic)\s+)?)[^\s\"',]+"#,
         #"(?i)((?:password|passwd|secret|token|uuid|private-key|client-id|access_token|auth-str|auth|psk)[\s\"']*[:=][\s\"']*)[^\s\",}]+"#
     ].map { try! NSRegularExpression(pattern:$0) }

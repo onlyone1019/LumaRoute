@@ -10,24 +10,33 @@ struct ImportSubscriptionSheet:View {
     @State var downloadRoute: SubscriptionDownloadRoute = .direct
     @State var importing=false
     @State var failure:String?
+    private var link: String { address.trimmingCharacters(in:.whitespacesAndNewlines) }
+    private var isSOCKS5: Bool { SOCKS5NodeLink.matches(link) }
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
             Text("添加订阅").font(.title2.bold())
             TextField("名称",text:$name).textFieldStyle(LumaTextFieldStyle())
-            TextField("订阅链接",text:$address).textFieldStyle(LumaTextFieldStyle())
-            Text("完整订阅链接仅保存在本机，不随普通备份导出").font(.caption).foregroundStyle(.secondary)
-            SubscriptionDownloadRouteField(value:$downloadRoute)
-            SubscriptionUserAgentField(value:$userAgent)
+            TextField("订阅链接或 SOCKS5 链接",text:$address).textFieldStyle(LumaTextFieldStyle())
+            if isSOCKS5 {
+                Text("保存为本地节点，可用于组合订阅。普通备份会包含节点的认证信息。").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("完整订阅链接仅保存在本机，不随普通备份导出").font(.caption).foregroundStyle(.secondary)
+                SubscriptionDownloadRouteField(value:$downloadRoute)
+                SubscriptionUserAgentField(value:$userAgent)
+            }
             if let failure { SubscriptionFailureMessage(message:failure) }
             HStack { Spacer(); Button("取消") { dismiss() }; Button("导入") {
                 importing=true
                 store.perform {
                     defer { importing=false }
-                    do { failure=nil; try await store.importRemote(name:name,url:address.trimmingCharacters(in:.whitespacesAndNewlines),userAgent:userAgent,downloadRoute:downloadRoute); dismiss() }
-                    catch { failure=Redactor.clean(error.localizedDescription) }
+                    do {
+                        failure=nil
+                        try await store.importSubscription(name:name,link:link,userAgent:userAgent,downloadRoute:downloadRoute)
+                        dismiss()
+                    } catch { failure=Redactor.clean(error.localizedDescription) }
                 }
-            }.buttonStyle(.borderedProminent).disabled(address.isEmpty || importing) }
-            if importing { ProgressView("正在下载并校验订阅…") }
+            }.buttonStyle(.borderedProminent).disabled(link.isEmpty || importing) }
+            if importing { ProgressView(isSOCKS5 ? "正在校验节点…" : "正在下载并校验订阅…") }
         }.padding(26).frame(width:520).disabled(store.busy)
     }
 }

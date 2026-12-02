@@ -3,7 +3,7 @@ import XCTest
 
 final class RedactorTests: XCTestCase {
     func testSubscriptionSchemesKeepTheirPrefixAndHideCredentials() {
-        for scheme in ["http","https","ss","ssr","vmess","vless","trojan","hysteria","hysteria2","hy2","tuic","socks","socks5","snell","wireguard","anytls"] {
+        for scheme in ["http","https","ss","ssr","vmess","vless","trojan","hysteria","hysteria2","hy2","tuic","socks","socks5","socks5h","snell","wireguard","anytls"] {
             XCTAssertEqual(Redactor.clean("中文 \(scheme)://user:credential@example.org/sub?token=private 结束"),"中文 \(scheme)://[已隐藏] 结束",scheme)
         }
         XCTAssertEqual(Redactor.clean("HTTPS://example.org/private"),"HTTPS://[已隐藏]")

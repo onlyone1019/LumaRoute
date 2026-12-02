@@ -731,6 +731,14 @@ final class AppStore: ObservableObject {
             delay = min(delay*2,16)
         }
     }
+    func importSubscription(name: String,link: String,userAgent: String,downloadRoute: SubscriptionDownloadRoute) async throws {
+        if SOCKS5NodeLink.matches(link) {
+            let node = try SOCKS5NodeLink.configuration(from:link,name:name)
+            try await importLocalProfile(name:node.name,content:node.content)
+        } else {
+            try await importRemote(name:name,url:link,userAgent:userAgent,downloadRoute:downloadRoute)
+        }
+    }
     func importRemote(name: String,url: String,userAgent: String = "",downloadRoute: SubscriptionDownloadRoute = .direct) async throws {
         let agent = try SubscriptionFetcher.normalizedUserAgent(userAgent)
         let download = try await SubscriptionFetcher.fetch(url,userAgent:agent,versionInfo:subscriptionVersionInfo,route:downloadRoute,localProxyPort:coreReady ? database.settings.mixedPort:nil)
@@ -747,8 +755,11 @@ final class AppStore: ObservableObject {
     func importFile(_ url: URL) async throws {
         let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
         let content = try await Task.detached(priority:.userInitiated) { try String(contentsOf:url,encoding:.utf8) }.value
+        try await importLocalProfile(name:url.deletingPathExtension().lastPathComponent,content:content)
+    }
+    private func importLocalProfile(name: String,content: String) async throws {
         let metadata = try await validateSource(content)
-        var profile = Profile(name:url.deletingPathExtension().lastPathComponent,isRemote:false)
+        var profile = Profile(name:name,isRemote:false)
         profile.nodeCount = metadata.nodeCount; profile.lastUpdated = Date()
         try await commitImportedProfile(profile,content:content,address:nil)
     }

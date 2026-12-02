@@ -26,12 +26,20 @@ public struct SubscriptionDomainRoute: Codable, Equatable, Identifiable, Sendabl
 
 /// A composition is a local profile. Its member subscriptions remain ordinary
 /// profiles, so existing single-profile selection, scoped overlays and backups work.
+public enum CompositionMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case rules, singleGroup
+    public var id: Self { self }
+    public var label: String { self == .rules ? "规则分流":"单组模式" }
+}
+
 public struct SubscriptionComposition: Codable, Equatable, Sendable {
+    public var mode: CompositionMode = .rules
     public var profileIDs: [UUID] = []
     public var baseProfileID: UUID?
     public var fallbackProfileID: UUID?
     public var domainRoutes: [SubscriptionDomainRoute] = []
     public var customRules: [CustomRule] = []
+    public var providerDownloadRoutes: [String:SubscriptionDownloadRoute]? = nil
     public static let aggregateGroup = "聚合节点"
     public static let automaticGroup = "聚合自动"
     public init() {}
@@ -39,9 +47,10 @@ public struct SubscriptionComposition: Codable, Equatable, Sendable {
         let available = Set(profiles.filter { $0.composition == nil }.map(\.id))
         let members = Set(profileIDs)
         guard (2...16).contains(profileIDs.count),members.count == profileIDs.count,members.isSubset(of:available),
-              let baseProfileID,members.contains(baseProfileID),fallbackProfileID.map({members.contains($0)}) ?? true else {
+              let baseProfileID,members.contains(baseProfileID),mode == .singleGroup || (fallbackProfileID.map { members.contains($0) } ?? true) else {
             throw LumaError.message("请选择 2 至 16 个不同订阅，并从中选择基础配置和默认出口；组合不能引用另一个组合")
         }
+        guard mode == .rules else { return }
         guard domainRoutes.count <= 256 else { throw LumaError.message("每个组合最多添加 256 条分流规则") }
         var seen: Set<String> = []
         for route in domainRoutes where route.enabled {
@@ -69,6 +78,7 @@ public struct SubscriptionComposition: Codable, Equatable, Sendable {
     public func group(for id: UUID,profiles: [Profile]) -> String { "订阅 · "+(aliases(profiles:profiles)[id] ?? "已移除") }
     public func routingRules(profiles: [Profile]) throws -> [CustomRule] {
         try validate(profiles:profiles)
+        guard mode == .rules else { return [] }
         return try domainRoutes.filter(\.enabled).map {
             var rule = CustomRule(type:$0.type,payload:try $0.normalizedDomain(),target:$0.target ?? group(for:$0.profileID!,profiles:profiles))
             rule.id = $0.id

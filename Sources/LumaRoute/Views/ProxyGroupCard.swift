@@ -10,7 +10,7 @@ struct ProxyGroupCard: View {
     @State private var sortByDelay = false
     @State private var editingStrategy = false
     var nodes: [ProxyNode] {
-        let items = (group.all ?? []).compactMap { store.proxies[$0] }.filter { filter.includes($0,profile:store.activeProfile?.name) || (!filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)) }
+        let items = (group.all ?? []).compactMap { store.proxies[$0] }.filter { filter.includes($0,profile:store.proxySourceName(for:$0)) || (!filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)) }
         return sortByDelay ? items.sorted { ($0.delay ?? Int.max,$0.name) < ($1.delay ?? Int.max,$1.name) } : items
     }
     var kind: String {
@@ -33,6 +33,8 @@ struct ProxyGroupCard: View {
             if expanded { details }
         }
         .background(LumaPalette.card,in:RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))
+        .onAppear { if store.isSingleGroup { expanded = true } }
+        .onChange(of:store.isSingleGroup) { _,single in if single { expanded = true } }
         .onChange(of:filter.search) { if !filter.search.isEmpty { expanded = true } }
         .sheet(isPresented:$editingStrategy) {
             if let profileID = store.database.activeProfileID {
@@ -51,7 +53,8 @@ struct ProxyGroupCard: View {
                             Text(group.name).font(.system(size:15,weight:.semibold))
                             Text(kind).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary).padding(.horizontal,8).padding(.vertical,3).background(LumaPalette.tile,in:Capsule())
                         }
-                        Text(store.selectionChain(for:group)).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(store.isSingleGroup && group.now == nil ? "请选择出口":store.selectionChain(for:group))
+                            .font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength:0)
                 }.padding(.leading,16).padding(.vertical,13).contentShape(Rectangle())
@@ -61,7 +64,7 @@ struct ProxyGroupCard: View {
                 .frame(minWidth:30,minHeight:24).background(LumaPalette.tile,in:Capsule()).help("此组的候选项数量，包含节点和策略组")
             iconButton("speedometer",help:"测试 \(group.name) 的节点延迟",label:"测速 \(group.name)") { store.testNodes(nodes.filter { !$0.isGroup }) }
                 .disabled(!store.coreReady || store.testRunning)
-            if group.name != "GLOBAL" {
+            if group.name != "GLOBAL" && !store.isSingleGroup {
                 iconButton("slider.horizontal.3",help:"设置 \(group.name) 的自动选择或故障转移策略",label:"策略设置 \(group.name)") { editingStrategy = true }
                     .disabled(store.activeProfile == nil || store.busy)
             }
@@ -79,8 +82,10 @@ struct ProxyGroupCard: View {
                 Text("\(items.count) 个候选项").font(.system(size:12)).foregroundStyle(.secondary)
                 Spacer()
                 Toggle("延迟优先",isOn:$sortByDelay).toggleStyle(.checkbox)
-                Button("使用选中节点") { if let selection { store.select(group:group.name,node:selection) } }
-                    .disabled(selection == nil || !items.contains { $0.name == selection } || !canSelect)
+                if !store.isSingleGroup {
+                    Button("使用选中节点") { if let selection { store.select(group:group.name,node:selection) } }
+                        .disabled(selection == nil || !items.contains { $0.name == selection } || !canSelect)
+                }
             }
             ScrollView {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:220),spacing:8)],spacing:8) {
@@ -93,7 +98,10 @@ struct ProxyGroupCard: View {
         let current = node.name == group.now
         let picked = selection == node.name
         let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
-        return Button { selection = node.name } label: {
+        return Button {
+            if store.isSingleGroup { if canSelect && !current { store.select(group:group.name,node:node.name) } }
+            else { selection = node.name }
+        } label: {
             HStack(spacing:8) {
                 VStack(alignment:.leading,spacing:3) {
                     Text(node.name).font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.middle)
@@ -108,7 +116,8 @@ struct ProxyGroupCard: View {
                 .overlay(shape.stroke(LumaPalette.accent,lineWidth:picked ? 2:0))
                 .contentShape(shape)
         }.buttonStyle(.plain)
-        .simultaneousGesture(TapGesture(count:2).onEnded { if canSelect { store.select(group:group.name,node:node.name) } })
+        .help(node.name)
+        .simultaneousGesture(TapGesture(count:2).onEnded { if canSelect && !store.isSingleGroup { store.select(group:group.name,node:node.name) } })
         .contextMenu {
             Button("使用此节点") { store.select(group:group.name,node:node.name) }.disabled(!canSelect)
             if !node.isGroup { Button("测试延迟") { store.testNodes([node]) } }
@@ -119,6 +128,6 @@ struct ProxyGroupCard: View {
         if current { return "当前使用" }
         if node.alive == false { return "不可用" }
         if node.isGroup { return "策略组 · 跟随策略" }
-        return node.providerName ?? store.activeProfile?.name ?? "配置"
+        return store.proxySourceName(for:node)
     }
 }

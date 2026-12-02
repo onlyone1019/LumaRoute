@@ -44,7 +44,7 @@ struct ConnectionsPage:View {
     private func table(_ snapshot:[LiveConnection])->some View {
         @Bindable var state=state
         return ConnectionTableView(rows:snapshot,selection:$state.selection,sortOrder:$state.sortOrder,
-            targets:store.routingTargets,canCreateRule:!store.busy && store.activeProfile != nil,
+            targets:store.routingTargets,canCreateRule:!store.busy && store.activeProfile != nil && !store.isSingleGroup,
             createRule:{ connection,application,target in createRule(connection,application:application,target:target) })
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .overlay {
@@ -56,6 +56,7 @@ struct ConnectionsPage:View {
         .clipShape(RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))
     }
     private func createRule(_ connection: LiveConnection,application: Bool,target: String? = nil) {
+        guard !store.isSingleGroup else { return }
         do {
             var rule = try application ? RoutingTools.applicationRule(for:connection):RoutingTools.domainRule(for:connection)
             rule.target = target ?? (store.routingTargets.contains(where:{$0.name == connection.policyName}) ? connection.policyName:"DIRECT")

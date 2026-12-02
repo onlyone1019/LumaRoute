@@ -20,18 +20,24 @@ struct ProxiesPage: View {
         store.groups.filter { group in
             (filter.search.isEmpty && filter.region == "全部地区" && filter.source == "全部来源") ||
             (!filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)) ||
-            (group.all ?? []).contains { name in store.proxies[name].map { filter.includes($0,profile:store.activeProfile?.name) } ?? false }
+            (group.all ?? []).contains { name in store.proxies[name].map { filter.includes($0,profile:store.proxySourceName(for:$0)) } ?? false }
         }
     }
     var testCandidates: [ProxyNode] {
         let names = Set(visibleGroups.flatMap { $0.all ?? [] })
-        return names.compactMap { store.proxies[$0] }.filter { !$0.isGroup && filter.includes($0,profile:store.activeProfile?.name) }.sorted { $0.name < $1.name }
+        return names.compactMap { store.proxies[$0] }.filter { !$0.isGroup && filter.includes($0,profile:store.proxySourceName(for:$0)) }.sorted { $0.name < $1.name }
+    }
+    private var sourceNames: [String] {
+        let nodes = store.isSingleGroup
+            ? (store.groups.first?.all ?? []).compactMap { store.proxies[$0] }
+            : store.proxies.values.filter { !$0.isGroup }
+        return Set(nodes.map { store.proxySourceName(for:$0) }).sorted()
     }
     var body: some View {
         VStack(spacing:14) {
-            PageHeader(title:"代理",subtitle:store.database.settings.mode == .global ? "全局模式 · 在 GLOBAL 中选择节点" : "\(store.groups.count) 个策略组 · 按订阅顺序排列") {
+            PageHeader(title:"代理",subtitle:store.isSingleGroup ? "单组模式 · "+store.activeNode : store.database.settings.mode == .global ? "全局模式 · 在 GLOBAL 中选择节点" : "\(store.groups.count) 个策略组 · 按订阅顺序排列") {
                 if tab == "groups" {
-                    SearchField(placeholder:"搜索策略组或节点",text:$filter.search).frame(width:210)
+                    SearchField(placeholder:store.isSingleGroup ? "搜索节点":"搜索策略组或节点",text:$filter.search).frame(width:210)
                     Button("测试全部") { store.testNodes(testCandidates) }.buttonStyle(.borderedProminent).disabled(!store.coreReady || testCandidates.isEmpty)
                 }
             }
@@ -46,14 +52,16 @@ struct ProxiesPage: View {
     private var strategyGroups: some View {
         VStack(spacing:14) {
             HStack {
-                Picker("代理模式",selection:Binding(get:{store.database.settings.mode},set:{store.setMode($0)})) {
-                    ForEach(RouteMode.allCases) { Text($0.label).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                if !store.isSingleGroup {
+                    Picker("代理模式",selection:Binding(get:{store.database.settings.mode},set:{store.setMode($0)})) {
+                        ForEach(RouteMode.allCases) { Text($0.label).tag($0) }
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                }
                 Spacer()
                 LumaPicker("地区",selection:$filter.region,value:filter.region) { Text("全部地区").tag("全部地区"); Text("日本").tag("日本") }.frame(width:150)
                 LumaPicker("来源",selection:$filter.source,value:filter.source) {
                     Text("全部来源").tag("全部来源")
-                    ForEach(Array(Set(store.proxies.values.filter { !$0.isGroup }.map { $0.providerName ?? store.activeProfile?.name ?? "配置" })).sorted(),id:\.self) { Text($0).tag($0) }
+                    ForEach(sourceNames,id:\.self) { Text($0).tag($0) }
                 }.frame(width:180)
             }.controlSize(.regular).padding(.vertical,4)
             if store.groups.isEmpty { EmptyMessage(title:"尚无策略组",detail:"导入并启用订阅后，策略组与节点会显示在这里。") }
@@ -65,7 +73,9 @@ struct ProxiesPage: View {
                     }
                 }
                 HStack {
-                    Text("展开分组查看候选节点；选择其他策略组时保留代理链关系").font(.caption).foregroundStyle(.secondary)
+                    if !store.isSingleGroup {
+                        Text("展开分组查看候选节点；选择其他策略组时保留代理链关系").font(.caption).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     if store.testTotal > 0 {
                         Text("\(store.testRunning ? "测试" : store.testProgress == store.testTotal ? "已完成" : "已停止") \(store.testProgress)/\(store.testTotal)").font(.caption).monospacedDigit()

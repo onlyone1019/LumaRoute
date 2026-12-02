@@ -9,6 +9,16 @@ struct RulesPage:View {
     @State private var adding=false
     @State private var initialized=false
     var body:some View {
+        if store.isSingleGroup {
+            VStack(alignment:.leading,spacing:16) {
+                PageHeader(title:"规则",subtitle:"单组模式使用统一出口") { EmptyView() }
+                EmptyMessage(icon:"arrow.triangle.branch",title:"分流规则已暂停",detail:"从聚合节点选择出口，或切回规则分流组合。",actionTitle:"选择出口") { store.page = .proxies }
+            }
+        } else {
+            ruleEditor
+        }
+    }
+    private var ruleEditor:some View {
         VStack(spacing:16) {
             PageHeader(title:"规则") {
                 if tab == "custom" { Button("添加规则") { draft.append(CustomRule()); tab="custom" }.buttonStyle(.borderedProminent) }

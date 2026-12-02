@@ -10,6 +10,8 @@ public struct ProxyChain: Codable, Equatable, Identifiable, Sendable {
     public var upstreamProvider: String?
     public var landing = ""
     public var landingProvider: String?
+    public var upstreamIdentity: String?
+    public var landingIdentity: String?
     public init() {}
     public var groupName: String { "链式 · " + name }
     public var nodePrefix: String { "链路落地 · " + name + " → " }
@@ -25,6 +27,16 @@ public struct ProxyChain: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum ProxyChainComposer {
+    static func chainedLanding(_ node: [String:Any],name: String,dialer: String) throws -> [String:Any] {
+        guard !["direct","reject","pass","pass-rule","passrule"].contains((node["type"] as? String ?? "").lowercased()) else {
+            throw LumaError.message("落地必须选择代理节点")
+        }
+        var copy = node
+        copy["name"] = name
+        copy["dialer-proxy"] = dialer
+        return copy
+    }
+
     public static func compose(source: String,chains: [ProxyChain],settings: NetworkSettings = NetworkSettings()) throws -> String {
         guard !chains.isEmpty else { return source }
         guard chains.count <= 32,Set(chains.map(\.id)).count == chains.count,
@@ -100,11 +112,7 @@ public enum ProxyChainComposer {
             }
             var group: [String:Any] = ["name":chain.groupName,"type":"select","empty-fallback":"REJECT"]
             if let node = originalNodes.first(where:{$0["name"] as? String == chain.landing}),chain.landingProvider == nil {
-                guard !["direct","reject","pass","pass-rule","passrule"].contains((node["type"] as? String ?? "").lowercased()) else { throw LumaError.message("落地必须选择代理节点") }
-                var copy = node
-                copy["name"] = chain.nodePrefix+chain.landing
-                copy["dialer-proxy"] = dialer
-                nodes.append(copy)
+                nodes.append(try chainedLanding(node,name:chain.nodePrefix+chain.landing,dialer:dialer))
                 group["proxies"] = [chain.nodePrefix+chain.landing]
             } else if let providerName = chain.landingProvider,var provider = originalProviders[providerName] {
                 // Keep provider filters and protocol options intact. Filter the

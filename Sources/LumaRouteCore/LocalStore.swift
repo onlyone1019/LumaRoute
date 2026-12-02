@@ -109,20 +109,30 @@ public final class LocalStore: Sendable {
         }
     }
     public func saveChoiceAsync(group: String,node: String?) async throws {
+        try await io { try self.writeChoice(group:group,node:node) }
+    }
+    private func writeChoice(group: String,node: String?) throws {
+        if let node {
+            try sqlite.execute("INSERT INTO choices(name,node) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET node=excluded.node WHERE node<>excluded.node",[.text(group),.text(node)])
+        } else { try sqlite.execute("DELETE FROM choices WHERE name=?",[.text(group)]) }
+    }
+    public func saveNodeSourcesAsync(profileID: UUID,changes: NodeSourceChanges?,selection: (key:String,value:String?)? = nil) async throws {
+        guard changes != nil || selection != nil else { return }
         try await io {
-            if let node {
-                try self.sqlite.execute("INSERT INTO choices(name,node) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET node=excluded.node WHERE node<>excluded.node",[.text(group),.text(node)])
-            } else { try self.sqlite.execute("DELETE FROM choices WHERE name=?",[.text(group)]) }
+            try self.sqlite.transaction {
+                if let changes { try self.writeNodeSources(changes,profileID:profileID) }
+                if let selection { try self.writeChoice(group:selection.key,node:selection.value) }
+            }
         }
     }
-    public func commitAsync(_ database: AppDatabase,profiles: [UUID:String],subscriptionAddresses: [UUID:String] = [:],ruleContents: [UUID:String] = [:],removingProfiles: [UUID] = []) async throws {
-        try await io { try self.commit(database,profiles:profiles,subscriptionAddresses:subscriptionAddresses,ruleContents:ruleContents,removingProfiles:removingProfiles) }
+    public func commitAsync(_ database: AppDatabase,profiles: [UUID:String],subscriptionAddresses: [UUID:String] = [:],ruleContents: [UUID:String] = [:],removingProfiles: [UUID] = [],nodeSources: [UUID:NodeSourceChanges] = [:]) async throws {
+        try await io { try self.commit(database,profiles:profiles,subscriptionAddresses:subscriptionAddresses,ruleContents:ruleContents,removingProfiles:removingProfiles,nodeSources:nodeSources) }
     }
     public func backupAsync(_ database: AppDatabase,automatic: Bool = false,preserving: URL? = nil) async throws -> URL {
         try await io { try self.backup(database,automatic:automatic,preserving:preserving) }
     }
-    public func commitBackupAsync(_ database: AppDatabase,profiles: [UUID:String],from backup: URL) async throws {
-        try await io { try self.commitBackup(database,profiles:profiles,from:backup) }
+    public func commitBackupAsync(_ database: AppDatabase,profiles: [UUID:String],from backup: URL,nodeSources: [UUID:NodeSourceChanges] = [:]) async throws {
+        try await io { try self.commitBackup(database,profiles:profiles,from:backup,nodeSources:nodeSources) }
     }
     public func profileContentAsync(_ id: UUID) async throws -> String {
         try await io { try self.profileContent(id) }
@@ -136,6 +146,57 @@ public final class LocalStore: Sendable {
         }
         return String(decoding:data,as:UTF8.self)
     }
+    func nodeSourceSnapshot(profileID: UUID,key: String) throws -> Data? {
+        try sqlite.rows("SELECT content FROM profile_contents WHERE profile_id=? AND version=?",
+                        [.text(profileID.uuidString),.text("node-source/"+key)]).first?.first
+    }
+    func hasNodeSourceSnapshot(profileID: UUID,key: String) throws -> Bool {
+        try !sqlite.rows("SELECT 1 FROM profile_contents WHERE profile_id=? AND version=?",
+                         [.text(profileID.uuidString),.text("node-source/"+key)]).isEmpty
+    }
+    private func nodeSourceKeys(profileID: UUID) throws -> [String] {
+        try sqlite.rows("SELECT version FROM profile_contents WHERE profile_id=? AND version GLOB 'node-source/*'",
+                        [.text(profileID.uuidString)]).map { String(String(decoding:$0[0],as:UTF8.self).dropFirst("node-source/".count)) }
+    }
+    private func writeNodeSources(_ changes: NodeSourceChanges,profileID: UUID) throws {
+        for (key,data) in changes.snapshots {
+            try sqlite.execute("INSERT INTO profile_contents(profile_id,version,content) VALUES(?,?,?) ON CONFLICT(profile_id,version) DO UPDATE SET content=excluded.content",
+                               [.text(profileID.uuidString),.text("node-source/"+key),.blob(data)])
+        }
+        if let keep = changes.retainedKeys {
+            for key in try nodeSourceKeys(profileID:profileID) where !keep.contains(key) {
+                try sqlite.execute("DELETE FROM profile_contents WHERE profile_id=? AND version=?",
+                                   [.text(profileID.uuidString),.text("node-source/"+key)])
+            }
+        }
+    }
+    private func currentNodeSourceKeys(_ composition: SubscriptionComposition,profiles: [Profile]) throws -> Set<String> {
+        var keys: Set<String> = []
+        for id in composition.profileIDs {
+            guard let profile = profiles.first(where:{$0.id == id}) else { continue }
+            let document = try ConfigComposer.parse(profileContent(id))
+            for definition in NodeSourceDefinition.definitions(in:document,profile:profile)
+            where composition.mode == .singleGroup || definition.type == "file" {
+                if let key = try definition.snapshotKey() { keys.insert(key) }
+            }
+        }
+        return keys
+    }
+    private func nodeSources(for database: AppDatabase) throws -> [UUID:NodeSourceChanges] {
+        var result: [UUID:NodeSourceChanges] = [:]
+        for profile in database.profiles {
+            guard let composition = profile.composition else { continue }
+            let saved = try nodeSourceKeys(profileID:profile.id)
+            guard !saved.isEmpty else { continue }
+            let keep = try? currentNodeSourceKeys(composition,profiles:database.profiles)
+            var snapshots: [String:Data] = [:]
+            for key in saved where keep?.contains(key) ?? true {
+                snapshots[key] = try nodeSourceSnapshot(profileID:profile.id,key:key)
+            }
+            if !snapshots.isEmpty { result[profile.id] = NodeSourceChanges(snapshots:snapshots) }
+        }
+        return result
+    }
     private func writeProfile(_ content: String,id: UUID) throws {
         guard content.utf8.count <= 8*1024*1024 else { throw LumaError.message("配置超过 8 MB") }
         if let current = try sqlite.rows("SELECT content FROM profile_contents WHERE profile_id=? AND version='current'",[.text(id.uuidString)]).first?.first,
@@ -145,10 +206,18 @@ public final class LocalStore: Sendable {
     }
     public func saveProfile(_ content: String,id: UUID) throws { try sqlite.transaction { try writeProfile(content,id:id) } }
     /// Subscription content, metadata and URL share the same SQLite transaction.
-    public func commit(_ database: AppDatabase,profiles: [UUID:String],subscriptionAddresses: [UUID:String] = [:],ruleContents: [UUID:String] = [:],removingProfiles: [UUID] = []) throws {
+    public func commit(_ database: AppDatabase,profiles: [UUID:String],subscriptionAddresses: [UUID:String] = [:],ruleContents: [UUID:String] = [:],removingProfiles: [UUID] = [],nodeSources: [UUID:NodeSourceChanges] = [:],replaceNodeSources: Bool = false) throws {
         try sqlite.transaction {
             for (id,content) in profiles { try writeProfile(content,id:id) }
             for (revision,content) in ruleContents { try writeRuleContent(content,revision:revision) }
+            if replaceNodeSources { try sqlite.execute("DELETE FROM profile_contents WHERE version GLOB 'node-source/*'") }
+            for (id,changes) in nodeSources { try writeNodeSources(changes,profileID:id) }
+            for profile in database.profiles where profiles[profile.id] != nil {
+                guard let composition = profile.composition,composition.mode == .rules,
+                      try !nodeSourceKeys(profileID:profile.id).isEmpty,
+                      let keep = try? currentNodeSourceKeys(composition,profiles:database.profiles) else { continue }
+                try writeNodeSources(NodeSourceChanges(retainedKeys:keep),profileID:profile.id)
+            }
             try writeDatabase(database)
             for (id,address) in subscriptionAddresses { try secrets.write(address,key:"subscription-\(id.uuidString)") }
             for id in removingProfiles {
@@ -212,7 +281,7 @@ public final class LocalStore: Sendable {
                 var snapshot = database
                 snapshot.settings.allowLAN = false
                 snapshot.settings.lanPassword = ""
-                try target.commit(snapshot,profiles:contents,ruleContents:rules)
+                try target.commit(snapshot,profiles:contents,ruleContents:rules,nodeSources:nodeSources(for:database))
                 for profile in database.profiles {
                     if let row = try sqlite.rows("SELECT content FROM profile_contents WHERE profile_id=? AND version='previous'",[.text(profile.id.uuidString)]).first {
                         try target.sqlite.execute("INSERT INTO profile_contents(profile_id,version,content) VALUES(?,'previous',?)",[.text(profile.id.uuidString),.text(String(decoding:row[0],as:UTF8.self))])
@@ -272,14 +341,17 @@ public final class LocalStore: Sendable {
         }
         return (database,contents)
     }
-    public func commitBackup(_ database: AppDatabase,profiles: [UUID:String],from backup: URL) throws {
+    public func commitBackup(_ database: AppDatabase,profiles: [UUID:String],from backup: URL,nodeSources: [UUID:NodeSourceChanges] = [:]) throws {
         let source = try LocalStore(root:backup,readOnly:true)
         let rules = try source.ruleContentsFor(database)
         for (revision,content) in rules {
             if let existing = try sqlite.rows("SELECT content FROM rule_contents WHERE revision=?",[.text(revision.uuidString)]).first?.first,
                String(decoding:existing,as:UTF8.self) != content { throw LumaError.message("备份中的规则集版本与本机缓存冲突") }
         }
-        try commit(database,profiles:profiles,ruleContents:rules)
+        let snapshots = try source.nodeSources(for:database).merging(nodeSources) { saved,staged in
+            NodeSourceChanges(snapshots:saved.snapshots.merging(staged.snapshots) { _,update in update },retainedKeys:staged.retainedKeys)
+        }
+        try commit(database,profiles:profiles,ruleContents:rules,nodeSources:snapshots,replaceNodeSources:true)
     }
     public func restoreBackup(_ backup: URL) throws -> AppDatabase {
         let (database,contents) = try readBackup(backup)

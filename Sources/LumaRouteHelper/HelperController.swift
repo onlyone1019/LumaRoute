@@ -108,7 +108,7 @@ actor HelperController {
             var ownershipLost = false
             do { try networks[uid]?.verifyOwnership() }
             catch is NetworkOwnershipError { ownershipLost = true }
-            return HelperResponse(success:true,running:await runners[uid]?.running ?? false,canRollbackGeo:try GeoDataUpdates(home:directory.appendingPathComponent("runtime")).canRollback,serviceUID:geteuid(),protocolVersion:1,networkOwnershipLost:ownershipLost)
+            return HelperResponse(success:true,running:await runners[uid]?.running ?? false,canRollbackGeo:try GeoDataUpdates(home:directory.appendingPathComponent("runtime")).canRollback,serviceUID:geteuid(),protocolVersion:1,networkOwnershipLost:ownershipLost,supportsSingleGroup:true)
         case "geo-update", "geo-rollback":
             guard let core = runners[uid],await core.running else { throw LumaError.message("授权内核尚未运行") }
             do { try await core.updateGeoData(rollback:request.action == "geo-rollback") }
@@ -175,7 +175,7 @@ actor HelperController {
             let core = try runners[uid] ?? CoreRunner(binary:updates.binary(for:artifact),home:directory.appendingPathComponent("runtime"),secret:secret,geoPolicy:app.appendingPathComponent("Contents/Resources/GeoData/GeoSite-policy.json"))
             let network = try networks[uid] ?? SystemNetwork(journal:directory.appendingPathComponent("network-journal.plist"))
             networks[uid] = network
-            let (yaml,file) = try await core.prepare(source:request.source,settings:settings,rules:request.rules ?? [],strategies:request.strategies ?? [],ruleSubscriptions:request.ruleSubscriptions ?? [])
+            let (yaml,file) = try await core.prepare(source:request.source,settings:settings,rules:request.rules ?? [],strategies:request.strategies ?? [],ruleSubscriptions:request.ruleSubscriptions ?? [],singleGroup:request.singleGroup == true)
             try await core.validate(file:file)
             if changed { try updates.beginSwitch(to:artifact) }
             do {
@@ -188,7 +188,9 @@ actor HelperController {
                 let api = MihomoAPI(port:settings.controllerPort,secret:secret)
                 guard try await api.version() == artifact.release.version else { throw LumaError.message("授权内核版本与官方发布信息不一致") }
             }
-            try await GroupSelection.restore(request.selections ?? [],api:MihomoAPI(port:settings.controllerPort,secret:secret))
+            if request.singleGroup != true {
+                try await GroupSelection.restore(request.selections ?? [],api:MihomoAPI(port:settings.controllerPort,secret:secret))
+            }
             do {
                 guard !shuttingDown else { throw LumaError.message("后台服务正在退出，已取消网络接管") }
                 try network.apply(settings:settings)

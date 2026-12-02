@@ -70,11 +70,13 @@ extension AppStore {
     }
     func updateDueRuleSubscriptions(at date: Date = Date()) async {
         guard !busy else { return }
-        let due = (database.ruleSubscriptions ?? []).filter { $0.isDue(at:date) }
+        let singleGroups = Set(database.profiles.filter { $0.composition?.mode == .singleGroup }.map(\.id))
+        let due = (database.ruleSubscriptions ?? []).filter { !singleGroups.contains($0.profileID) && $0.isDue(at:date) }
         guard !due.isEmpty else { return }
         for item in due {
             if Task.isCancelled || shuttingDown { return }
-            guard let current = database.ruleSubscriptions?.first(where:{$0.id == item.id}),current.isDue(at:date) else { continue }
+            guard let current = database.ruleSubscriptions?.first(where:{$0.id == item.id}),current.isDue(at:date),
+                  database.profiles.first(where:{$0.id == current.profileID})?.composition?.mode != .singleGroup else { continue }
             try? await updateRuleSubscription(current,background:true)
         }
     }
@@ -111,7 +113,7 @@ extension AppStore {
             await store.cleanRuleSubscriptionCacheAsync(next)
         } catch {
             database = previous
-            if apply { try? await applyConfiguration() }
+            if apply { _ = try? await applyConfiguration() }
             await store.cleanRuleSubscriptionCacheAsync(previous)
             throw error
         }

@@ -4,11 +4,17 @@ import Foundation
 public struct ConfigurationMetadata: Sendable {
     public let nodeCount: Int
     public let groupOrder: [String]
+    public let nodeIdentities: [String:String]
+    public let missingChains: [String]
+    public let defaultOutlet: String?
     private let groups: [GroupSelection]
 
-    init(nodeCount: Int,configuration: [String:Any]) {
+    init(nodeCount: Int,configuration: [String:Any],nodeIdentities: [String:String] = [:],missingChains: [String] = []) {
         self.nodeCount = nodeCount
+        self.nodeIdentities = nodeIdentities
+        self.missingChains = missingChains
         let definitions = configuration["proxy-groups"] as? [[String:Any]] ?? []
+        defaultOutlet = definitions.first { $0["name"] as? String == SingleGroupComposer.group }?["default-selected"] as? String
         groupOrder = definitions.compactMap { $0["name"] as? String }
         let kinds = ["select":"Selector","url-test":"URLTest","fallback":"Fallback"]
         groups = definitions.compactMap { group in

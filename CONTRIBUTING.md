@@ -4,7 +4,7 @@
 
 ## 开发与验证
 
-需要 macOS 14+、Swift 工具链、Python 3 和 Go 1.23+。按 [README](README.md) 构建；只构建使用 `./script/build_and_run.sh --build-only`，避免退出正在运行的应用。完整 Xcode 环境可运行 `swift test`；仅有 CLT 时，XCTest 是否可用取决于本机工具链。
+需要 macOS 14+、Swift 工具链、Python 3 和 Go 1.26.5+。按 [README](README.md) 构建；只构建使用 `./script/build_and_run.sh --build-only`，避免退出正在运行的应用。完整 Xcode 环境可运行 `swift test`；仅有 CLT 时，XCTest 是否可用取决于本机工具链。
 
 PR 请说明解决的问题、变化后的行为、实际执行的检查及尚未验证的内容。涉及管理员服务、网络接管、存储或恢复逻辑时，说明失败时的回滚行为。自动化检查不代表真实订阅、首次授权或 TUN 已通过验收。
 

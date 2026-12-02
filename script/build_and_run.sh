@@ -48,9 +48,17 @@ rm -rf "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
 install -m 644 "$SPARKLE_ROOT/LICENSE" "$APP_BUNDLE/Contents/Resources/Licenses/Sparkle-LICENSE"
 /bin/bash "$ROOT_DIR/script/build_app_icon.sh" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$BUILD_DIR/LumaRoute" "$APP_BUNDLE/Contents/MacOS/LumaRoute"
+GO_ARCH=arm64
+if [ "$ARCH" = x86_64 ]; then GO_ARCH=amd64; fi
+(
+  cd tools/node-source
+  CGO_ENABLED=0 GOOS=darwin GOARCH="$GO_ARCH" go build -mod=readonly -trimpath -ldflags="-s -w" \
+    -o "$APP_BUNDLE/Contents/MacOS/LumaRouteNodeSource" .
+)
+[ "$(/usr/bin/lipo -archs "$APP_BUNDLE/Contents/MacOS/LumaRouteNodeSource")" = "$ARCH" ] || { echo "节点源解码器架构不匹配" >&2; exit 1; }
 cp "$BUILD_DIR/LumaRouteHelper" "$APP_BUNDLE/Contents/Library/LaunchServices/LumaRouteHelper"
 cp "Resources/Core/mihomo-$ARCH" "$APP_BUNDLE/Contents/Resources/mihomo"
-cp Resources/Licenses/* "$APP_BUNDLE/Contents/Resources/Licenses/"
+install -m 644 Resources/Licenses/* "$APP_BUNDLE/Contents/Resources/Licenses/"
 cp Resources/MenuBar/LumaRoute-menu-cat*.png "$APP_BUNDLE/Contents/Resources/"
 # Existing output bundles may still contain the historical third-party icon.
 rm -f "$APP_BUNDLE/Contents/Resources/ClashX-menu-icon@2x.png"
@@ -72,8 +80,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleLocalizations</key><array><string>zh_CN</string></array>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.1.22</string>
-<key>CFBundleVersion</key><string>52</string>
+<key>CFBundleShortVersionString</key><string>0.1.23</string>
+<key>CFBundleVersion</key><string>53</string>
 <key>NSHumanReadableCopyright</key><string>Copyright © 2026 onlyone1019</string>
 <key>LSUIElement</key><false/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -128,6 +136,7 @@ if [ "$IDENTITY" != '-' ]; then
   /usr/bin/codesign --force --options runtime --sign "$IDENTITY" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
 fi
 /usr/bin/codesign --force --sign "$IDENTITY" --identifier app.lumaroute.core "$APP_BUNDLE/Contents/Resources/mihomo"
+/usr/bin/codesign --force --options runtime --sign "$IDENTITY" --identifier app.lumaroute.node-source "$APP_BUNDLE/Contents/MacOS/LumaRouteNodeSource"
 /usr/bin/codesign --force --sign "$IDENTITY" --identifier app.lumaroute.helper "$APP_BUNDLE/Contents/Library/LaunchServices/LumaRouteHelper"
 /usr/bin/codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" "$APP_BUNDLE"
 /usr/bin/codesign --verify --deep --strict "$APP_BUNDLE"

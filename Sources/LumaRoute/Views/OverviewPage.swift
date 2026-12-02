@@ -42,9 +42,12 @@ struct OverviewPage:View {
                 }
                 HStack(spacing:20) {
                     Text("代理模式").foregroundStyle(.secondary)
-                    Picker("代理模式",selection:Binding(get:{store.database.settings.mode},set:{store.setMode($0)})) {
-                        ForEach(RouteMode.allCases) { Text($0.label).tag($0) }
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    if store.isSingleGroup { Text("单组模式") }
+                    else {
+                        Picker("代理模式",selection:Binding(get:{store.database.settings.mode},set:{store.setMode($0)})) {
+                            ForEach(RouteMode.allCases) { Text($0.label).tag($0) }
+                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                    }
                     Spacer(minLength:0)
                     Toggle("系统代理",isOn:Binding(get:{store.database.settings.systemProxy},set:{store.setNetwork(systemProxy:$0)})).toggleStyle(.switch)
                     Toggle("TUN 模式",isOn:Binding(get:{store.database.settings.tun},set:{store.setNetwork(tun:$0)})).toggleStyle(.switch)
@@ -62,7 +65,7 @@ struct OverviewPage:View {
                     Text(leafNode?.name ?? store.activeNode).font(.system(size:16,weight:.semibold)).lineLimit(1)
                     HStack(spacing:8) {
                         if let delay = leafNode?.delay { LatencyChip(delay:delay) }
-                        Text(store.database.settings.mode.label+"模式").font(.system(size:12)).foregroundStyle(.secondary)
+                        Text(store.isSingleGroup ? "单组模式":store.database.settings.mode.label+"模式").font(.system(size:12)).foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength:0)

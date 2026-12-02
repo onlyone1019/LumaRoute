@@ -128,15 +128,17 @@ extension SubscriptionDomainRoute {
 }
 
 extension SubscriptionComposition {
-    enum CodingKeys: String, CodingKey { case profileIDs, baseProfileID, fallbackProfileID, domainRoutes, customRules }
+    enum CodingKeys: String, CodingKey { case mode, profileIDs, baseProfileID, fallbackProfileID, domainRoutes, customRules, providerDownloadRoutes }
     public init(from decoder: Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy:CodingKeys.self)
+        mode = try values.decodeIfPresent(CompositionMode.self,forKey:.mode) ?? .rules
         profileIDs = try values.decodeIfPresent([UUID].self,forKey:.profileIDs) ?? profileIDs
         baseProfileID = try values.decodeIfPresent(UUID.self,forKey:.baseProfileID)
         fallbackProfileID = try values.decodeIfPresent(UUID.self,forKey:.fallbackProfileID)
         domainRoutes = try values.decodeIfPresent([SubscriptionDomainRoute].self,forKey:.domainRoutes) ?? domainRoutes
         customRules = try values.decodeIfPresent([CustomRule].self,forKey:.customRules) ?? customRules
+        providerDownloadRoutes = try values.decodeIfPresent([String:SubscriptionDownloadRoute].self,forKey:.providerDownloadRoutes)
     }
 }
 

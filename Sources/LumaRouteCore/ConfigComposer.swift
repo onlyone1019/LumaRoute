@@ -43,10 +43,10 @@ public enum ConfigComposer {
         if let raw = config["_lumaroute_raw_provider"] as? String { return raw.split(whereSeparator: \.isNewline).count }
         return (config["proxies"] as? [Any])?.count ?? 0
     }
-    public static func compose(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = []) throws -> String {
-        try composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:resourceRoot,strategies:strategies,ruleSubscriptions:ruleSubscriptions).yaml
+    public static func compose(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> String {
+        try composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:resourceRoot,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup).yaml
     }
-    static func composeDocument(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = []) throws -> (yaml: String,configuration: [String:Any],metadata: ConfigurationMetadata) {
+    static func composeDocument(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> (yaml: String,configuration: [String:Any],metadata: ConfigurationMetadata) {
         guard (1024...65535).contains(settings.mixedPort), (1024...65535).contains(settings.controllerPort),
               settings.mixedPort != settings.controllerPort, (1280...9000).contains(settings.mtu),
               ["system", "mixed", "gvisor", "mips"].contains(settings.stack)
@@ -58,6 +58,8 @@ public enum ConfigComposer {
         // Consume internal URI-provider data separately; it is never a core option.
         let raw = config["_lumaroute_raw_provider"] as? String
         let rawProviders = config["_lumaroute_raw_providers"] as? [String:String]
+        let identities = singleGroup ? config[SingleGroupComposer.manifestKey] as? [String:String] ?? [:]:[:]
+        let missingChains = singleGroup ? config[SingleGroupComposer.missingChainsKey] as? [String] ?? []:[]
         config = config.filter { subscriptionKeys.contains($0.key) }
         // Listeners, system integration and file paths belong to LumaRoute.
         config["mixed-port"] = settings.mixedPort
@@ -75,12 +77,12 @@ public enum ConfigComposer {
             // The allow list applies to loopback too, so the macOS system proxy must stay reachable.
             config["lan-allowed-ips"] = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
         }
-        config["mode"] = settings.mode.rawValue
+        config["mode"] = singleGroup ? RouteMode.rule.rawValue:settings.mode.rawValue
         config["ipv6"] = settings.ipv6
         config["log-level"] = "info"
         config["find-process-mode"] = "always"
         config["geo-auto-update"] = false
-        config["profile"] = ["store-selected": true, "store-fake-ip": true]
+        config["profile"] = ["store-selected": !singleGroup, "store-fake-ip": true]
         if let raw, let resourceRoot {
             let directory = resourceRoot.appendingPathComponent("providers")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -112,7 +114,7 @@ public enum ConfigComposer {
             ] }
             if config["rules"] == nil { config["rules"] = ["MATCH,默认代理"] }
         }
-        try applyGroupStrategies(strategies,config:&config,settings:settings)
+        if !singleGroup { try applyGroupStrategies(strategies,config:&config,settings:settings) }
         var tun: [String: Any] = [
             "enable": settings.tun, "stack": settings.stack,
             "auto-route": settings.autoRoute, "auto-detect-interface": settings.autoDetectInterface,
@@ -128,12 +130,12 @@ public enum ConfigComposer {
         if dns["nameserver"] == nil { dns["nameserver"] = ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"] }
         if dns["proxy-server-nameserver"] == nil { dns["proxy-server-nameserver"] = ["https://dns.alidns.com/dns-query"] }
         config["dns"] = dns
-        try applyRuleSubscriptions(ruleSubscriptions,config:&config,resourceRoot:resourceRoot)
+        if !singleGroup { try applyRuleSubscriptions(ruleSubscriptions,config:&config,resourceRoot:resourceRoot) }
         let sourceRules = config["rules"] as? [String] ?? ["MATCH,DIRECT"]
-        let activeRules = rules.filter(\.enabled)
+        let activeRules = singleGroup ? []:rules.filter(\.enabled)
         for rule in activeRules { try rule.validate() }
         config["rules"] = activeRules.map(\.yamlRule) + sourceRules
-        return (try Yams.dump(object:config,allowUnicode:true,sortKeys:true),config,ConfigurationMetadata(nodeCount:nodeCount,configuration:config))
+        return (try Yams.dump(object:config,allowUnicode:true,sortKeys:true),config,ConfigurationMetadata(nodeCount:nodeCount,configuration:config,nodeIdentities:identities,missingChains:missingChains))
     }
     private static func normalizeProviders(_ config: inout [String: Any], key: String, prefix: String, settings: NetworkSettings, resourceRoot: URL?) {
         guard var providers = config[key] as? [String: Any] else { return }

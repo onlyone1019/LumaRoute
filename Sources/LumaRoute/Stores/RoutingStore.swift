@@ -11,7 +11,7 @@ extension AppStore {
         let references = currentCustomRules.filter(\.enabled).map(\.target)
             + (activeProfile?.composition?.domainRoutes ?? []).filter(\.enabled).compactMap(\.target)
             + (database.ruleSubscriptions ?? []).filter { $0.enabled && $0.profileID == profileID }.map(\.target)
-        guard removed.isDisjoint(with:references) else { throw LumaError.message("此链路仍被分流规则使用，请先修改对应规则，再停用、删除或改名") }
+        guard isSingleGroup || removed.isDisjoint(with:references) else { throw LumaError.message("此链路仍被分流规则使用，请先修改对应规则，再停用、删除或改名") }
         var next = previous
         next.profiles[index].proxyChains = chains.isEmpty ? nil:chains
         // Resolve and validate before touching the running core or persisted state.
@@ -19,15 +19,18 @@ extension AppStore {
         var attemptedApply = false
         do {
             attemptedApply = true
-            try await applyConfiguration(source:source,configuration:next)
+            let applied = try await applyConfiguration(source:source,configuration:next,persistSingleGroup:false)
             next.settings = database.settings
-            try await store.saveAsync(next)
+            next.savedChoices = database.savedChoices
+            if isSingleGroup { next.profiles[index].nodeCount = singleGroupNodeIDs.count }
+            let contents = isSingleGroup ? source.map { [profileID:$0] } ?? [:]:[:]
+            try await store.commitAsync(next,profiles:contents,nodeSources:applied.nodeSources)
             database = next
             await refresh()
-            notice = "链式代理已保存，可在分流规则中选择链路策略组"
+            notice = applied.warning ?? (isSingleGroup ? "链式代理已保存，可在聚合节点中选择":"链式代理已保存，可在分流规则中选择链路策略组")
         } catch {
             database = previous
-            if attemptedApply { try? await applyConfiguration(configuration:previous) }
+            if attemptedApply { _ = try? await applyConfiguration(configuration:previous) }
             throw error
         }
     }

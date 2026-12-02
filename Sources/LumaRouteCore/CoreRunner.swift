@@ -43,11 +43,11 @@ public actor CoreRunner {
     }
     public var running: Bool { process?.isRunning ?? false }
     public func setLogHandler(_ handler: @escaping @Sendable (RedactedLogMessage) -> Void) { onLog = handler }
-    public func prepare(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = []) throws -> (String, URL) {
-        let prepared = try prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions)
+    public func prepare(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> (String, URL) {
+        let prepared = try prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup)
         return (prepared.yaml,prepared.file)
     }
-    public func prepareWithMetadata(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = []) throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
+    public func prepareWithMetadata(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
         try Task.checkCancellation()
         _ = try GeoDataUpdates(home:home)
         try seedBundledGeoData()
@@ -56,7 +56,7 @@ public actor CoreRunner {
         }
         let directory = home.appendingPathComponent("revisions/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories:true, attributes:[.posixPermissions:0o700])
-        let composed = try ConfigComposer.composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:directory,strategies:strategies,ruleSubscriptions:ruleSubscriptions)
+        let composed = try ConfigComposer.composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:directory,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup)
         let yaml = composed.yaml
         try seedProviderCaches(for:composed.configuration["proxy-providers"] as? [String:[String:Any]] ?? [:])
         try seedRuleProviderCaches(for:composed.configuration["rule-providers"] as? [String:[String:Any]] ?? [:])
@@ -304,7 +304,14 @@ public actor CoreRunner {
             catch { throw CoreApplyError(recovery:.stateUnknown,original:error) }
             return
         }
-        let previous = currentYAML
+        var previous = currentYAML
+        if let yaml = previous,yaml.contains("store-selected: false"),let previousSettings = currentSettings {
+            var snapshot = try ConfigComposer.parse(yaml)
+            let oldAPI = MihomoAPI(port:previousSettings.controllerPort,secret:secret)
+            await preserveSingleGroupOutlet(in:&snapshot,api:oldAPI)
+            try Task.checkCancellation()
+            previous = try Yams.dump(object:snapshot,allowUnicode:true,sortKeys:true)
+        }
         if let previousSettings = currentSettings,
            previousSettings.controllerPort != settings.controllerPort || previousSettings.mixedPort != settings.mixedPort || Self.listenersChanged(from: previous, to: yaml) {
             guard await stop() else {
@@ -410,7 +417,6 @@ public actor CoreRunner {
         settings.mode = mode
         var configuration = try ConfigComposer.parse(previousYAML)
         configuration["mode"] = mode.rawValue
-        let yaml = try Yams.dump(object:configuration,allowUnicode:true,sortKeys:true)
         guard let policyURL = geoPolicyURL ?? bundledGeoDirectory?.appendingPathComponent("GeoSite-policy.json") else { throw LumaError.message("缺少 GEO 许可规则，未应用更新") }
         let policy = try GeoSitePolicy.load(from:policyURL)
         let files = try GeoDataUpdates(home:home)
@@ -422,9 +428,13 @@ public actor CoreRunner {
         }
         let expected = try files.fingerprints()
         var stopped = false
+        var yaml = previousYAML
         do {
             try await validate(file:home.appendingPathComponent("active.yaml"))
             guard try files.fingerprints() == expected else { throw LumaError.message("内核校验时改变了待更新的 GEO 文件，已保留原版本") }
+            await preserveSingleGroupOutlet(in:&configuration,api:api)
+            try Task.checkCancellation()
+            yaml = try Yams.dump(object:configuration,allowUnicode:true,sortKeys:true)
             await stop(); stopped = true
             try await start(yaml:yaml,settings:settings)
             guard try files.fingerprints() == expected else { throw LumaError.message("内核启动时改变了 GEO 文件，已保留原版本") }
@@ -437,6 +447,16 @@ public actor CoreRunner {
             throw original
         }
     }
+    private func preserveSingleGroupOutlet(in config: inout [String:Any],api: MihomoAPI) async {
+        guard (config["profile"] as? [String:Bool])?["store-selected"] == false,
+              var groups = config["proxy-groups"] as? [[String:Any]],groups.count == 1,
+              groups[0]["name"] as? String == SingleGroupComposer.group else { return }
+        let outlet = (try? await api.proxies())?[SingleGroupComposer.group]?.now
+        let members = groups[0]["proxies"] as? [String] ?? []
+        groups[0]["default-selected"] = outlet.flatMap { members.contains($0) ? $0:nil } ?? "REJECT"
+        config["proxy-groups"] = groups
+    }
+
     private func assertPortAvailable(_ port: Int) throws {
         guard (1...65535).contains(port) else { throw LumaError.message("代理端口超出有效范围") }
         let fd = socket(AF_INET,SOCK_STREAM,0)

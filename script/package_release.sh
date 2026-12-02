@@ -11,8 +11,9 @@ VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/C
 BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")
 ARCH=$(/usr/bin/lipo -archs "$APP/Contents/MacOS/LumaRoute")
 case "$ARCH" in arm64|x86_64) ;; *) echo "暂不支持打包架构：$ARCH" >&2; exit 1;; esac
-for file in Contents/Library/LaunchServices/LumaRouteHelper Contents/Resources/mihomo; do
-  [ "$(/usr/bin/lipo -archs "$APP/$file")" = "$ARCH" ] || { echo "内核或后台服务架构不匹配：$file" >&2; exit 1; }
+for file in Contents/Library/LaunchServices/LumaRouteHelper Contents/Resources/mihomo Contents/MacOS/LumaRouteNodeSource; do
+  [ -x "$APP/$file" ] || { echo "缺少可执行组件：$file" >&2; exit 1; }
+  [ "$(/usr/bin/lipo -archs "$APP/$file")" = "$ARCH" ] || { echo "组件架构不匹配：$file" >&2; exit 1; }
 done
 for file in Contents/Resources/install-local-network-service.command Contents/Resources/install_local_service.sh; do
   [ -x "$APP/$file" ] || { echo "缺少可执行安装资源：$file" >&2; exit 1; }

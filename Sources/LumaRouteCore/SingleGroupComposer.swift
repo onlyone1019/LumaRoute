@@ -99,6 +99,17 @@ public enum SingleGroupComposer {
 
         var config = composition.baseProfileID.flatMap { documents[$0] } ?? [:]
         if let dns = config["dns"] as? [String:Any] { config["dns"] = independentDNS(dns) }
+        if let hosts = config["hosts"] as? [String:Any] {
+            config["hosts"] = hosts.filter { !isRuleSetReference($0.key) }
+        }
+        if var sniffer = config["sniffer"] as? [String:Any] {
+            for key in ["force-domain","skip-domain","skip-src-address","skip-dst-address"] {
+                if let entries = sniffer[key] as? [String] {
+                    sniffer[key] = entries.filter { !isRuleSetReference($0) }
+                }
+            }
+            config["sniffer"] = sniffer
+        }
         for key in ["proxy-providers","rule-providers","sub-rules","_lumaroute_raw_provider","_lumaroute_raw_providers"] {
             config.removeValue(forKey:key)
         }
@@ -138,6 +149,10 @@ public enum SingleGroupComposer {
         return CoreUpdates.digest(Data(canonical.utf8))
     }
 
+    private static func isRuleSetReference(_ text: String) -> Bool {
+        text.trimmingCharacters(in:.whitespaces).lowercased().hasPrefix("rule-set:")
+    }
+
     private static func independentDNS(_ dns: [String:Any]) -> [String:Any] {
         func clean(_ value: Any) -> Any? {
             if let text = value as? String {
@@ -153,10 +168,9 @@ public enum SingleGroupComposer {
             if let map = value as? [String:Any] {
                 var output: [String:Any] = [:]
                 for (key,value) in map.sorted(by:{$0.key < $1.key}) {
-                    let lower = key.lowercased()
-                    guard lower != "respect-rules",!lower.hasPrefix("rule-set:") else { continue }
+                    guard key.lowercased() != "respect-rules",!isRuleSetReference(key) else { continue }
                     let independent = key.split(separator:",").filter {
-                        !$0.trimmingCharacters(in:.whitespaces).lowercased().hasPrefix("rule-set:")
+                        !isRuleSetReference(String($0))
                     }.joined(separator:",")
                     guard !independent.isEmpty,independent == key || map[independent] == nil else { continue }
                     output[independent] = clean(value)
@@ -165,6 +179,14 @@ public enum SingleGroupComposer {
             }
             return value
         }
-        return clean(dns) as? [String:Any] ?? [:]
+        var result = clean(dns) as? [String:Any] ?? [:]
+        if let entries = dns["fake-ip-filter"] as? [String] {
+            // Preserve an explicit empty list so Mihomo does not restore its defaults.
+            result["fake-ip-filter"] = entries.filter { entry in
+                let type = entry.split(separator:",",maxSplits:1).first?.trimmingCharacters(in:.whitespaces).uppercased()
+                return !isRuleSetReference(entry) && type != "RULE-SET"
+            }
+        }
+        return result
     }
 }

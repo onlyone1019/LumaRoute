@@ -893,7 +893,7 @@ final class AppStore: ObservableObject {
         try Task.checkCancellation()
         guard !shuttingDown else { throw CancellationError() }
     }
-    func update(_ proposed: Profile,background: Bool = false) async throws {
+    func update(_ proposed: Profile,background: Bool = false,refreshMemberSources: Bool = false) async throws {
         guard let profile = database.profiles.first(where:{$0.id == proposed.id}),profile.isRemote,
               updatingProfiles.insert(profile.id).inserted else { return }
         defer { updatingProfiles.remove(profile.id) }
@@ -920,21 +920,37 @@ final class AppStore: ObservableObject {
             previous = database
             let priorContent = try await store.profileContentAsync(profile.id)
             let changed = Data(download.content.utf8) != Data(priorContent.utf8)
+            let includesActive = includesActiveProfile(profile.id)
+            let singleGroupID = refreshMemberSources && includesActive && isSingleGroup ? database.activeProfileID:nil
+            let operationID = singleGroupID.map { _ in UUID() }
+            defer {
+                if let operationID { Task { await configurationLoader.discardNodeSourceBatch(operationID) } }
+            }
             var nodeCount: Int?
             var application = ConfigurationApplication()
             if changed {
                 nodeCount = try await validateRemoteSource(download.content).nodeCount
                 let prefix = activeProfile?.composition?.aliases(profiles:database.profiles)[profile.id].map { "["+$0+"] " } ?? ""
-                let selected = includesActiveProfile(profile.id) ? proxies.values.compactMap(\.now).filter { prefix.isEmpty || $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }:[]
+                let selected = includesActive ? proxies.values.compactMap(\.now).filter { prefix.isEmpty || $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }:[]
                 change = try await Task.detached(priority:.utility) { try SubscriptionChange.compare(old:priorContent,new:download.content,selectedNodes:selected) }.value
                 try Task.checkCancellation()
                 guard !shuttingDown else { throw CancellationError() }
-                if includesActiveProfile(profile.id) {
-                    guard !background || coreReady else { return }
-                    previousSource = try await activeSource()
-                    let source = try await activeSource(overrides:[profile.id:download.content])
+            }
+            if includesActive && (changed || singleGroupID != nil) {
+                guard !background || coreReady else { return }
+                if singleGroupID == nil || coreReady {
+                    previousSource = try await activeSource(providerRefresh:singleGroupID == nil ? .cached:.stored,nodeSourceOperationID:operationID)
+                }
+                let source = try await activeSource(overrides:[profile.id:download.content],
+                    providerRefresh:singleGroupID == nil ? .cached:.member(profile.id),nodeSourceOperationID:operationID)
+                if singleGroupID == nil || !coreReady || source != previousSource {
                     attemptedApply = true
-                    application = try await applyConfiguration(source:source,persistSingleGroup:false); appliedSource = source
+                    application = try await applyConfiguration(source:source,nodeSourceOperationID:operationID,persistSingleGroup:false)
+                    appliedSource = source
+                } else if let singleGroupID,let source {
+                    let batch = try await configurationLoader.takeNodeSources(profileID:singleGroupID,source:source,operationID:operationID)
+                    application.nodeSources[singleGroupID] = batch.changes
+                    application.warning = nodeSourceWarning(batch.stale)
                 }
             }
             var next = database
@@ -952,7 +968,8 @@ final class AppStore: ObservableObject {
             try await store.commitAsync(next,profiles:contents,nodeSources:application.nodeSources)
             database = next
             if let warning = application.warning { notice = warning }
-            appendLog(source:profile.name,message:changed ? "订阅更新成功":"订阅内容未变化，已刷新用量和更新时间")
+            let unchanged = singleGroupID == nil ? "订阅内容未变化，已刷新用量和更新时间":"订阅内容未变化，已检查 HTTP 节点源并刷新用量"
+            appendLog(source:profile.name,message:changed ? "订阅更新成功":unchanged)
         } catch is CancellationError { throw CancellationError() }
         catch {
             if let previous {

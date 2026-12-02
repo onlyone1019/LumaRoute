@@ -56,7 +56,7 @@ struct ProfileRow:View {
     private var actions:some View {
         HStack(spacing:8) {
             if profile.composition != nil { Button("编辑组合") { editingComposition = true } }
-            if profile.isRemote { Button("更新") { store.perform { try await store.update(profile) } } }
+            if profile.isRemote { Button("更新") { store.perform { try await store.update(profile,refreshMemberSources:true) } } }
             if !active { Button("启用") { store.perform { try await store.activate(profile) } }.buttonStyle(.borderedProminent) }
             Menu {
                 if profile.isRemote { Button("订阅设置…") { showingOptions = true }; Divider() }

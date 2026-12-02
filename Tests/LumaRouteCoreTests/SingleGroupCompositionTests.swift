@@ -79,6 +79,56 @@ final class SingleGroupCompositionTests: XCTestCase {
         XCTAssertEqual(config[SingleGroupComposer.missingChainsKey] as? [String],[])
     }
 
+    func testBaseNetworkSettingsDropRuleSetReferences() throws {
+        let a = Profile(name:"A",isRemote:false),b = Profile(name:"B",isRemote:false)
+        var composition = SubscriptionComposition()
+        composition.mode = .singleGroup; composition.profileIDs = [a.id,b.id]; composition.baseProfileID = a.id
+        let document = try ConfigComposer.parse("""
+        proxies: []
+        dns:
+          enable: true
+          enhanced-mode: fake-ip
+          nameserver: [1.1.1.1]
+          fake-ip-filter: ['+.lan', 'Rule-Set:local']
+        sniffer:
+          enable: true
+          skip-domain: ['+.skip.example', 'rule-set:local']
+          force-domain: ['rule-set:local', '+.force.example']
+          skip-src-address: ['192.0.2.0/24', 'rule-set:net']
+          skip-dst-address: ['rule-set:net', '198.51.100.0/24']
+        hosts:
+          local.example: '192.0.2.1'
+          'Rule-Set:local': '192.0.2.2'
+        rule-providers:
+          local: {type: inline, behavior: domain, payload: ['+.lan']}
+          net: {type: inline, behavior: ipcidr, payload: ['192.0.2.0/24']}
+        """)
+        func compose(_ base: [String:Any]) throws -> [String:Any] {
+            let result = try SingleGroupComposer.compose(composition,profiles:[a,b],documents:[a.id:base,b.id:[:]],chains:[],selected:nil)
+            return try ConfigComposer.parse(result)
+        }
+        let config = try compose(document)
+        let dns = try XCTUnwrap(config["dns"] as? [String:Any])
+        XCTAssertEqual(dns["fake-ip-filter"] as? [String],["+.lan"])
+        XCTAssertEqual(dns["nameserver"] as? [String],["1.1.1.1"])
+        let sniffer = try XCTUnwrap(config["sniffer"] as? [String:Any])
+        XCTAssertEqual(sniffer["skip-domain"] as? [String],["+.skip.example"])
+        XCTAssertEqual(sniffer["force-domain"] as? [String],["+.force.example"])
+        XCTAssertEqual(sniffer["skip-src-address"] as? [String],["192.0.2.0/24"])
+        XCTAssertEqual(sniffer["skip-dst-address"] as? [String],["198.51.100.0/24"])
+        XCTAssertEqual(config["hosts"] as? [String:String],["local.example":"192.0.2.1"])
+        XCTAssertNil(config["rule-providers"])
+
+        var ruleMode = document
+        var ruleDNS = dns
+        ruleDNS["fake-ip-filter-mode"] = "rule"
+        ruleDNS["fake-ip-filter"] = ["rule-set,local,real-ip","DOMAIN-SUFFIX,lan,real-ip","MATCH,fake-ip"]
+        ruleMode["dns"] = ruleDNS
+        let rules = try compose(ruleMode)["dns"] as? [String:Any]
+        XCTAssertEqual(rules?["fake-ip-filter-mode"] as? String,"rule")
+        XCTAssertEqual(rules?["fake-ip-filter"] as? [String],["DOMAIN-SUFFIX,lan,real-ip","MATCH,fake-ip"])
+    }
+
     func testCredentialedRedirectAcceptsSameHostUpgradeButRejectsDowngradeAndCrossHost() throws {
         let insecure = try XCTUnwrap(URL(string:"http://source.example/nodes"))
         let secure = try XCTUnwrap(URL(string:"https://source.example/nodes"))

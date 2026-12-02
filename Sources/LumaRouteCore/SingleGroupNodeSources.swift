@@ -4,6 +4,8 @@ import Yams
 
 public enum NodeSourceRefresh: Sendable {
     case cached, due, all
+    case stored
+    case member(UUID)
 }
 
 public struct SingleGroupNodeSource: Identifiable, Sendable {
@@ -152,13 +154,26 @@ enum SingleGroupNodeSources {
         }
         let interval = number("interval")
         func check(after date: Date) -> Date? { interval > 0 ? date.addingTimeInterval(TimeInterval(interval)):nil }
-        if refresh == .cached,let update = preview[cacheKey],update.route == route {
+        if case .cached = refresh,let update = preview[cacheKey],update.route == route {
             let nodes = try await decode(update.snapshot.content,options:source.options,decoder:decoder)
             return (nodes,update,false,check(after:update.snapshot.checked))
         }
-        let due = check(after:cache?.checked ?? .distantPast).map { $0 <= Date() } ?? false
-        let download = cache == nil || refresh == .all || (refresh == .due && due)
-        if !download,let cache { return (try await decode(cache.content,options:source.options,decoder:decoder),nil,false,check(after:cache.checked)) }
+        let download: Bool
+        switch refresh {
+        case .all: download = true
+        case .due: download = cache == nil || (check(after:cache?.checked ?? .distantPast).map { $0 <= Date() } ?? false)
+        case .cached: download = cache == nil
+        case .stored: download = false
+        case .member(let id): download = source.profile.id == id
+        }
+        if !download {
+            if let cache { return (try await decode(cache.content,options:source.options,decoder:decoder),nil,false,check(after:cache.checked)) }
+            if source.options["payload"] != nil {
+                let nodes = try await decode(payload(source),options:source.options,decoder:decoder)
+                return (nodes,nil,false,interval > 0 ? Date().addingTimeInterval(60):nil)
+            }
+            throw LumaError.message("「\(source.info.title)」没有可用缓存，请使用「更新全部」")
+        }
 
         do {
             let headers = source.options["header"] as? [String:[String]] ?? [:]

@@ -297,8 +297,17 @@ final class SingleGroupRuntimeTests: XCTestCase {
             XCTAssertEqual(renameMetadata.defaultOutlet,chain.groupName)
             XCTAssertEqual(renameMetadata.nodeIdentities["[B] remote renamed"],landingID)
 
+            try changeProvider("proxies:\n"+proxy("landing",landing))
+            let unrelated = try await source(.member(a.id))
+            XCTAssertEqual(unrelated,renamed)
+            let refreshed = try await source(.member(b.id))
+            XCTAssertNotEqual(refreshed,renamed)
+            let refreshedConfig = try ConfigComposer.parse(refreshed)
+            let refreshedIDs = try XCTUnwrap(refreshedConfig[SingleGroupComposer.manifestKey] as? [String:String])
+            XCTAssertEqual(refreshedIDs["[B] remote landing"],landingID)
+
             try changeProvider("<html>temporary failure</html>")
-            let stale = try await source(.all)
+            let stale = try await source(.member(b.id))
             let warnings = try await commitNodeSources(loader,store,profileID:group.id,source:stale)
             XCTAssertEqual(stale,renamed); XCTAssertEqual(warnings,["B · test-source"])
             try changeProvider("proxies: [{type: http, server: 127.0.0.1, port: \(landing)}]")

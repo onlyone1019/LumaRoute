@@ -1,25 +1,42 @@
 import Foundation
 import Darwin
 
-/// Shared validation, batch import and deterministic preview for the composition editor.
+/// Shared validation and deterministic preview for custom routing rules.
 public enum CompositionRouting {
     public static let types: [(value:String,label:String,placeholder:String)] = [
         ("DOMAIN-SUFFIX","域名后缀","example.com"),("DOMAIN","完整域名","api.example.com"),
         ("DOMAIN-KEYWORD","域名关键词","example"),("IP-CIDR","IPv4 网段","192.168.0.0/16"),
-        ("IP-CIDR6","IPv6 网段","2001:db8::/32"),("PROCESS-NAME","进程名称","curl"),
+        ("IP-CIDR6","IPv6 网段","2001:db8::/32"),("GEOIP","国家/地区 IP (GEOIP)","CN"),
+        ("GEOSITE","域名集合 (GEOSITE)","cn"),("PROCESS-NAME","进程名称","curl"),
         ("PROCESS-PATH","进程路径","/usr/bin/curl")]
+
+    public static func normalizedDomain(_ domain: String) throws -> String {
+        var value = domain.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()
+        if value.hasSuffix(".") { value.removeLast() }
+        guard !value.isEmpty,value.utf8.count <= 253,
+              value.split(separator:".",omittingEmptySubsequences:false).allSatisfy({ label in
+                  !label.isEmpty && label.utf8.count <= 63 && label.first != "-" && label.last != "-" &&
+                  label.utf8.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }
+              }),value.utf8.contains(where:{(97...122).contains($0)}) else {
+            throw LumaError.message("请填写有效域名，例如 example.com；不包含协议、路径或通配符")
+        }
+        return value
+    }
 
     public static func normalized(type: String,payload: String) throws -> String {
         let value = payload.trimmingCharacters(in:.whitespacesAndNewlines)
         try CustomRule(type:type,payload:value).validate()
         switch type {
         case "DOMAIN","DOMAIN-SUFFIX":
-            var route = SubscriptionDomainRoute(); route.type = type; route.domain = value
-            return try route.normalizedDomain()
+            return try normalizedDomain(value)
         case "DOMAIN-KEYWORD":
             guard value.utf8.count <= 253,value.utf8.allSatisfy({ (33...126).contains($0) && !",/\\:#*?".utf8.contains($0) }) else {
                 throw LumaError.message("域名关键词不包含空格、协议、路径或通配符")
             }
+            return value.lowercased()
+        case "GEOIP":
+            return value.uppercased()
+        case "GEOSITE":
             return value.lowercased()
         case "IP-CIDR","IP-CIDR6":
             guard let network = network(value),network.bytes.count == (type == "IP-CIDR" ? 4:16) else { throw LumaError.message("请填写有效的 IPv4 / IPv6 网段和前缀长度") }
@@ -30,26 +47,6 @@ public enum CompositionRouting {
             guard rendered != nil else { throw LumaError.message("IP 网段无效") }
             return CString.decodeUTF8(buffer)+"/"+String(network.prefix)
         default: return value
-        }
-    }
-
-    /// All-or-nothing: validate the whole paste before the caller mutates its draft.
-    /// Each line is either a payload or TYPE,payload; every line uses the selected exit.
-    public static func batch(_ text: String,type: String,profileID: UUID?,target: String?,existing: [SubscriptionDomainRoute]) throws -> [SubscriptionDomainRoute] {
-        let lines = text.components(separatedBy:.newlines).enumerated().filter { !$0.element.trimmingCharacters(in:.whitespaces).isEmpty }
-        guard !lines.isEmpty,existing.count+lines.count <= 256 else { throw LumaError.message("请填写规则；每个组合最多 256 条") }
-        var seen = Set(try existing.filter(\.enabled).map { try matchKey(type:$0.type,payload:$0.normalizedDomain()) })
-        return try lines.map { index,line in
-            do {
-                var route = SubscriptionDomainRoute(profileID:profileID); route.type = type; route.target = target
-                let fields = line.split(separator:",",omittingEmptySubsequences:false).map { $0.trimmingCharacters(in:.whitespaces) }
-                if fields.count == 2 { route.type = fields[0].uppercased(); route.domain = fields[1] }
-                else if fields.count == 1 { route.domain = fields[0] }
-                else { throw LumaError.message("每行填写匹配内容，或 TYPE,匹配内容；出口统一在下方选择") }
-                route.domain = try route.normalizedDomain()
-                guard seen.insert(matchKey(type:route.type,payload:route.domain)).inserted else { throw LumaError.message("匹配条件重复") }
-                return route
-            } catch { throw LumaError.message("第 \(index+1) 行："+error.localizedDescription) }
         }
     }
 

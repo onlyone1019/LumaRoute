@@ -11,8 +11,13 @@ public enum RoutingUpdatePolicy {
     public static func validate(previous: String,candidate: String,home: URL) throws {
         func topology(_ yaml: String) throws -> [String:Any] {
             var config = try ConfigComposer.parse(yaml)
+            config.removeValue(forKey:CompositionNodeDNS.policyOrderKey)
             config.removeValue(forKey:"rules")
             config.removeValue(forKey:"mode") // updateRouting checks the live mode separately.
+            if var groups = config["proxy-groups"] as? [[String:Any]] {
+                for index in groups.indices { groups[index].removeValue(forKey:"default-selected") }
+                config["proxy-groups"] = groups
+            }
             let prefix = home.path+"/revisions/"
             for key in ["proxy-providers","rule-providers"] {
                 if var providers = config[key] as? [String:[String:Any]] {

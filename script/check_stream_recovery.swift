@@ -19,12 +19,12 @@ actor CoreRunner {
         preparation = LumaRouteCore.CoreRunner(binary:binary,home:home,secret:secret,geoPolicy:geoPolicy)
     }
     func configure(_ value: String,delay: UInt64 = 0) { phase = value; self.delay = delay }
-    func prepare(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = [],singleGroup: Bool = false) throws -> (String,URL) {
-        let yaml = try ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret,singleGroup:singleGroup)
+    func prepare(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = [],selections: [GroupSelection] = []) throws -> (String,URL) {
+        let yaml = try ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret,selections:selections)
         return (yaml,home.appendingPathComponent("candidate.yaml"))
     }
-    func prepareWithMetadata(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = [],singleGroup: Bool = false) async throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
-        return try await preparation.prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup)
+    func prepareWithMetadata(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = [],selections: [GroupSelection] = []) async throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
+        return try await preparation.prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions,selections:selections)
     }
     func validate(file: URL) async throws {
         enteredValidation = true
@@ -58,7 +58,7 @@ actor CoreRunner {
     func disconnect() {}
     func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil) async throws -> HelperResponse {
         if request.action == "apply" { throw LumaError.message("fixture helper rejected candidate; old core retained") }
-        return HelperResponse(success:true,running:true,serviceUID:0,protocolVersion:1)
+        return HelperResponse(success:true,running:true,serviceUID:0,protocolVersion:1,supportsExtendedRouting:true)
     }
 }
 

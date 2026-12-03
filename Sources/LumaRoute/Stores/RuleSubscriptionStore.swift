@@ -5,7 +5,14 @@ extension AppStore {
     var currentRuleSubscriptions: [RuleSubscription] {
         (database.ruleSubscriptions ?? []).filter { $0.profileID == database.activeProfileID }
     }
-    var ruleSubscriptionTargets: [String] { ["DIRECT","REJECT"] + groupOrder.filter { !["DIRECT","REJECT"].contains($0) } }
+    var ruleSubscriptionTargets: [String] {
+        let baseGroups = ruleTargetGroups.isEmpty ? groupOrder : ruleTargetGroups
+        var targets = ["DIRECT","REJECT"] + baseGroups.filter { !["DIRECT","REJECT"].contains($0) }
+        for chain in activeProfile?.proxyChains ?? [] where chain.enabled && !targets.contains(chain.groupName) {
+            targets.append(chain.groupName)
+        }
+        return targets
+    }
     func ruleSubscriptionProblem(_ item: RuleSubscription) -> String? {
         if item.enabled && !ruleSubscriptionTargets.contains(item.target) { return "目标策略组已不存在，此规则订阅已暂停；请选择新的策略组。" }
         return item.lastError
@@ -70,13 +77,11 @@ extension AppStore {
     }
     func updateDueRuleSubscriptions(at date: Date = Date()) async {
         guard !busy else { return }
-        let singleGroups = Set(database.profiles.filter { $0.composition?.mode == .singleGroup }.map(\.id))
-        let due = (database.ruleSubscriptions ?? []).filter { !singleGroups.contains($0.profileID) && $0.isDue(at:date) }
+        let due = (database.ruleSubscriptions ?? []).filter { $0.isDue(at:date) }
         guard !due.isEmpty else { return }
         for item in due {
             if Task.isCancelled || shuttingDown { return }
-            guard let current = database.ruleSubscriptions?.first(where:{$0.id == item.id}),current.isDue(at:date),
-                  database.profiles.first(where:{$0.id == current.profileID})?.composition?.mode != .singleGroup else { continue }
+            guard let current = database.ruleSubscriptions?.first(where:{$0.id == item.id}),current.isDue(at:date) else { continue }
             try? await updateRuleSubscription(current,background:true)
         }
     }

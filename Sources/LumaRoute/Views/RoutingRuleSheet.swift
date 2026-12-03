@@ -30,7 +30,7 @@ struct RoutingRuleSheet: View {
                 if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text("原目标已不存在："+rule.target).tag(rule.target) }
             }
             Toggle("启用规则",isOn:$rule.enabled).toggleStyle(.checkbox)
-            Text("保存后置于自定义规则首位，优先于域名分流和订阅规则。仅在规则模式下生效，新连接使用新规则。").font(.caption).foregroundStyle(.secondary)
+            Text("保存后置于自定义规则首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。").font(.caption).foregroundStyle(.secondary)
             if replaces { Text("已存在相同匹配条件，保存将替换它。").foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
@@ -41,8 +41,7 @@ struct RoutingRuleSheet: View {
                             var proposed = rule
                             proposed.payload = proposed.payload.trimmingCharacters(in:.whitespacesAndNewlines)
                             if ["DOMAIN","DOMAIN-SUFFIX"].contains(proposed.type) {
-                                var route = SubscriptionDomainRoute(); route.type = proposed.type; route.domain = proposed.payload
-                                proposed.payload = try route.normalizedDomain()
+                                proposed.payload = try CompositionRouting.normalizedDomain(proposed.payload)
                             }
                             try await store.saveRoutingRule(proposed,profileID:profileID); dismiss()
                         } catch { failure = Redactor.clean(error.localizedDescription) }
@@ -61,8 +60,6 @@ struct RoutingRuleSheet: View {
 }
 
 struct ApplicationRoutingView: View {
-    var onShowComposition: (() -> Void)? = nil
-    private var compositionRuleCount: Int { store.activeProfile?.composition?.domainRoutes.filter { $0.type.hasPrefix("PROCESS-") }.count ?? 0 }
     @EnvironmentObject var store: AppStore
     @State private var editing: CustomRule?
     private var rules: [CustomRule] { store.currentCustomRules.filter { $0.type.hasPrefix("PROCESS-") } }
@@ -82,13 +79,7 @@ struct ApplicationRoutingView: View {
             if store.database.settings.mode != .rule {
                 HStack { Text("当前不是规则模式，应用分流暂不生效。").foregroundStyle(.orange); Button("切换规则模式") { store.setMode(.rule) }.disabled(store.busy) }
             }
-            if compositionRuleCount > 0 {
-                HStack {
-                    Text("当前组合另有 \(compositionRuleCount) 条应用规则，在组合分流中管理。").font(.caption).foregroundStyle(.secondary)
-                    if let onShowComposition { Button("管理组合规则",action:onShowComposition) }
-                }
-            }
-            if rules.isEmpty { EmptyMessage(icon:"app.badge.checkmark",title:compositionRuleCount > 0 ? "暂无自定义应用规则":"暂无应用分流",detail:"选择一个应用，或从连接列表为实际进程创建规则。") }
+            if rules.isEmpty { EmptyMessage(icon:"app.badge.checkmark",title:"暂无应用分流",detail:"选择一个应用，或从连接列表为实际进程创建规则。") }
             else {
                 ScrollView {
                     VStack(spacing:8) {

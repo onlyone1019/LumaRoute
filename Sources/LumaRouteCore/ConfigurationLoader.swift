@@ -21,24 +21,21 @@ public actor ConfigurationLoader {
         try Task.checkCancellation()
         guard let id = id ?? configuration.activeProfileID else { return nil }
         let profile = configuration.profiles.first { $0.id == id }
-        let result: String
         if let composition = profile?.composition {
             var contents: [UUID:String] = [:]
             for member in composition.profileIDs {
                 try Task.checkCancellation()
                 contents[member] = try overrides[member] ?? store.profileContent(member)
             }
-            if composition.mode == .singleGroup {
-                return try await singleGroup(id,composition:composition,configuration:configuration,contents:contents,
-                    chains:profile?.proxyChains ?? [],store:store,refresh:providerRefresh,localProxyPort:localProxyPort,draftID:nodeSourceDraftID,operationID:nodeSourceOperationID)
-            }
-            result = try CompositionComposer.compose(composition,profiles:configuration.profiles,contents:contents,settings:configuration.settings,additionalTargets:(profile?.proxyChains ?? []).filter(\.enabled).map(\.groupName))
-        } else { result = try overrides[id] ?? store.profileContent(id) }
+            return try await compose(id,composition:composition,configuration:configuration,contents:contents,
+                chains:profile?.proxyChains ?? [],store:store,refresh:providerRefresh,localProxyPort:localProxyPort,draftID:nodeSourceDraftID,operationID:nodeSourceOperationID)
+        }
+        let result = try overrides[id] ?? store.profileContent(id)
         try Task.checkCancellation()
         return try ProxyChainComposer.compose(source:result,chains:profile?.proxyChains ?? [],settings:configuration.settings)
     }
 
-    private func singleGroup(
+    private func compose(
         _ id: UUID,composition: SubscriptionComposition,configuration: AppDatabase,contents: [UUID:String],
         chains: [ProxyChain],store: LocalStore,refresh: NodeSourceRefresh,localProxyPort: Int?,draftID: UUID?,operationID: UUID?
     ) async throws -> String {
@@ -70,8 +67,7 @@ public actor ConfigurationLoader {
             if let date = expanded.nextCheck { nextCheck = min(nextCheck ?? date,date) }
         }
         try Task.checkCancellation()
-        let source = try SingleGroupComposer.compose(composition,profiles:configuration.profiles,documents:documents,chains:chains,
-            selected:configuration.savedChoices[SingleGroupComposer.choiceKey(id)])
+        let source = try CompositionComposer.compose(composition,profiles:configuration.profiles,documents:documents,chains:chains,settings:configuration.settings)
         providerBatches[operationID ?? id] = ProviderBatch(sourceDigest:CoreUpdates.digest(Data(source.utf8)),updates:updates,stale:stale,nextCheck:nextCheck,files:files,retainedKeys:retainedKeys,draftID:draftID)
         return source
     }
@@ -124,7 +120,7 @@ public actor ConfigurationLoader {
         providerBatches = providerBatches.filter { $0.value.draftID != draftID }
     }
 
-    public func previewSingleGroupOutlets(
+    public func previewCompositionOutlets(
         profile: Profile,configuration: AppDatabase,store: LocalStore,localProxyPort: Int?,draftID: UUID
     ) async throws -> [String:String] {
         var snapshot = configuration
@@ -133,6 +129,6 @@ public actor ConfigurationLoader {
         snapshot.profiles.removeAll { $0.id == profile.id }
         snapshot.profiles.append(candidate)
         guard let yaml = try await source(candidate.id,configuration:snapshot,store:store,localProxyPort:localProxyPort,nodeSourceDraftID:draftID,nodeSourceOperationID:draftID) else { return [:] }
-        return try ConfigComposer.parse(yaml)[SingleGroupComposer.manifestKey] as? [String:String] ?? [:]
+        return try ConfigComposer.parse(yaml)[CompositionComposer.manifestKey] as? [String:String] ?? [:]
     }
 }

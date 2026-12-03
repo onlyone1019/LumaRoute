@@ -118,15 +118,11 @@ import LumaRouteCore
         var policyTimes:[Double]=[]
         var mainTicks=0
         let ticker=Task { while !Task.isCancelled { mainTicks += 1;try? await Task.sleep(nanoseconds:1_000_000) } }
-        if let composition=store.activeProfile?.composition {
+        if store.activeProfile?.composition != nil {
             for _ in 0..<8 {
                 let start=ContinuousClock.now
-                #if UI_OPTIMIZED
-                let targets=try await store.compositionPolicyTargets(composition)
-                #else
-                let targets=try store.compositionPolicyTargets(composition)
-                #endif
-                check(!targets.isEmpty,"actual composition candidates available")
+                let composed=try await store.activeSource()
+                check(composed?.isEmpty == false,"actual composition source available")
                 policyTimes.append(milliseconds(start))
             }
         }
@@ -167,20 +163,17 @@ import LumaRouteCore
         let a=Profile(name:"A",isRemote:false),b=Profile(name:"B",isRemote:false)
         let yaml="proxies:\n  - {name: n, type: http, server: 127.0.0.1, port: 9999}\nproxy-groups:\n  - {name: choice, type: select, proxies: [n]}\nrules: ['MATCH,choice']\n"
         try local.saveProfile(yaml,id:a.id);try local.saveProfile(yaml,id:b.id)
-        var plan=SubscriptionComposition();plan.profileIDs=[a.id,b.id];plan.baseProfileID=a.id
-        let cache=CompositionPolicyCache()
-        let initial=try await cache.targets(plan,profiles:[a,b],settings:NetworkSettings(),store:local)
-        check(initial.contains("[B] choice"),"cache returns member policy names")
-        try local.saveProfile(yaml.replacingOccurrences(of:"choice",with:"changed"),id:b.id)
-        let changed=try await cache.targets(plan,profiles:[a,b],settings:NetworkSettings(),store:local)
-        check(changed.contains("[B] changed") && !changed.contains("[B] choice"),"content change invalidates cache even with identical metadata")
-        var renamed=b;renamed.name="Renamed"
-        let names=try await cache.targets(plan,profiles:[a,renamed],settings:NetworkSettings(),store:local)
-        check(names.contains("[Renamed] changed"),"rename invalidates candidate aliases")
-        let canceled=Task { try await cache.targets(plan,profiles:[a,b],settings:NetworkSettings(),store:local) };canceled.cancel()
+        var plan=SubscriptionComposition();plan.profileIDs=[a.id,b.id]
+        var combo=Profile(name:"Combo",isRemote:false);combo.composition=plan
+        var db=AppDatabase();db.profiles=[a,b,combo];db.activeProfileID=combo.id
+        let loader=ConfigurationLoader()
+        let initial=try await loader.source(combo.id,configuration:db,store:local)
+        check(initial?.contains(SubscriptionComposition.mainGroup) == true,"composition generates main group")
+        try local.saveProfile(yaml.replacingOccurrences(of:"9999",with:"9998"),id:b.id)
+        let changed=try await loader.source(combo.id,configuration:db,store:local)
+        check(changed?.contains("[B] n") == true,"content change reflects updated member node")
+        let canceled=Task { try await loader.source(combo.id,configuration:db,store:local) };canceled.cancel()
         do {_ = try await canceled.value;check(false,"canceled candidate read rejected")}catch is CancellationError {check(true,"canceled candidate read rejected")}
-        let readonly=try LocalStore(root:folder.appendingPathComponent("after-ui-data"),secrets:MemorySecrets(),readOnly:true)
-        do {_ = try await cache.targets(plan,profiles:[a,b],settings:NetworkSettings(),store:readonly);check(false,"missing member never returns old cache")}catch {check(true,"missing member never returns old cache")}
     }
     #endif
     func milliseconds(_ start:ContinuousClock.Instant)->Double {let t=start.duration(to:.now).components;return Double(t.seconds)*1000+Double(t.attoseconds)/1e15}

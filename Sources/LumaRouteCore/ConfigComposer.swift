@@ -30,11 +30,26 @@ public enum ConfigComposer {
         let document:Any?
         do { document = try Yams.load(yaml:text) }
         catch { throw LumaError.message("配置文件不是有效的 YAML，请检查缩进、冒号和列表格式") }
-        guard let object = document as? [String: Any], !object.isEmpty
+        guard var object = document as? [String: Any], !object.isEmpty
         else { throw LumaError.message("不是有效的 YAML 或节点订阅") }
         guard object["proxies"] != nil || object["proxy-providers"] != nil || object["proxy-groups"] != nil || object["rules"] != nil
         else { throw LumaError.message("配置中没有节点、策略组或规则") }
+        if let dns = object["dns"] as? [String: Any],
+           dns["proxy-server-nameserver-policy"] != nil,
+           let order = policyKeyOrder(in: text), !order.isEmpty {
+            object[CompositionNodeDNS.policyOrderKey] = order
+        }
         return object
+    }
+    private static func policyKeyOrder(in yaml: String) -> [String]? {
+        guard let root = try? Yams.compose(yaml: yaml),
+              case .mapping(let top) = root,
+              let dnsNode = Array(top).last(where: { $0.key.scalar?.string == "dns" })?.value,
+              case .mapping(let dnsMap) = dnsNode,
+              let policyNode = Array(dnsMap).last(where: { $0.key.scalar?.string == "proxy-server-nameserver-policy" })?.value,
+              case .mapping(let policyMap) = policyNode else { return nil }
+        let keys = policyMap.compactMap { $0.key.scalar?.string }
+        return keys.isEmpty ? nil : keys
     }
     public static func nodeCount(_ yaml: String) throws -> Int {
         countNodes(in:try parse(yaml))
@@ -43,10 +58,10 @@ public enum ConfigComposer {
         if let raw = config["_lumaroute_raw_provider"] as? String { return raw.split(whereSeparator: \.isNewline).count }
         return (config["proxies"] as? [Any])?.count ?? 0
     }
-    public static func compose(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> String {
-        try composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:resourceRoot,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup).yaml
+    public static func compose(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], selections: [GroupSelection] = []) throws -> String {
+        try composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:resourceRoot,strategies:strategies,ruleSubscriptions:ruleSubscriptions,selections:selections).yaml
     }
-    static func composeDocument(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> (yaml: String,configuration: [String:Any],metadata: ConfigurationMetadata) {
+    static func composeDocument(source: String?, settings: NetworkSettings, rules: [CustomRule], secret: String, resourceRoot: URL? = nil, strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], selections: [GroupSelection] = []) throws -> (yaml: String,configuration: [String:Any],metadata: ConfigurationMetadata) {
         guard (1024...65535).contains(settings.mixedPort), (1024...65535).contains(settings.controllerPort),
               settings.mixedPort != settings.controllerPort, (1280...9000).contains(settings.mtu),
               ["system", "mixed", "gvisor", "mips"].contains(settings.stack)
@@ -55,11 +70,12 @@ public enum ConfigComposer {
             "proxies": [], "proxy-groups": [["name": "默认代理", "type": "select", "proxies": ["DIRECT"]]], "rules": ["MATCH,DIRECT"]
         ]
         let nodeCount = countNodes(in:config)
-        // Consume internal URI-provider data separately; it is never a core option.
+        // Consume internal URI-provider and composition manifest data separately; never core options.
         let raw = config["_lumaroute_raw_provider"] as? String
         let rawProviders = config["_lumaroute_raw_providers"] as? [String:String]
-        let identities = singleGroup ? config[SingleGroupComposer.manifestKey] as? [String:String] ?? [:]:[:]
-        let missingChains = singleGroup ? config[SingleGroupComposer.missingChainsKey] as? [String] ?? []:[]
+        let isComposition = config[CompositionComposer.manifestKey] != nil
+        let identities = config[CompositionComposer.manifestKey] as? [String:String] ?? [:]
+        let missingChains = config[CompositionComposer.missingChainsKey] as? [String] ?? []
         config = config.filter { subscriptionKeys.contains($0.key) }
         // Listeners, system integration and file paths belong to LumaRoute.
         config["mixed-port"] = settings.mixedPort
@@ -77,12 +93,12 @@ public enum ConfigComposer {
             // The allow list applies to loopback too, so the macOS system proxy must stay reachable.
             config["lan-allowed-ips"] = ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
         }
-        config["mode"] = singleGroup ? RouteMode.rule.rawValue:settings.mode.rawValue
+        config["mode"] = settings.mode.rawValue
         config["ipv6"] = settings.ipv6
         config["log-level"] = "info"
         config["find-process-mode"] = "always"
         config["geo-auto-update"] = false
-        config["profile"] = ["store-selected": !singleGroup, "store-fake-ip": true]
+        config["profile"] = ["store-selected": !isComposition, "store-fake-ip": true]
         if let raw, let resourceRoot {
             let directory = resourceRoot.appendingPathComponent("providers")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -114,7 +130,7 @@ public enum ConfigComposer {
             ] }
             if config["rules"] == nil { config["rules"] = ["MATCH,默认代理"] }
         }
-        if !singleGroup { try applyGroupStrategies(strategies,config:&config,settings:settings) }
+        try applyGroupStrategies(strategies,config:&config,settings:settings)
         var tun: [String: Any] = [
             "enable": settings.tun, "stack": settings.stack,
             "auto-route": settings.autoRoute, "auto-detect-interface": settings.autoDetectInterface,
@@ -130,12 +146,22 @@ public enum ConfigComposer {
         if dns["nameserver"] == nil { dns["nameserver"] = ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"] }
         if dns["proxy-server-nameserver"] == nil { dns["proxy-server-nameserver"] = ["https://dns.alidns.com/dns-query"] }
         config["dns"] = dns
-        if !singleGroup { try applyRuleSubscriptions(ruleSubscriptions,config:&config,resourceRoot:resourceRoot) }
+        try applyRuleSubscriptions(ruleSubscriptions,config:&config,resourceRoot:resourceRoot,isComposition:isComposition)
         let sourceRules = config["rules"] as? [String] ?? ["MATCH,DIRECT"]
-        let activeRules = singleGroup ? []:rules.filter(\.enabled)
+        let activeRules = rules.filter(\.enabled)
         for rule in activeRules { try rule.validate() }
         config["rules"] = activeRules.map(\.yamlRule) + sourceRules
-        return (try Yams.dump(object:config,allowUnicode:true,sortKeys:true),config,ConfigurationMetadata(nodeCount:nodeCount,configuration:config,nodeIdentities:identities,missingChains:missingChains))
+        if !selections.isEmpty, var groups = config["proxy-groups"] as? [[String:Any]] {
+            for selection in selections where selection.kind == "Selector" {
+                guard let node = selection.node,
+                      let index = groups.firstIndex(where:{ $0["name"] as? String == selection.group }),
+                      let members = groups[index]["proxies"] as? [String],
+                      members.contains(node) else { continue }
+                groups[index]["default-selected"] = node
+            }
+            config["proxy-groups"] = groups
+        }
+        return (try Yams.dump(object:config,allowUnicode:true,sortKeys:true),config,ConfigurationMetadata(nodeCount:nodeCount,configuration:config,nodeIdentities:identities,missingChains:missingChains,isComposition:isComposition))
     }
     private static func normalizeProviders(_ config: inout [String: Any], key: String, prefix: String, settings: NetworkSettings, resourceRoot: URL?) {
         guard var providers = config[key] as? [String: Any] else { return }

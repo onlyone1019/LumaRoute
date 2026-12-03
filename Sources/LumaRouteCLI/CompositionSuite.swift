@@ -23,60 +23,51 @@ enum CompositionSuite {
         }
         let a = Profile(name:"订阅 A",isRemote:true), b = Profile(name:"订阅 B",isRemote:true)
         let profiles = [a,b]
-        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]; plan.baseProfileID = a.id
-        var route = SubscriptionDomainRoute(profileID:b.id); route.domain = "  EXAMPLE.COM.  "; plan.domainRoutes = [route]
+        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]
+        plan.customRules = [CustomRule(type:"DOMAIN-SUFFIX",payload:"example.com",target:"DIRECT")]
         let contents = [a.id:fixture(18771),b.id:fixture(18773)]
         let source = try CompositionComposer.compose(plan,profiles:profiles,contents:contents)
         let parsed = try ConfigComposer.parse(source)
         let groups = parsed["proxy-groups"] as! [[String:Any]]
-        try check((parsed["proxies"] as! [[String:Any]]).count == 2,"组合保留两份同名节点")
-        let names = groups.compactMap { $0["name"] as? String }
-        try check(Set(names).count == names.count && names.contains(plan.group(for:a.id,profiles:profiles)) && names.contains(plan.group(for:b.id,profiles:profiles)),"同名策略组隔离并提供按订阅选择的分组")
-        let scoped = groups.first { $0["name"] as? String == "[订阅 A] shared-group" }!
-        try check(scoped["include-all"] == nil && scoped["proxies"] as? [String] == ["[订阅 A] shared-node"],"机场 include-all 不引入另一个订阅的节点")
-        let rules = try plan.routingRules(profiles:profiles)
-        try check(rules.first?.payload == "example.com" && rules.first?.target == plan.group(for:b.id,profiles:profiles),"域名规范化并绑定目标订阅组")
-        let prepared = try ConfigComposer.parse(ConfigComposer.compose(source:source,settings:NetworkSettings(),rules:rules,secret:"synthetic"))
-        try check((prepared["rules"] as! [String]).first == "DOMAIN-SUFFIX,example.com,"+plan.group(for:b.id,profiles:profiles),"域名绑定优先于基础订阅的规则和兜底")
-        try check((parsed["rules"] as! [String]).last == "MATCH,"+SubscriptionComposition.aggregateGroup,"未匹配流量进入聚合出口")
-        var dnsContents = contents
-        dnsContents[b.id] = fixture(18773).replacingOccurrences(of:"dns.alidns.com",with:"cloudflare-dns.com")
-        let dnsSource = try ConfigComposer.parse(CompositionComposer.compose(plan,profiles:profiles,contents:dnsContents))
-        try check((dnsSource["dns"] as? [String:Any])?["nameserver"] as? [String] == ["https://dns.alidns.com/dns-query"],"组合只沿用所选基础订阅的 DNS，避免混合覆盖")
-        let credentialFixture = """
+        try check((parsed["proxies"] as! [[String:Any]]).count == 2,"组合保留两份不同端口的同名节点")
+        let visibleGroups = groups.filter { $0["hidden"] as? Bool != true && $0["name"] as? String != "GLOBAL" }
+        let globalGroup = groups.first { $0["name"] as? String == "GLOBAL" }
+        try check(visibleGroups.count == 1 && visibleGroups.first?["name"] as? String == SubscriptionComposition.mainGroup && (globalGroup?["proxies"] as? [String])?.first == SubscriptionComposition.mainGroup,"组合仅暴露一个可见主代理策略组且显式 GLOBAL 默认指向主代理")
+        let mainMembers = visibleGroups.first?["proxies"] as? [String] ?? []
+        try check(mainMembers == [SubscriptionComposition.fallbackGroup,SubscriptionComposition.automaticGroup,"[订阅 A] shared-node","[订阅 B] shared-node"],"主代理组包含自动故障转移、自动最低延迟与全部去重节点")
+        let fallbackGroup = groups.first { $0["name"] as? String == SubscriptionComposition.fallbackGroup }
+        let autoGroup = groups.first { $0["name"] as? String == SubscriptionComposition.automaticGroup }
+        try check(fallbackGroup?["hidden"] as? Bool == true && fallbackGroup?["type"] as? String == "fallback" && autoGroup?["hidden"] as? Bool == true && autoGroup?["type"] as? String == "url-test","自动故障转移与自动最低延迟组以隐藏组形式生成")
+        try check(!groups.contains { ($0["name"] as? String)?.contains("shared-group") == true },"不导入机场原有策略组")
+        try check(parsed["rules"] as? [String] == ["GEOIP,LAN,DIRECT,no-resolve","GEOSITE,cn,DIRECT","GEOIP,CN,DIRECT,no-resolve","MATCH,"+SubscriptionComposition.mainGroup],"内置局域网与中国大陆直连分流规则")
+        let prepared = try ConfigComposer.parse(ConfigComposer.compose(source:source,settings:NetworkSettings(),rules:plan.customRules,secret:"synthetic"))
+        try check((prepared["rules"] as! [String]).first == "DOMAIN-SUFFIX,example.com,DIRECT","自定义规则优先于内置分流规则")
+        let airport = Profile(name:"机场",isRemote:true), vps = Profile(name:"美国VPS",isRemote:false), res = Profile(name:"住宅IP",isRemote:false)
+        let airportDoc = """
         proxies:
-          - {name: shared-node, type: http, server: 127.0.0.1, port: 18771, password: 'credential#shared-group', dialer-proxy: shared-group}
-        proxy-groups:
-          - {name: shared-group, type: select, proxies: [DIRECT]}
-        dns:
-          nameserver: ['https://dns.alidns.com/dns-query#shared-group&h3=true']
-        rules: ['MATCH,shared-group']
+          - {name: '网站: https://example.org', type: http, server: 127.0.0.1, port: 18770}
+          - {name: '剩余流量: 100GB', type: http, server: 127.0.0.1, port: 18779}
+          - {name: 香港01, type: http, server: 127.0.0.1, port: 18771}
         """
-        let credentialSource = try ConfigComposer.parse(CompositionComposer.compose(plan,profiles:profiles,contents:[a.id:credentialFixture,b.id:fixture(18773)]))
-        let credentialNode = (credentialSource["proxies"] as! [[String:Any]]).first!
-        try check(credentialNode["password"] as? String == "credential#shared-group" && credentialNode["dialer-proxy"] as? String == "[订阅 A] shared-group","重命名引用时保留凭据中的井号和原始内容")
-        try check((credentialSource["dns"] as? [String:Any])?["nameserver"] as? [String] == ["https://dns.alidns.com/dns-query#[订阅 A] shared-group&h3=true"],"仅在 DNS 出口引用中重命名分组并保留参数")
-        let remoteProvider = "proxy-providers:\n  remote:\n    type: http\n    url: http://127.0.0.1:18770/provider\nproxy-groups:\n  - {name: all, type: select, include-all-providers: true, use: [ignored]}\nrules: ['MATCH,all']\n"
-        let providerSource = try ConfigComposer.parse(CompositionComposer.compose(plan,profiles:profiles,contents:[a.id:remoteProvider,b.id:remoteProvider]))
-        let providers = providerSource["proxy-providers"] as! [String:[String:Any]]
-        try check(providers.values.allSatisfy { $0["proxy"] as? String == "DIRECT" },"未指定下载出口的 HTTP 来源使用直连引导，避免空组循环依赖")
-        let providerGroups = providerSource["proxy-groups"] as! [[String:Any]]
-        try check(providerGroups.first(where:{$0["name"] as? String == "[订阅 A] all"})?["use"] as? [String] == ["[订阅 A] remote"],"include-all-providers 保持原有覆盖 use 的语义并限制来源范围")
+        let vpsDoc = "proxies: [{name: US-VPS, type: http, server: 127.0.0.1, port: 18773}]"
+        let resDoc = "proxies: [{name: US-Res, type: http, server: 127.0.0.1, port: 18774}]"
+        var chainPlan = SubscriptionComposition(); chainPlan.profileIDs = [airport.id,vps.id,res.id]
+        var chainA = ProxyChain(); chainA.name = "VPS链路"; chainA.landing = "[美国VPS] US-VPS"
+        var chainB = ProxyChain(); chainB.name = "住宅链路"; chainB.landing = "[住宅IP] US-Res"
+        let chained = try ConfigComposer.parse(CompositionComposer.compose(chainPlan,profiles:[airport,vps,res],contents:[airport.id:airportDoc,vps.id:vpsDoc,res.id:resDoc],chains:[chainA,chainB]))
+        let chainedGroups = chained["proxy-groups"] as! [[String:Any]]
+        let sharedAuto = chainedGroups.first { $0["name"] as? String == ProxyChain.sharedAutoUpstreamGroup }
+        try check(sharedAuto?["hidden"] as? Bool == true && sharedAuto?["proxies"] as? [String] == ["[机场] 香港01"],"链路自动故障转移前置池自动排除落地订阅与公告信息节点")
         var invalid = plan; invalid.profileIDs = [a.id,a.id]
         var rejected = false; do { try invalid.validate(profiles:profiles) } catch { rejected = true }
         try check(rejected,"拒绝重复成员，避免重复聚合")
-        invalid = plan; invalid.domainRoutes[0].domain = "https://example.com/path"
+        invalid = plan; invalid.profileIDs = [a.id]
         rejected = false; do { try invalid.validate(profiles:profiles) } catch { rejected = true }
-        try check(rejected,"域名编辑拒绝协议、路径和规则注入")
-        invalid = plan; invalid.domainRoutes.append(route)
-        rejected = false; do { try invalid.validate(profiles:profiles) } catch { rejected = true }
-        try check(rejected,"重复的有效域名绑定不允许产生歧义")
-        invalid = plan; invalid.domainRoutes[0].profileID = UUID()
-        rejected = false; do { try invalid.validate(profiles:profiles) } catch { rejected = true }
-        try check(rejected,"目标订阅移出组合时要求重新指定或停用")
-        invalid.domainRoutes[0].enabled = false
-        try invalid.validate(profiles:profiles)
-        try check(true,"停用的域名规则可保留以便重新启用")
+        try check(rejected,"拒绝少于 2 个成员的组合")
+        var nested = Profile(name:"子组合",isRemote:false); nested.composition = plan
+        invalid = plan; invalid.profileIDs = [a.id,nested.id]
+        rejected = false; do { try invalid.validate(profiles:[a,b,nested]) } catch { rejected = true }
+        try check(rejected,"拒绝组合嵌套引用另一个组合")
         let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent("work/composition-store-"+UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let store = try LocalStore(root:root)
@@ -84,7 +75,7 @@ enum CompositionSuite {
         var database = AppDatabase(); database.profiles = [a,b,composite]; database.activeProfileID = composite.id
         database.customRules = [CustomRule(payload:"single.test",target:"shared-group")]
         try store.commit(database,profiles:[a.id:contents[a.id]!,b.id:contents[b.id]!,composite.id:source])
-        try check(try LocalStore(root:root).load().profiles.last?.composition == plan,"组合成员和域名规则在 SQLite 重开后保留")
+        try check(try LocalStore(root:root).load().profiles.last?.composition == plan,"组合成员和自定义规则在 SQLite 重开后保留")
         let backup = try store.backup(database)
         let (restored,_) = try store.readBackup(backup)
         try check(restored.profiles.last?.composition == plan && restored.customRules == database.customRules,"备份保留组合定义及独立的单订阅自定义规则")
@@ -101,10 +92,11 @@ enum CompositionSuite {
             guard value else { throw LumaError.message("组合集成失败："+name) }; passed += 1; print("PASS "+name)
         }
         let a = Profile(name:"A",isRemote:false), b = Profile(name:"B",isRemote:false)
-        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]; plan.baseProfileID = a.id
-        var ra = SubscriptionDomainRoute(profileID:a.id); ra.domain = "a.fixture.test"
-        var rb = SubscriptionDomainRoute(profileID:b.id); rb.domain = "b.fixture.test"
-        plan.domainRoutes = [ra,rb]
+        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]
+        plan.customRules = [
+            CustomRule(type:"DOMAIN-SUFFIX",payload:"a.fixture.test",target:"[A] shared-node"),
+            CustomRule(type:"DOMAIN-SUFFIX",payload:"b.fixture.test",target:"[B] shared-node")
+        ]
         let profiles = [a,b]
         var settings = NetworkSettings(); settings.controllerPort = 19931; settings.mixedPort = 19930; settings.testURL = "http://127.0.0.1:18772/204"
         let secret = UUID().uuidString+UUID().uuidString
@@ -113,41 +105,32 @@ enum CompositionSuite {
         func apply(_ inputs: [UUID:String],composition: SubscriptionComposition) async throws {
             let source = try CompositionComposer.compose(composition,profiles:profiles,contents:inputs,settings:settings)
             try PrivilegedConfigurationPolicy.validate(source)
-            let (yaml,file) = try await runner.prepare(source:source,settings:settings,rules:composition.routingRules(profiles:profiles))
+            let (yaml,file) = try await runner.prepare(source:source,settings:settings,rules:composition.customRules)
             try await runner.validate(file:file); try await runner.apply(yaml:yaml,settings:settings)
         }
         let inputs = [a.id:fixture(18771),b.id:fixture(18773)]
         try await apply(inputs,composition:plan)
         do {
-            try check(try await route(settings.mixedPort,"a.fixture.test") == "tokyo","域名 A 的真实请求使用订阅 A")
-            try check(try await route(settings.mixedPort,"child.b.fixture.test") == "osaka","域名 B 及子域名的真实请求使用订阅 B")
-            try check(try await route(settings.mixedPort,"base.fixture.test") == "tokyo","保留基础订阅的原有分流")
+            try check(try await route(settings.mixedPort,"a.fixture.test") == "tokyo","域名 A 的真实请求使用订阅 A 节点")
+            try check(try await route(settings.mixedPort,"child.b.fixture.test") == "osaka","域名 B 及子域名的真实请求使用订阅 B 节点")
             let nodes = try await api.proxies()
-            try check(nodes["[A] shared-group"]?.all == ["[A] shared-node"] && nodes["[B] shared-group"]?.all == ["[B] shared-node"],"真实内核中源策略组没有跨订阅混入")
-            try await api.select(group:SubscriptionComposition.aggregateGroup,node:"[B] shared-node")
-            try check(try await route(settings.mixedPort,"other.test") == "osaka","聚合节点可选择另一个订阅作为兜底")
-            var changed = inputs; changed[b.id] = fixture(18771)
+            let visibleGroups = nodes.values.filter { $0.isGroup && $0.name != "GLOBAL" && $0.hidden != true }
+            try check(visibleGroups.map(\.name) == [SubscriptionComposition.mainGroup] && nodes["[A] shared-group"] == nil && nodes["[B] shared-group"] == nil,"真实内核仅暴露主代理组且不混入源策略组")
+            try await api.select(group:SubscriptionComposition.mainGroup,node:"[B] shared-node")
+            try check(try await route(settings.mixedPort,"other.test") == "osaka","主代理组可手动切换至指定订阅节点作为默认出口")
+            var changed = inputs; changed[a.id] = fixture(18773); changed[b.id] = fixture(18771)
             try await apply(changed,composition:plan)
-            try check(try await route(settings.mixedPort,"b.fixture.test") == "tokyo","成员内容更新后组合采用新节点配置")
-            try check(try await route(settings.mixedPort,"a.fixture.test") == "tokyo","成员更新保持其他订阅的域名绑定")
-            plan.domainRoutes[1].enabled = false; plan.fallbackProfileID = b.id
+            let updatedA = try await route(settings.mixedPort,"a.fixture.test")
+            let updatedB = try await route(settings.mixedPort,"b.fixture.test")
+            try check(updatedA == "osaka" && updatedB == "tokyo","成员内容更新后组合采用新节点配置")
+            plan.customRules[1].enabled = false
             try await apply(inputs,composition:plan)
-            try check(try await route(settings.mixedPort,"b.fixture.test") == "osaka","停用域名绑定后使用显式配置的兜底订阅")
+            try await api.select(group:SubscriptionComposition.mainGroup,node:"[B] shared-node")
+            try check(try await route(settings.mixedPort,"b.fixture.test") == "osaka","停用自定义规则后流量回退到主代理组")
             var bad = inputs; bad[b.id] = "proxies: [{name: broken, type: unknown}]"
             var failed = false; do { try await apply(bad,composition:plan) } catch { failed = true }
             let retainedRoute = try await route(settings.mixedPort,"a.fixture.test")
             try check(failed && retainedRoute == "tokyo","无效成员候选被拒绝，原有配置继续服务")
-            let provider = "proxy-providers:\n  same-provider:\n    type: http\n    url: http://127.0.0.1:18770/provider\n    interval: 3600\nproxy-groups:\n  - {name: same-group, type: select, use: [same-provider]}\nrules: ['MATCH,same-group']\n"
-            try await apply([a.id:provider,b.id:provider],composition:plan)
-            let providerNodes = try await api.proxies()
-            try check(providerNodes["[A] same-group"]?.all?.isEmpty == false && providerNodes["[B] same-group"]?.all?.isEmpty == false && providerNodes["[A] same-group"]?.all?.allSatisfy {$0.hasPrefix("[A] ")} == true && providerNodes["[B] same-group"]?.all?.allSatisfy {$0.hasPrefix("[B] ")} == true,"同名 HTTP provider 及其节点分别加载并加来源前缀")
-            try check(try await route(settings.mixedPort,"a.fixture.test") == "tokyo","HTTP provider 来源的域名分流真实生效")
-            try await apply([a.id:"http://127.0.0.1:18771#same",b.id:"http://127.0.0.1:18773#same"],composition:plan)
-            let uriA = try await route(settings.mixedPort,"a.fixture.test"), uriB = try await route(settings.mixedPort,"b.fixture.test")
-            try check(uriA == "tokyo" && uriB == "osaka","两份 URI 节点订阅生成独立缓存并正确分流")
-            try await apply([a.id:provider,b.id:"http://127.0.0.1:18773#same"],composition:plan)
-            let mixedA = try await route(settings.mixedPort,"a.fixture.test"), mixedB = try await route(settings.mixedPort,"b.fixture.test")
-            try check(mixedA == "tokyo" && mixedB == "osaka","HTTP provider 与 URI 订阅混合聚合时缓存路径和分流正确")
             let single = inputs[a.id]!
             let (singleYAML,singleFile) = try await runner.prepare(source:single,settings:settings,rules:[])
             try await runner.validate(file:singleFile); try await runner.apply(yaml:singleYAML,settings:settings)

@@ -7,8 +7,7 @@ public enum RoutingTools {
         var v4 = in_addr(), v6 = in6_addr()
         if inet_pton(AF_INET,host,&v4) == 1 { return CustomRule(type:"IP-CIDR",payload:host+"/32") }
         if inet_pton(AF_INET6,host,&v6) == 1 { return CustomRule(type:"IP-CIDR6",payload:host+"/128") }
-        var route = SubscriptionDomainRoute(); route.type = "DOMAIN"; route.domain = host
-        return CustomRule(type:"DOMAIN",payload:try route.normalizedDomain())
+        return CustomRule(type:"DOMAIN",payload:try CompositionRouting.normalizedDomain(host))
     }
     public static func applicationRule(for connection: LiveConnection) throws -> CustomRule {
         let rule: CustomRule
@@ -26,10 +25,12 @@ public enum RoutingTools {
         let aliases = composition.aliases(profiles:profiles)
         let matches = composition.profileIDs.filter { id in
             guard let alias = aliases[id] else { return false }
-            return chain.contains { $0 == composition.group(for:id,profiles:profiles) || $0.hasPrefix("["+alias+"] ") }
+            return chain.contains { $0.hasPrefix("["+alias+"] ") }
         }
         let names = matches.compactMap { id in profiles.first { $0.id == id }?.name }
-        return names.isEmpty ? "来源未识别":names.joined(separator:" → ")
+        if !names.isEmpty { return names.joined(separator:" → ") }
+        if let chainName = chain.first(where:{ $0.hasPrefix("链式 · ") }) { return chainName }
+        return "来源未识别"
     }
     /// Insert at highest custom priority so a broad earlier rule cannot hide this action.
     public static func saving(_ rule: CustomRule,in rules: [CustomRule]) throws -> [CustomRule] {

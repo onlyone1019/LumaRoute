@@ -90,16 +90,32 @@ actor HelperController {
         if operations.contains(uid) { pendingStops.insert(uid); return }
         operations.insert(uid); defer { operations.remove(uid) }
         try? await stop(uid:uid)
+        pendingStops.remove(uid)
     }
     func execute(_ request: HelperRequest,uid: uid_t) async throws -> HelperResponse {
         guard !shuttingDown else { throw LumaError.message("后台服务正在退出并恢复网络") }
         guard startupReady else { throw LumaError.message("后台服务正在恢复上次网络状态，请稍后重试") }
         guard !operations.contains(uid) else { throw LumaError.message("后台服务正在处理上一项操作") }
         operations.insert(uid)
-        defer {
-            operations.remove(uid)
-            if pendingStops.remove(uid) != nil { Task { await self.clientDisconnected(uid:uid) } }
+        defer { operations.remove(uid) }
+        let result: HelperResponse
+        do {
+            result = try await performAction(request,uid:uid)
+        } catch {
+            if pendingStops.remove(uid) != nil {
+                try? await stop(uid:uid)
+                pendingStops.remove(uid)
+            }
+            throw error
         }
+        if pendingStops.remove(uid) != nil, !["stop","restore"].contains(request.action) {
+            try? await stop(uid:uid)
+            pendingStops.remove(uid)
+            throw LumaError.message("客户端连接已断开，已停止未确认的内核变更")
+        }
+        return result
+    }
+    private func performAction(_ request: HelperRequest,uid: uid_t) async throws -> HelperResponse {
         let directory = userDirectory(uid)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         try checkOwnership(directory)
@@ -108,7 +124,7 @@ actor HelperController {
             var ownershipLost = false
             do { try networks[uid]?.verifyOwnership() }
             catch is NetworkOwnershipError { ownershipLost = true }
-            return HelperResponse(success:true,running:await runners[uid]?.running ?? false,canRollbackGeo:try GeoDataUpdates(home:directory.appendingPathComponent("runtime")).canRollback,serviceUID:geteuid(),protocolVersion:1,networkOwnershipLost:ownershipLost,supportsSingleGroup:true)
+            return HelperResponse(success:true,running:await runners[uid]?.running ?? false,canRollbackGeo:try GeoDataUpdates(home:directory.appendingPathComponent("runtime")).canRollback,serviceUID:geteuid(),protocolVersion:1,networkOwnershipLost:ownershipLost,supportsExtendedRouting:true)
         case "geo-update", "geo-rollback":
             guard let core = runners[uid],await core.running else { throw LumaError.message("授权内核尚未运行") }
             do { try await core.updateGeoData(rollback:request.action == "geo-rollback") }
@@ -151,7 +167,15 @@ actor HelperController {
             guard selection.active?.release.version == request.coreVersion else { throw LumaError.message("内核版本已变化，请重新保存分流规则") }
             try networks[uid]?.verifyOwnership()
             try PrivilegedConfigurationPolicy.validate(request.source)
-            try await core.updateRouting(source:request.source,settings:settings,rules:request.rules ?? [],strategies:request.strategies ?? [],ruleSubscriptions:request.ruleSubscriptions ?? [])
+            do {
+                try await core.updateRouting(source:request.source,settings:settings,rules:request.rules ?? [],strategies:request.strategies ?? [],ruleSubscriptions:request.ruleSubscriptions ?? [])
+            } catch {
+                if let failure = error as? CoreApplyError, failure.recovery == .stateUnknown {
+                    await core.stop()
+                    try? await stop(uid:uid)
+                }
+                throw error
+            }
             appliedSettings[uid] = settings
             return HelperResponse(success:true,running:await core.running)
         case "start", "apply":
@@ -175,7 +199,7 @@ actor HelperController {
             let core = try runners[uid] ?? CoreRunner(binary:updates.binary(for:artifact),home:directory.appendingPathComponent("runtime"),secret:secret,geoPolicy:app.appendingPathComponent("Contents/Resources/GeoData/GeoSite-policy.json"))
             let network = try networks[uid] ?? SystemNetwork(journal:directory.appendingPathComponent("network-journal.plist"))
             networks[uid] = network
-            let (yaml,file) = try await core.prepare(source:request.source,settings:settings,rules:request.rules ?? [],strategies:request.strategies ?? [],ruleSubscriptions:request.ruleSubscriptions ?? [],singleGroup:request.singleGroup == true)
+            let (yaml,file) = try await core.prepare(source:request.source,settings:settings,rules:request.rules ?? [],strategies:request.strategies ?? [],ruleSubscriptions:request.ruleSubscriptions ?? [],selections:request.selections ?? [])
             try await core.validate(file:file)
             if changed { try updates.beginSwitch(to:artifact) }
             do {
@@ -188,9 +212,7 @@ actor HelperController {
                 let api = MihomoAPI(port:settings.controllerPort,secret:secret)
                 guard try await api.version() == artifact.release.version else { throw LumaError.message("授权内核版本与官方发布信息不一致") }
             }
-            if request.singleGroup != true {
-                try await GroupSelection.restore(request.selections ?? [],api:MihomoAPI(port:settings.controllerPort,secret:secret))
-            }
+            try await GroupSelection.restore(request.selections ?? [],api:MihomoAPI(port:settings.controllerPort,secret:secret))
             do {
                 guard !shuttingDown else { throw LumaError.message("后台服务正在退出，已取消网络接管") }
                 try network.apply(settings:settings)
@@ -202,7 +224,7 @@ actor HelperController {
             return HelperResponse(success:true,running:await core.running)
             } catch {
                 var preserveTakeover = false
-                if let failure = error as? CoreApplyError,failure.recovery == .rolledBack,
+                if let failure = error as? CoreApplyError,(failure.recovery == .unchanged || failure.recovery == .rolledBack),
                    request.action == "apply",!changed,!shuttingDown,
                    runners[uid] === core,appliedSettings[uid] != nil,await core.running {
                     // A rejected candidate did not replace the old network settings.

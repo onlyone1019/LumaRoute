@@ -121,14 +121,33 @@ public enum RuleSubscriptionDownload {
 extension ConfigComposer {
     public static func ruleTargets(source: String?) throws -> [String] {
         let config = try source.map(parse) ?? [:]
-        let groups = (config["proxy-groups"] as? [[String:Any]] ?? []).compactMap { $0["name"] as? String }
-        return ["DIRECT","REJECT"] + groups.filter { !["DIRECT","REJECT"].contains($0) }
+        let isComposition = config[CompositionComposer.manifestKey] != nil
+        let groupDefs = config["proxy-groups"] as? [[String:Any]] ?? []
+        let groups: [String]
+        if isComposition {
+            groups = groupDefs.compactMap { group in
+                guard let name = group["name"] as? String, name != "GLOBAL" else { return nil }
+                if group["hidden"] as? Bool != true || name.hasPrefix("链式 · ") { return name }
+                return nil
+            }
+        } else {
+            groups = groupDefs.compactMap { $0["name"] as? String }
+        }
+        let chains = (config["proxies"] as? [[String:Any]] ?? [])
+            .compactMap { $0["name"] as? String }
+            .filter { $0.hasPrefix("链式 · ") }
+        var seen: Set<String> = ["DIRECT","REJECT"]
+        var result = ["DIRECT","REJECT"]
+        for name in groups + chains where seen.insert(name).inserted { result.append(name) }
+        return result
     }
-    static func applyRuleSubscriptions(_ snapshots: [RuleSubscriptionSnapshot], config: inout [String:Any], resourceRoot: URL?) throws {
+    static func applyRuleSubscriptions(_ snapshots: [RuleSubscriptionSnapshot], config: inout [String:Any], resourceRoot: URL?, isComposition: Bool = false) throws {
         guard snapshots.count <= 32,Set(snapshots.map { $0.subscription.id }).count == snapshots.count,
               snapshots.reduce(0,{$0+$1.content.utf8.count}) <= 32*1024*1024 else { throw LumaError.message("规则订阅重复、过多或内容超过 32 MB") }
         var providers = config["rule-providers"] as? [String:Any] ?? [:]
-        let targets = Set(["DIRECT","REJECT"] + (config["proxy-groups"] as? [[String:Any]] ?? []).compactMap { $0["name"] as? String })
+        let groupNames = (config["proxy-groups"] as? [[String:Any]] ?? []).compactMap { $0["name"] as? String }
+        let chainNames = (config["proxies"] as? [[String:Any]] ?? []).compactMap { $0["name"] as? String }.filter { $0.hasPrefix("链式 · ") }
+        let targets = Set(["DIRECT","REJECT"] + groupNames + chainNames)
         var before: [String] = [], after: [String] = []
         for snapshot in snapshots where snapshot.subscription.enabled {
             let item = snapshot.subscription
@@ -153,8 +172,14 @@ extension ConfigComposer {
             if item.priority == .override { before.append(rule) } else { after.append(rule) }
         }
         let original = config["rules"] as? [String] ?? ["MATCH,DIRECT"]
-        let fallback = original.firstIndex { ["MATCH","FINAL"].contains($0.split(separator:",",maxSplits:1).first?.trimmingCharacters(in:.whitespaces).uppercased() ?? "") } ?? original.endIndex
-        config["rules"] = before + Array(original[..<fallback]) + after + Array(original[fallback...])
+        if isComposition {
+            // In composition mode, rule subscriptions run before built-in CN direct rules
+            // while keeping .override ahead of .supplement and preserving list order within each.
+            config["rules"] = before + after + original
+        } else {
+            let fallback = original.firstIndex { ["MATCH","FINAL"].contains($0.split(separator:",",maxSplits:1).first?.trimmingCharacters(in:.whitespaces).uppercased() ?? "") } ?? original.endIndex
+            config["rules"] = before + Array(original[..<fallback]) + after + Array(original[fallback...])
+        }
         if !providers.isEmpty { config["rule-providers"] = providers }
     }
 }

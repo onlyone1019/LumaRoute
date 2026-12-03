@@ -36,7 +36,6 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let core: String
         let mixedPort: Int
         let controllerPort: Int
-        let singleGroup: Bool
     }
     private var shape: MenuShape?
     private struct ShortKey: Hashable { let text:String; let width:CGFloat }
@@ -99,24 +98,20 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             return
         }
         let groups = store.groups
-        let next = MenuShape(groups:groups.map { GroupShape(name:$0.name,type:$0.type,members:$0.all ?? [],kinds:($0.all ?? []).map { store.proxies[$0]?.type ?? "" }) },profiles:store.database.profiles.map { ProfileShape(id:$0.id,name:$0.name,remote:$0.isRemote) },core:store.coreVersion,mixedPort:store.database.settings.mixedPort,controllerPort:store.database.settings.controllerPort,singleGroup:store.isSingleGroup)
+        let next = MenuShape(groups:groups.map { GroupShape(name:$0.name,type:$0.type,members:$0.all ?? [],kinds:($0.all ?? []).map { store.proxies[$0]?.type ?? "" }) },profiles:store.database.profiles.map { ProfileShape(id:$0.id,name:$0.name,remote:$0.isRemote) },core:store.coreVersion,mixedPort:store.database.settings.mixedPort,controllerPort:store.database.settings.controllerPort)
         if shape == next || !openMenus.isEmpty { refreshMenuState(); return }
         shape = next
         menu.removeAllItems(); columns.removeAll(); contents.removeAll(); groupMenus.removeAll()
         shortCache.removeAll(); highlightedItems.removeAll(); columnHighlights.removeAll()
         let ready = store.coreReady && !store.busy
-        if store.isSingleGroup {
-            add("出站模式 (单组)",enabled:false) {}
-        } else {
-            let mode = NSMenu(title:"出站模式"); mode.autoenablesItems = false
-            for (value,title,key) in [(RouteMode.global,"全局连接","g"),(.rule,"规则判断","r"),(.direct,"直接连接","d")] {
-                let item = add(title,to:mode,key:key,enabled:ready,checked:store.database.settings.mode == value) { store.setMode(value) }
-                track(item) { item,store in item.isEnabled = store.coreReady && !store.busy; item.state = store.database.settings.mode == value ? .on:.off }
-                item.keyEquivalentModifierMask = .option
-            }
-            let modeItem = submenu("出站模式 (\(store.database.settings.mode.label))",menu:mode)
-            track(modeItem) { item,store in item.title = "出站模式 (\(store.database.settings.mode.label))" }
+        let mode = NSMenu(title:"出站模式"); mode.autoenablesItems = false
+        for (value,title,key) in [(RouteMode.global,"全局连接","g"),(.rule,"规则判断","r"),(.direct,"直接连接","d")] {
+            let item = add(title,to:mode,key:key,enabled:ready,checked:store.database.settings.mode == value) { store.setMode(value) }
+            track(item) { item,store in item.isEnabled = store.coreReady && !store.busy; item.state = store.database.settings.mode == value ? .on:.off }
+            item.keyEquivalentModifierMask = .option
         }
+        let modeItem = submenu("出站模式 (\(store.database.settings.mode.label))",menu:mode)
+        track(modeItem) { item,store in item.title = "出站模式 (\(store.database.settings.mode.label))" }
         menu.addItem(.separator())
         for group in groups {
             addGroup(group,store:store)
@@ -169,11 +164,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         groupMenus[ObjectIdentifier(choices)]=group
         let item = submenu(short(group.name,width:120),menu:choices)
         item.toolTip = group.name+" → "+store.selectionChain(for:group)
-        setColumns(item,primary:short(group.name,width:100),secondary:short(group.now ?? (store.isSingleGroup ? "请选择出口":"未选择"),width:100),columnEnd:210)
+        setColumns(item,primary:short(group.name,width:100),secondary:short(group.now ?? "未选择",width:100),columnEnd:210)
         track(item) { [weak self] item,store in
-            guard let self,let live = store.isSingleGroup ? store.groups.first:store.proxies[group.name] else { return }
+            guard let self,let live = store.proxies[group.name] else { return }
             item.toolTip = live.name+" → "+store.selectionChain(for:live)
-            self.setColumns(item,primary:self.short(live.name,width:100),secondary:self.short(live.now ?? (store.isSingleGroup ? "请选择出口":"未选择"),width:100),columnEnd:210,highlighted:item.isHighlighted)
+            self.setColumns(item,primary:self.short(live.name,width:100),secondary:self.short(live.now ?? "未选择",width:100),columnEnd:210,highlighted:item.isHighlighted)
         }
     }
 

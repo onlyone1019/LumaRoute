@@ -25,8 +25,8 @@ enum RoutingToolsSuite {
         let saved = try RoutingTools.saving(CustomRule(payload:"fixture.test",target:"REJECT"),in:[broad,prior])
         try check(saved.count == 2 && saved.first?.target == "REJECT" && saved.last?.id == broad.id,"快捷规则替换相同匹配且置于首位，不丢失其他规则")
         let a = Profile(name:"A",isRemote:true),b = Profile(name:"B",isRemote:true)
-        var combo = Profile(name:"组合",isRemote:false),composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]; composition.baseProfileID = a.id; combo.composition = composition
-        try check(RoutingTools.subscription(for:connection(chains:["[B] shared","聚合节点"]),profiles:[a,b,combo],activeID:combo.id) == "B","聚合出口能够识别真实节点所属订阅")
+        var combo = Profile(name:"组合",isRemote:false),composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]; combo.composition = composition
+        try check(RoutingTools.subscription(for:connection(chains:["[B] shared",SubscriptionComposition.mainGroup]),profiles:[a,b,combo],activeID:combo.id) == "B","组合主代理出口能够识别真实节点所属订阅")
         try check(RoutingTools.subscription(for:connection(chains:["DIRECT"]),profiles:[a],activeID:a.id) == "直连","直连不误显示为代理订阅")
         let old = "proxies: [{name: keep, type: http, server: 127.0.0.1, port: 18771, password: old-secret}, {name: gone, type: direct}]\nproxy-groups: [{name: before, type: select, proxies: [keep]}]\nrules: ['MATCH,DIRECT']"
         let next = "proxies: [{name: keep, type: http, server: 127.0.0.1, port: 18773, password: new-secret}, {name: added, type: direct}]\nproxy-groups: [{name: after, type: select, proxies: [keep]}]\nrules: ['MATCH,DIRECT']"

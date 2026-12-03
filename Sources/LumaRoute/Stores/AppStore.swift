@@ -41,8 +41,9 @@ final class AppStore: ObservableObject {
         set { if runtime.proxies != newValue { runtime.proxies = newValue; menuStateDidChange.send() } }
     }
     @Published var groupOrder: [String] = []
-    @Published var singleGroupNodeIDs: [String:String] = [:]
-    @Published var singleGroupMissingChains: Set<String> = []
+    @Published var ruleTargetGroups: [String] = []
+    @Published var compositionNodeIDs: [String:String] = [:]
+    @Published var compositionMissingChains: Set<String> = []
     let runtime = RuntimeData()
     let menuStateDidChange = PassthroughSubject<Void,Never>()
     var connections:[LiveConnection] { get { runtime.connections } set { if runtime.connections != newValue { runtime.connections = newValue } } }
@@ -134,34 +135,26 @@ final class AppStore: ObservableObject {
     private let serviceLogger = Logger(subsystem:"app.lumaroute.desktop",category:"ServiceInstallation")
     private let systemProxyLogger = Logger(subsystem:"app.lumaroute.desktop",category:"SystemProxy")
     private let routingLogger = Logger(subsystem:"app.lumaroute.desktop",category:"RoutingSave")
-    let compositionPolicyCache = CompositionPolicyCache()
     let configurationLoader = ConfigurationLoader()
     private var pendingLogs:[LogEntry] = []
     private var logFlushTask:Task<Void,Never>?
     var api: MihomoAPI { MihomoAPI(port:database.settings.controllerPort,secret:secret) }
     var activeProfile: Profile? { database.profiles.first { $0.id == database.activeProfileID } }
-    var isSingleGroup: Bool { activeProfile?.composition?.mode == .singleGroup }
-    var canRefreshSubscriptions: Bool { (isSingleGroup && coreReady) || database.profiles.contains(where:\.isRemote) }
-    var currentCustomRules: [CustomRule] { isSingleGroup ? []:activeProfile?.composition?.customRules ?? database.customRules }
+    var isComposition: Bool { activeProfile?.composition != nil }
+    var canRefreshSubscriptions: Bool { (isComposition && coreReady) || database.profiles.contains(where:\.isRemote) }
+    var currentCustomRules: [CustomRule] { activeProfile?.composition?.customRules ?? database.customRules }
     var subscriptionProfiles: [Profile] { database.profiles.filter { $0.composition == nil } }
     func includesActiveProfile(_ id: UUID) -> Bool {
         database.activeProfileID == id || activeProfile?.composition?.profileIDs.contains(id) == true
     }
     var groups: [ProxyNode] {
-        if isSingleGroup {
-            guard var group = proxies[SingleGroupComposer.group] else { return [] }
-            group.all = (group.all ?? []).filter { $0 != "REJECT" }
-            if group.now == "REJECT" { group.now = nil }
-            return [group]
-        }
         let available = proxies.values.filter { $0.isGroup && $0.hidden != true && $0.name != "GLOBAL" }
         let ordered = groupOrder.compactMap { name in available.first { $0.name == name } }
         let sourceGroups = ordered + available.filter { !groupOrder.contains($0.name) }.sorted { $0.name < $1.name }
-        if database.settings.mode == .global,let global = proxies["GLOBAL"] { return [global]+sourceGroups }
+        if database.settings.mode == .global,!isComposition,let global = proxies["GLOBAL"] { return [global]+sourceGroups }
         return sourceGroups
     }
     func selectionChain(for group: ProxyNode) -> String {
-        if isSingleGroup,group.name == SingleGroupComposer.group,group.now == nil || group.now == "REJECT" { return "请选择出口" }
         var names: [String] = []
         var visited: Set<String> = [group.name]
         var next = group.now
@@ -174,10 +167,9 @@ final class AppStore: ObservableObject {
     var connected: Bool { coreReady && (database.settings.tun || database.settings.systemProxy) }
     var activeNode: String {
         guard coreReady else { return "未选择" }
-        if isSingleGroup { return groups.first?.now ?? "请选择出口" }
         if database.settings.mode == .direct { return "DIRECT" }
-        if database.settings.mode == .global { return proxies["GLOBAL"]?.now ?? "未选择" }
-        return groups.first(where:{$0.name == "默认代理"})?.now ?? groups.first?.now ?? "未选择"
+        if database.settings.mode == .global,!isComposition { return proxies["GLOBAL"]?.now ?? "未选择" }
+        return proxies[SubscriptionComposition.mainGroup]?.now ?? proxies["默认代理"]?.now ?? groups.first?.now ?? "未选择"
     }
 
     func bootstrap() async {
@@ -256,7 +248,7 @@ final class AppStore: ObservableObject {
                             guard let self else { return }
                             defer { self.subscriptionTask = nil }
                             await self.updateDueSubscriptions()
-                            if !Task.isCancelled { await self.updateDueSingleGroupSources() }
+                            if !Task.isCancelled { await self.updateDueCompositionSources() }
                             if !Task.isCancelled { await self.updateDueRuleSubscriptions() }
                         }
                     }
@@ -307,7 +299,7 @@ final class AppStore: ObservableObject {
             providerRefresh:providerRefresh,localProxyPort:coreReady ? database.settings.mixedPort:nil,nodeSourceDraftID:nodeSourceDraftID,nodeSourceOperationID:nodeSourceOperationID)
     }
     @discardableResult
-    func applyConfiguration(settings: NetworkSettings? = nil,source: String? = nil,rules: [CustomRule]? = nil,strategies: [GroupStrategy]? = nil,profileID: UUID? = nil,selectionSnapshot: [GroupSelection]? = nil,ruleSubscriptions: [RuleSubscriptionSnapshot]? = nil,configuration: AppDatabase? = nil,nodeSourceOperationID: UUID? = nil,persistSingleGroup: Bool = true) async throws -> ConfigurationApplication {
+    func applyConfiguration(settings: NetworkSettings? = nil,source: String? = nil,rules: [CustomRule]? = nil,strategies: [GroupStrategy]? = nil,profileID: UUID? = nil,selectionSnapshot: [GroupSelection]? = nil,ruleSubscriptions: [RuleSubscriptionSnapshot]? = nil,configuration: AppDatabase? = nil,nodeSourceOperationID: UUID? = nil,persistNodeSources: Bool = true,preserveLiveSelection: Bool = true) async throws -> ConfigurationApplication {
         try Task.checkCancellation()
         guard !shuttingDown else { throw CancellationError() }
         let revision = UUID()
@@ -324,29 +316,45 @@ final class AppStore: ObservableObject {
         var state = configuration ?? database
         if let settings { state.settings = settings }
         let targetProfile = state.profiles.first { $0.id == (profileID ?? state.activeProfileID) }
-        let singleGroup = targetProfile?.composition?.mode == .singleGroup
-        let keepSelection = (profileID ?? state.activeProfileID) == database.activeProfileID && isSingleGroup == singleGroup
+        let compositionProfile = targetProfile?.composition != nil
+        let keepSelection = preserveLiveSelection && (profileID ?? state.activeProfileID) == database.activeProfileID
         var selections:[GroupSelection]
-        if singleGroup { selections = [] }
-        else if let selectionSnapshot { selections = selectionSnapshot }
+        if let selectionSnapshot { selections = selectionSnapshot }
         else if coreReady && keepSelection { selections = GroupSelection.capture((try? await api.proxies()) ?? proxies) }
         else { selections = [] }
         let proposed = settings ?? state.settings
         let content: String?
         if let source { content = source } else { content = try await activeSource(profileID,configuration:state,nodeSourceOperationID:nodeSourceOperationID) }
-        let customRules = singleGroup ? []:try (rules ?? targetProfile?.composition?.customRules ?? state.customRules) + (targetProfile?.composition?.routingRules(profiles:state.profiles) ?? [])
+        let customRules = rules ?? targetProfile?.composition?.customRules ?? state.customRules
         let strategyProfile = profileID ?? state.activeProfileID
         let groupStrategies = strategies ?? (state.groupStrategies ?? []).filter { $0.profileID == strategyProfile }
         let ruleSnapshots: [RuleSubscriptionSnapshot]
-        if singleGroup { ruleSnapshots = [] }
-        else if let ruleSubscriptions { ruleSnapshots = ruleSubscriptions }
+        if let ruleSubscriptions { ruleSnapshots = ruleSubscriptions }
         else { ruleSnapshots = try await store.ruleSubscriptionSnapshotsAsync(state,profileID:strategyProfile) }
-        let prepared = try await runner.prepareWithMetadata(source:content,settings:proposed,rules:customRules,strategies:groupStrategies,ruleSubscriptions:ruleSnapshots,singleGroup:singleGroup)
+        let initialPrepared = try await runner.prepareWithMetadata(source:content,settings:proposed,rules:customRules,strategies:groupStrategies,ruleSubscriptions:ruleSnapshots)
+        if selectionSnapshot == nil {
+            if compositionProfile {
+                var effectiveChoices = state.savedChoices
+                if let id = targetProfile?.id, keepSelection && coreReady {
+                    let liveProxies = (try? await api.proxies()) ?? proxies
+                    let key = SubscriptionComposition.choiceKey(id)
+                    if effectiveChoices[key] == nil, let liveNow = liveProxies[SubscriptionComposition.mainGroup]?.now {
+                        effectiveChoices[key] = SubscriptionComposition.encodeChoice(liveNow,identities:compositionNodeIDs)
+                    }
+                }
+                selections = initialPrepared.metadata.selections(savedChoices:effectiveChoices,profileID:targetProfile?.id)
+            } else if !keepSelection || !coreReady {
+                selections = initialPrepared.metadata.selections(savedChoices:state.savedChoices)
+            }
+        }
+        let prepared: (yaml: String,file: URL,metadata: ConfigurationMetadata)
+        if compositionProfile && !selections.isEmpty {
+            prepared = try await runner.prepareWithMetadata(source:content,settings:proposed,rules:customRules,strategies:groupStrategies,ruleSubscriptions:ruleSnapshots,selections:selections)
+        } else {
+            prepared = initialPrepared
+        }
         let yaml = prepared.yaml,file = prepared.file
         try await runner.validate(file:file)
-        if !singleGroup,selectionSnapshot == nil,(!keepSelection || !coreReady) {
-            selections = prepared.metadata.selections(savedChoices:state.savedChoices)
-        }
         try Task.checkCancellation()
         guard !shuttingDown,configurationRevision == revision else { throw CancellationError() }
         generation = streamGeneration
@@ -359,15 +367,10 @@ final class AppStore: ObservableObject {
         if needsHelper {
             try helper.requireSupportedSigning()
             guard helper.status == .enabled else { throw LumaError.message("请在设置 → 网络中安装并授权后台服务后开启 TUN 或系统代理") }
-            if singleGroup {
-                let status = try await helper.send(HelperRequest(action:"status"))
-                guard status.supportsSingleGroup == true else {
-                    throw LumaError.message("请在设置 → 网络中更新后台服务后启用单组模式")
-                }
-            }
+            try await requireExtendedHelperIfNeeded(isComposition:compositionProfile,rules:customRules,ruleSubscriptions:ruleSnapshots)
             if !helperActive, !(await runner.stop()) { throw LumaError.message("本机内核尚未退出，请稍后重新检查") }
             let version = try coreUpdates.activationVersion()
-            let result = try await helper.send(HelperRequest(action:helperActive ? "apply":"start",source:content,rules:customRules,settings:proposed,secret:secret,strategies:groupStrategies,coreVersion:version,selections:selections,ruleSubscriptions:ruleSnapshots,singleGroup:singleGroup ? true:nil))
+            let result = try await helper.send(HelperRequest(action:helperActive ? "apply":"start",source:content,rules:customRules,settings:proposed,secret:secret,strategies:groupStrategies,coreVersion:version,selections:selections,ruleSubscriptions:ruleSnapshots))
             helperActive = true; serviceRunning = result.running
         } else {
             if helperActive { _ = try await helper.send(HelperRequest(action:"stop")); helperActive = false; serviceRunning = false }
@@ -375,43 +378,32 @@ final class AppStore: ObservableObject {
             try await GroupSelection.restore(selections,api:MihomoAPI(port:proposed.controllerPort,secret:secret))
         }
         var result = ConfigurationApplication()
-        if singleGroup,let id = targetProfile?.id,let content {
-            let live = try await MihomoAPI(port:proposed.controllerPort,secret:secret).proxies()
-            guard let expected = prepared.metadata.defaultOutlet,live[SingleGroupComposer.group]?.now == expected else {
-                throw LumaError.message("无法确认单组出口已恢复")
-            }
+        if compositionProfile,let id = targetProfile?.id,let content {
             let batch = try await configurationLoader.takeNodeSources(profileID:id,source:content,operationID:nodeSourceOperationID)
-            let key = SingleGroupComposer.choiceKey(id)
-            let chosen = state.savedChoices[key] ?? database.savedChoices[key]
-            let retained = prepared.metadata.nodeIdentities[expected] == chosen ? chosen:nil
-            if persistSingleGroup {
-                let selection = chosen != retained ? (key,retained):nil
-                try await store.saveNodeSourcesAsync(profileID:id,changes:batch.changes,selection:selection)
+            if persistNodeSources {
+                try await store.saveNodeSourcesAsync(profileID:id,changes:batch.changes)
             } else {
                 result.nodeSources[id] = batch.changes
             }
-            database.savedChoices[key] = retained
-            let lost = chosen != nil && retained == nil ? "原出口已失效，请重新选择出口":nil
-            let warnings = [lost,nodeSourceWarning(batch.stale)].compactMap { $0 }
-            if !warnings.isEmpty { result.warning = warnings.joined(separator:"。") }
-            singleGroupNodeIDs = prepared.metadata.nodeIdentities
-            singleGroupMissingChains = Set(prepared.metadata.missingChains)
+            result.warning = nodeSourceWarning(batch.stale)
+            compositionNodeIDs = prepared.metadata.nodeIdentities
+            compositionMissingChains = Set(prepared.metadata.missingChains)
         } else {
-            singleGroupNodeIDs = [:]
-            singleGroupMissingChains = []
+            compositionNodeIDs = [:]
+            compositionMissingChains = []
         }
         database.settings = proposed
         groupOrder = prepared.metadata.groupOrder
+        ruleTargetGroups = prepared.metadata.ruleTargetGroups
         guard !shuttingDown else { throw CancellationError() }
         coreReady = true
         recovery.configurationApplied()
         restartStreams()
         await refresh()
-        if persistSingleGroup,let warning = result.warning { notice = warning }
+        if persistNodeSources,let warning = result.warning { notice = warning }
         return result
     }
     func setMode(_ mode: RouteMode) {
-        guard !isSingleGroup else { return }
         perform {
             let previous = self.database
             do {
@@ -842,9 +834,9 @@ final class AppStore: ObservableObject {
             throw error
         }
     }
-    @discardableResult func validateSource(_ source: String,singleGroup: Bool = false) async throws -> ConfigurationMetadata {
+    @discardableResult func validateSource(_ source: String) async throws -> ConfigurationMetadata {
         var settings = database.settings; settings.tun = false
-        let prepared = try await runner.prepareWithMetadata(source:source,settings:settings,rules:[],singleGroup:singleGroup)
+        let prepared = try await runner.prepareWithMetadata(source:source,settings:settings,rules:[])
         try await runner.validate(file:prepared.file)
         return prepared.metadata
     }
@@ -874,7 +866,7 @@ final class AppStore: ObservableObject {
         let previous = database
         var next = previous; next.activeProfileID = profile.id
         do {
-            let applied = try await applyConfiguration(profileID:profile.id,configuration:next,persistSingleGroup:false)
+            let applied = try await applyConfiguration(profileID:profile.id,configuration:next,persistNodeSources:false)
             next.settings = database.settings
             next.savedChoices = database.savedChoices
             try await store.commitAsync(next,profiles:[:],nodeSources:applied.nodeSources); database = next
@@ -921,8 +913,8 @@ final class AppStore: ObservableObject {
             let priorContent = try await store.profileContentAsync(profile.id)
             let changed = Data(download.content.utf8) != Data(priorContent.utf8)
             let includesActive = includesActiveProfile(profile.id)
-            let singleGroupID = refreshMemberSources && includesActive && isSingleGroup ? database.activeProfileID:nil
-            let operationID = singleGroupID.map { _ in UUID() }
+            let compositionID = refreshMemberSources && includesActive && isComposition ? database.activeProfileID:nil
+            let operationID = compositionID.map { _ in UUID() }
             defer {
                 if let operationID { Task { await configurationLoader.discardNodeSourceBatch(operationID) } }
             }
@@ -936,20 +928,20 @@ final class AppStore: ObservableObject {
                 try Task.checkCancellation()
                 guard !shuttingDown else { throw CancellationError() }
             }
-            if includesActive && (changed || singleGroupID != nil) {
+            if includesActive && (changed || compositionID != nil) {
                 guard !background || coreReady else { return }
-                if singleGroupID == nil || coreReady {
-                    previousSource = try await activeSource(providerRefresh:singleGroupID == nil ? .cached:.stored,nodeSourceOperationID:operationID)
+                if compositionID == nil || coreReady {
+                    previousSource = try await activeSource(providerRefresh:compositionID == nil ? .cached:.stored,nodeSourceOperationID:operationID)
                 }
                 let source = try await activeSource(overrides:[profile.id:download.content],
-                    providerRefresh:singleGroupID == nil ? .cached:.member(profile.id),nodeSourceOperationID:operationID)
-                if singleGroupID == nil || !coreReady || source != previousSource {
+                    providerRefresh:compositionID == nil ? .cached:.member(profile.id),nodeSourceOperationID:operationID)
+                if compositionID == nil || !coreReady || source != previousSource {
                     attemptedApply = true
-                    application = try await applyConfiguration(source:source,nodeSourceOperationID:operationID,persistSingleGroup:false)
+                    application = try await applyConfiguration(source:source,nodeSourceOperationID:operationID,persistNodeSources:false)
                     appliedSource = source
-                } else if let singleGroupID,let source {
-                    let batch = try await configurationLoader.takeNodeSources(profileID:singleGroupID,source:source,operationID:operationID)
-                    application.nodeSources[singleGroupID] = batch.changes
+                } else if let compositionID,let source {
+                    let batch = try await configurationLoader.takeNodeSources(profileID:compositionID,source:source,operationID:operationID)
+                    application.nodeSources[compositionID] = batch.changes
                     application.warning = nodeSourceWarning(batch.stale)
                 }
             }
@@ -961,14 +953,14 @@ final class AppStore: ObservableObject {
             var contents: [UUID:String] = changed ? [profile.id:download.content]:[:]
             if let activeID = next.activeProfileID,activeProfile?.composition != nil,let appliedSource {
                 contents[activeID] = appliedSource
-                if isSingleGroup,let active = next.profiles.firstIndex(where:{$0.id == activeID}) {
-                    next.profiles[active].nodeCount = singleGroupNodeIDs.count
+                if let active = next.profiles.firstIndex(where:{$0.id == activeID}) {
+                    next.profiles[active].nodeCount = compositionNodeIDs.count
                 }
             }
             try await store.commitAsync(next,profiles:contents,nodeSources:application.nodeSources)
             database = next
             if let warning = application.warning { notice = warning }
-            let unchanged = singleGroupID == nil ? "订阅内容未变化，已刷新用量和更新时间":"订阅内容未变化，已检查 HTTP 节点源并刷新用量"
+            let unchanged = compositionID == nil ? "订阅内容未变化，已刷新用量和更新时间":"订阅内容未变化，已检查 HTTP 节点源并刷新用量"
             appendLog(source:profile.name,message:changed ? "订阅更新成功":unchanged)
         } catch is CancellationError { throw CancellationError() }
         catch {
@@ -990,8 +982,8 @@ final class AppStore: ObservableObject {
     func updateAll() async throws {
         var failed = 0
         for profile in database.profiles where profile.isRemote { do { try await update(profile) } catch { failed += 1 } }
-        if isSingleGroup {
-            do { try await refreshSingleGroupSources(.all) } catch { failed += 1 }
+        if isComposition {
+            do { try await refreshCompositionSources(.all) } catch { failed += 1 }
         }
         if failed > 0 { throw LumaError.message("\(failed) 个订阅更新失败，已保留原配置") }
     }
@@ -1016,21 +1008,56 @@ final class AppStore: ObservableObject {
         next.profiles.removeAll { $0.id == profile.id }
         next.groupStrategies?.removeAll { $0.profileID == profile.id }
         next.ruleSubscriptions?.removeAll { $0.profileID == profile.id }
-        if profile.composition != nil { next.savedChoices.removeValue(forKey:SingleGroupComposer.choiceKey(profile.id)) }
+        next.savedChoices.removeValue(forKey:SubscriptionComposition.choiceKey(profile.id))
+        next.savedChoices.removeValue(forKey:SubscriptionComposition.choiceKey(profile.id,group:"GLOBAL"))
         try await store.commitAsync(next,profiles:[:],removingProfiles:[profile.id])
         database = next
         await store.cleanRuleSubscriptionCacheAsync(next)
     }
     func select(group: String,node: String) {
         perform {
-            if self.isSingleGroup {
-                try await self.selectSingleGroupOutlet(group:group,node:node)
-                return
+            let key: String
+            let value: String
+            if self.isComposition,let profileID = self.database.activeProfileID,group == SubscriptionComposition.mainGroup {
+                key = SubscriptionComposition.choiceKey(profileID,group:group)
+                value = SubscriptionComposition.encodeChoice(node,identities:self.compositionNodeIDs)
+            } else {
+                key = group
+                value = node
             }
+            let previousGroup = self.proxies[group]
+            let previousType = previousGroup?.type ?? "Selector"
+            let previousFixed = previousGroup?.fixed
+            let previousNode = previousGroup?.now
+            let previousSaved = self.database.savedChoices[key]
             try await self.api.select(group:group,node:node)
-            self.database.savedChoices[group] = node
-            try await self.store.saveChoiceAsync(group:group,node:node)
-            self.proxies = try await self.api.proxies()
+            do {
+                try await self.store.saveChoiceAsync(group:key,node:value)
+                self.database.savedChoices[key] = value
+            } catch {
+                if previousType == "URLTest" || previousType == "Fallback" {
+                    if let previousFixed,!previousFixed.isEmpty { try? await self.api.select(group:group,node:previousFixed) }
+                    else { try? await self.api.clearFixed(group:group) }
+                } else if let previousNode {
+                    try? await self.api.select(group:group,node:previousNode)
+                }
+                self.database.savedChoices[key] = previousSaved
+                if let refreshed = try? await self.api.proxies() { self.proxies = refreshed }
+                throw error
+            }
+            if let refreshed = try? await self.api.proxies() { self.proxies = refreshed }
+        }
+    }
+    private func requireExtendedHelperIfNeeded(isComposition: Bool,rules: [CustomRule],ruleSubscriptions: [RuleSubscriptionSnapshot]) async throws {
+        // Composition mode requires extended Helper support (GEO rules, named chain rule-set targets,
+        // and rule-subscription insertion ahead of built-in CN direct). On single-subscription profiles,
+        // chains are ordinary select groups supported by older Helpers unless GEOIP/GEOSITE rules are enabled.
+        let needsExtended = isComposition
+            || rules.contains(where:{ $0.enabled && ["GEOIP","GEOSITE"].contains($0.type) })
+        guard needsExtended else { return }
+        let status = try await helper.send(HelperRequest(action:"status"))
+        guard status.supportsExtendedRouting == true else {
+            throw LumaError.message("当前后台授权服务版本较旧，不支持新版组合分流、GEO 规则或链式规则订阅，请先前往设置更新并重新授权后台服务")
         }
     }
     func strategy(for group: String) -> GroupStrategy? {
@@ -1038,7 +1065,6 @@ final class AppStore: ObservableObject {
         return (database.groupStrategies ?? []).first { $0.profileID == profileID && $0.group == group }
     }
     func saveStrategy(_ strategy: GroupStrategy) async throws {
-        guard !isSingleGroup else { throw LumaError.message("单组模式使用手动选节点") }
         try strategy.validate()
         guard strategy.profileID == database.activeProfileID else { throw LumaError.message("订阅已切换，请重新打开策略设置") }
         let previous = database
@@ -1112,9 +1138,6 @@ final class AppStore: ObservableObject {
         try Task.checkCancellation()
         guard !shuttingDown else { throw CancellationError() }
         let state = configuration ?? database
-        guard state.profiles.first(where:{$0.id == state.activeProfileID})?.composition?.mode != .singleGroup else {
-            throw LumaError.message("单组模式使用统一出口，分流规则暂不生效")
-        }
         guard coreReady else {
             try await applyConfiguration(source:source,rules:rules,configuration:state)
             return
@@ -1124,17 +1147,47 @@ final class AppStore: ObservableObject {
         let content: String?
         if let source { content = source } else { content = try await activeSource(configuration:state) }
         let profile = state.profiles.first { $0.id == state.activeProfileID }
-        let effectiveRules = try (rules ?? profile?.composition?.customRules ?? state.customRules) + (profile?.composition?.routingRules(profiles:state.profiles) ?? [])
+        let effectiveRules = rules ?? profile?.composition?.customRules ?? state.customRules
         let strategies = (state.groupStrategies ?? []).filter { $0.profileID == state.activeProfileID }
         let snapshots = try await store.ruleSubscriptionSnapshotsAsync(state,profileID:state.activeProfileID)
         try Task.checkCancellation()
         guard !shuttingDown,revision == configurationRevision,state.activeProfileID == database.activeProfileID else { throw CancellationError() }
         configurationRevision = UUID()
         if helperActive {
-            let result = try await helper.send(HelperRequest(action:"apply-routing",source:content,rules:effectiveRules,settings:state.settings,secret:secret,strategies:strategies,coreVersion:coreUpdates.activationVersion(),ruleSubscriptions:snapshots))
-            serviceRunning = result.running
+            try await requireExtendedHelperIfNeeded(isComposition:profile?.composition != nil,rules:effectiveRules,ruleSubscriptions:snapshots)
+            do {
+                let result = try await helper.send(HelperRequest(action:"apply-routing",source:content,rules:effectiveRules,settings:state.settings,secret:secret,strategies:strategies,coreVersion:coreUpdates.activationVersion(),ruleSubscriptions:snapshots))
+                serviceRunning = result.running
+                if !result.running {
+                    await handleRuntimeInterruption(LumaError.message("后台服务内核未保持运行状态"))
+                }
+            } catch {
+                if error is HelperTransportError {
+                    // Disconnect XPC so HelperController records pendingStops and tears down
+                    // any late-succeeding apply-routing before an unpersisted ruleset can run.
+                    helper.disconnect()
+                    await handleRuntimeInterruption(error)
+                } else {
+                    let status = try? await helper.send(HelperRequest(action:"status"))
+                    if status?.running != true {
+                        if status == nil { helper.disconnect() }
+                        await handleRuntimeInterruption(error)
+                    }
+                }
+                throw error
+            }
         } else {
-            try await runner.updateRouting(source:content,settings:state.settings,rules:effectiveRules,strategies:strategies,ruleSubscriptions:snapshots)
+            do {
+                try await runner.updateRouting(source:content,settings:state.settings,rules:effectiveRules,strategies:strategies,ruleSubscriptions:snapshots)
+            } catch {
+                let applyError = error as? CoreApplyError
+                let stillRunning = await runner.running
+                if applyError?.recovery == .stateUnknown || !stillRunning {
+                    if stillRunning { _ = await runner.stop() }
+                    await handleRuntimeInterruption(error)
+                }
+                throw error
+            }
         }
         healthFailures = 0
         lastRuleRefresh = .distantPast
@@ -1154,8 +1207,22 @@ final class AppStore: ObservableObject {
             try await store.saveAsync(database)
         }
         catch {
+            let interruptedSettings = database.settings
             database = previous
-            if applied { try? await applyRoutingConfiguration(configuration:previous) }
+            if !coreReady {
+                database.settings.tun = interruptedSettings.tun
+                database.settings.systemProxy = interruptedSettings.systemProxy
+            }
+            if applied {
+                do {
+                    try await applyRoutingConfiguration(configuration:previous)
+                } catch let rollbackError {
+                    if coreReady {
+                        if !helperActive { _ = await runner.stop() }
+                        await handleRuntimeInterruption(rollbackError)
+                    }
+                }
+            }
             throw error
         }
     }
@@ -1274,9 +1341,30 @@ final class AppStore: ObservableObject {
         let previous = runner!
         let candidate = CoreRunner(binary:try coreUpdates.binary(for:artifact),home:store.root.appendingPathComponent("runtime"),secret:secret)
         let strategies = (database.groupStrategies ?? []).filter { $0.profileID == database.activeProfileID }
-        let snapshots = isSingleGroup ? []:try await store.ruleSubscriptionSnapshotsAsync(database,profileID:database.activeProfileID)
-        let rules = try currentCustomRules + (activeProfile?.composition?.routingRules(profiles:database.profiles) ?? [])
-        let (yaml,file) = try await previous.prepare(source:try await activeSource(),settings:database.settings,rules:rules,strategies:strategies,ruleSubscriptions:snapshots,singleGroup:isSingleGroup)
+        let snapshots = try await store.ruleSubscriptionSnapshotsAsync(database,profileID:database.activeProfileID)
+        let rules = currentCustomRules
+        let source = try await activeSource()
+        let initialPrepared = try await previous.prepareWithMetadata(source:source,settings:database.settings,rules:rules,strategies:strategies,ruleSubscriptions:snapshots)
+        let selections: [GroupSelection]
+        if isComposition,let activeID = database.activeProfileID {
+            var effectiveChoices = database.savedChoices
+            if coreReady {
+                let liveProxies = (try? await api.proxies()) ?? proxies
+                let key = SubscriptionComposition.choiceKey(activeID)
+                if effectiveChoices[key] == nil, let liveNow = liveProxies[SubscriptionComposition.mainGroup]?.now {
+                    effectiveChoices[key] = SubscriptionComposition.encodeChoice(liveNow,identities:compositionNodeIDs)
+                }
+            }
+            selections = initialPrepared.metadata.selections(savedChoices:effectiveChoices,profileID:activeID)
+        } else if coreReady {
+            selections = GroupSelection.capture((try? await api.proxies()) ?? proxies)
+        } else {
+            selections = initialPrepared.metadata.selections(savedChoices:database.savedChoices)
+        }
+        let prepared = isComposition && !selections.isEmpty
+            ? try await previous.prepareWithMetadata(source:source,settings:database.settings,rules:rules,strategies:strategies,ruleSubscriptions:snapshots,selections:selections)
+            : initialPrepared
+        let yaml = prepared.yaml,file = prepared.file
         try await candidate.validate(file:file)
         if helperActive {
             trafficTask?.cancel(); logTask?.cancel(); cancelTests()
@@ -1284,7 +1372,7 @@ final class AppStore: ObservableObject {
             helperActive = false; serviceRunning = false
             try coreUpdates.beginSwitch(to:artifact)
             do {
-                try await applyConfiguration()
+                try await applyConfiguration(selectionSnapshot:selections)
                 let version = try await api.version()
                 if let artifact,version != artifact.release.version { throw LumaError.message("新内核版本与官方发布信息不一致") }
                 try coreUpdates.finishSwitch()
@@ -1296,7 +1384,7 @@ final class AppStore: ObservableObject {
                 _ = try? await helper.send(HelperRequest(action:"stop"))
                 helperActive = false; serviceRunning = false
                 try? coreUpdates.cancelSwitch()
-                do { try await applyConfiguration() }
+                do { try await applyConfiguration(selectionSnapshot:selections) }
                 catch { coreReady = false; recovery.reason = .interrupted; recovery.resetAttempts() }
                 throw original
             }
@@ -1309,12 +1397,19 @@ final class AppStore: ObservableObject {
         do {
             await candidate.setLogHandler { [weak self] text in Task { @MainActor in self?.captureKernelOutput(text) } }
             try await candidate.start(yaml:yaml,settings:database.settings)
+            try await GroupSelection.restore(selections,api:api)
             let version = try await api.version()
             if let artifact,version != artifact.release.version { throw LumaError.message("新内核版本与官方发布信息不一致") }
             try coreUpdates.finishSwitch()
-            runner = candidate; coreVersion = version; coreReady = true
+            runner = candidate; coreVersion = version
+            if isComposition {
+                compositionNodeIDs = prepared.metadata.nodeIdentities
+                compositionMissingChains = Set(prepared.metadata.missingChains)
+            }
+            coreReady = true
             canRollbackCore = try coreUpdates.selection().canRollback
             restartStreams()
+            await refresh()
             appendLog(source:"更新",message:"内核切换完成：\(version)")
         } catch {
             await candidate.stop()
@@ -1322,7 +1417,9 @@ final class AppStore: ObservableObject {
             runner = previous
             do {
                 try await previous.start(yaml:yaml,settings:database.settings)
+                try await GroupSelection.restore(selections,api:api)
                 coreReady = true; restartStreams()
+                await refresh()
             } catch { coreReady = false; recovery.reason = .interrupted; recovery.resetAttempts() }
             throw error
         }
@@ -1348,27 +1445,25 @@ final class AppStore: ObservableObject {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         let (backupDatabase,contents) = try store.readBackup(url)
-        var restored = backupDatabase
+        let restored = backupDatabase
         let source = try await activeSource(configuration:restored,overrides:contents,sourceStore:LocalStore(root:url,readOnly:true))
         let strategies = (restored.groupStrategies ?? []).filter { $0.profileID == restored.activeProfileID }
         let profile = restored.profiles.first { $0.id == restored.activeProfileID }
-        let singleGroup = profile?.composition?.mode == .singleGroup
-        let snapshots = singleGroup ? []:try await store.ruleSubscriptionSnapshotsAsync(restored,profileID:restored.activeProfileID,from:url)
-        let rules = singleGroup ? []:try (profile?.composition?.customRules ?? restored.customRules) + (profile?.composition?.routingRules(profiles:restored.profiles) ?? [])
-        let (_,file) = try await runner.prepare(source:source,settings:restored.settings,rules:rules,strategies:strategies,ruleSubscriptions:snapshots,singleGroup:singleGroup)
+        let snapshots = try await store.ruleSubscriptionSnapshotsAsync(restored,profileID:restored.activeProfileID,from:url)
+        let rules = profile?.composition?.customRules ?? restored.customRules
+        let (_,file) = try await runner.prepare(source:source,settings:restored.settings,rules:rules,strategies:strategies,ruleSubscriptions:snapshots)
         try await runner.validate(file:file)
         let previous = database
+        let previousSelections: [GroupSelection]? = coreReady ? GroupSelection.capture((try? await api.proxies()) ?? proxies) : nil
         _ = try await store.backupAsync(previous,automatic:true,preserving:url)
         do {
-            database = restored
-            let applied = try await applyConfiguration(settings:restored.settings,source:source,strategies:strategies,profileID:restored.activeProfileID,ruleSubscriptions:snapshots,configuration:restored,persistSingleGroup:false)
-            restored.savedChoices = database.savedChoices
+            let applied = try await applyConfiguration(settings:restored.settings,source:source,strategies:strategies,profileID:restored.activeProfileID,ruleSubscriptions:snapshots,configuration:restored,persistNodeSources:false,preserveLiveSelection:false)
             try await store.commitBackupAsync(restored,profiles:contents,from:url,nodeSources:applied.nodeSources)
             database = restored
             notice = applied.warning ?? "备份已恢复，恢复前版本已保存"
             appendLog(source:"备份",message:"备份已恢复，恢复前版本已保存")
         } catch {
-            database = previous; _ = try? await applyConfiguration()
+            database = previous; _ = try? await applyConfiguration(selectionSnapshot:previousSelections,preserveLiveSelection:false)
             throw error
         }
     }
@@ -1432,46 +1527,34 @@ final class AppStore: ObservableObject {
         if activate { next.activeProfileID = profile.id }
         let source = try await activeSource(profile.id,configuration:next,nodeSourceDraftID:nodeSourceDraftID)!
         let applies = next.activeProfileID == profile.id
-        var oldPlan = previous.profiles.first { $0.id == profile.id }?.composition
-        var newPlan = composition
-        oldPlan?.domainRoutes = []; oldPlan?.customRules = []
-        newPlan.domainRoutes = []; newPlan.customRules = []
-        let onlyRules = composition.mode == .rules && coreReady && previous.activeProfileID == profile.id && oldPlan == newPlan
         var attemptedApply = false
-        var appliedRouting = false
         var application = ConfigurationApplication()
         do {
-            if applies && onlyRules {
-                try await applyRoutingConfiguration(source:source,configuration:next)
-                appliedRouting = true
-            } else if applies {
+            if applies {
                 attemptedApply = true
-                application = try await applyConfiguration(source:source,profileID:profile.id,configuration:next,persistSingleGroup:false)
-            }
-            else {
-                let metadata = try await validateSource(source,singleGroup:composition.mode == .singleGroup)
-                if composition.mode == .singleGroup {
-                    profile.nodeCount = metadata.nodeCount
-                    if let index = next.profiles.firstIndex(where:{$0.id == profile.id}) { next.profiles[index] = profile }
-                    let batch = try await configurationLoader.takeNodeSources(profileID:profile.id,source:source)
-                    application.nodeSources[profile.id] = batch.changes
-                    application.warning = nodeSourceWarning(batch.stale)
+                application = try await applyConfiguration(source:source,profileID:profile.id,configuration:next,persistNodeSources:false)
+                if let index = next.profiles.firstIndex(where:{$0.id == profile.id}) {
+                    next.profiles[index].nodeCount = compositionNodeIDs.count
                 }
-            }
-            if composition.mode == .singleGroup,applies,let index = next.profiles.firstIndex(where:{$0.id == profile.id}) {
-                next.profiles[index].nodeCount = singleGroupNodeIDs.count
+            } else {
+                let metadata = try await validateSource(source)
+                if let index = next.profiles.firstIndex(where:{$0.id == profile.id}) {
+                    next.profiles[index].nodeCount = metadata.nodeCount
+                }
+                let batch = try await configurationLoader.takeNodeSources(profileID:profile.id,source:source)
+                application.nodeSources[profile.id] = batch.changes
+                application.warning = nodeSourceWarning(batch.stale)
             }
             next.settings = database.settings
             next.savedChoices = database.savedChoices
             try await store.commitAsync(next,profiles:[profile.id:source],nodeSources:application.nodeSources); database = next
             let elapsed = started.duration(to:.now)
             let milliseconds = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
-            routingLogger.info("Composition saved in \(milliseconds) ms; routingOnly=\(onlyRules && applies)")
+            routingLogger.info("Composition saved in \(milliseconds) ms")
             notice = application.warning ?? (applies ? "组合配置已启用":"组合配置已保存")
         } catch {
             database = previous
-            if appliedRouting { try? await applyRoutingConfiguration(configuration:previous) }
-            else if attemptedApply { _ = try? await applyConfiguration() }
+            if attemptedApply { _ = try? await applyConfiguration() }
             throw error
         }
     }
@@ -1484,9 +1567,7 @@ final class AppStore: ObservableObject {
                     do { try await update(member) } catch { failures += 1 }
                 }
             }
-            if composition.mode == .singleGroup {
-                do { try await refreshSingleGroupSources(.all) } catch { failures += 1 }
-            }
+            do { try await refreshCompositionSources(.all) } catch { failures += 1 }
             if failures > 0 { throw LumaError.message("\(failures) 个订阅更新失败，已保留上次可用配置") }
         } else { try await update(profile) }
     }
@@ -1495,8 +1576,9 @@ final class AppStore: ObservableObject {
 
 extension AppStore {
     func proxySourceName(for node: ProxyNode) -> String {
-        if isSingleGroup {
+        if isComposition {
             if node.name.hasPrefix("链式 · ") { return "链式代理" }
+            if node.isGroup { return "自动策略" }
             if node.name.hasPrefix("["),let end = node.name.firstIndex(of:"]") {
                 return String(node.name[node.name.index(after:node.name.startIndex)..<end])
             }
@@ -1505,32 +1587,12 @@ extension AppStore {
     }
 
     func chainEndpointName(_ name: String,identity: String?) -> String {
-        guard isSingleGroup,let identity else { return name }
-        return singleGroupNodeIDs.first { $0.value == identity }?.key ?? name
+        guard isComposition,let identity else { return name }
+        return compositionNodeIDs.first { $0.value == identity }?.key ?? name
     }
 
-    func selectSingleGroupOutlet(group: String,node: String) async throws {
-        guard group == SingleGroupComposer.group,let profileID = database.activeProfileID,
-              let identity = singleGroupNodeIDs[node],let previous = proxies[group]?.now,
-              proxies[group]?.all?.contains(node) == true else {
-            throw LumaError.message("该出口已不可用，请重新选择")
-        }
-        let key = SingleGroupComposer.choiceKey(profileID)
-        try await api.select(group:group,node:node)
-        do {
-            let live = try await api.proxies()
-            guard live[group]?.now == node else { throw LumaError.message("内核未确认选中的出口") }
-            try await store.saveChoiceAsync(group:key,node:identity)
-            database.savedChoices[key] = identity
-            proxies = live
-        } catch {
-            try? await api.select(group:group,node:previous)
-            throw error
-        }
-    }
-
-    func refreshSingleGroupSources(_ refresh: NodeSourceRefresh,background: Bool = false) async throws {
-        guard isSingleGroup,let profileID = database.activeProfileID else { return }
+    func refreshCompositionSources(_ refresh: NodeSourceRefresh,background: Bool = false) async throws {
+        guard isComposition,let profileID = database.activeProfileID else { return }
         let previous = database
         let revision = configurationRevision
         // Background preparation may overlap with a foreground save while downloading.
@@ -1541,8 +1603,7 @@ extension AppStore {
         guard let source = try await activeSource(configuration:previous,providerRefresh:refresh,nodeSourceOperationID:operationID) else { return }
         if background {
             try await waitForSubscriptionCommit()
-            guard !shuttingDown,database.activeProfileID == profileID,configurationRevision == revision,
-                  database.savedChoices[SingleGroupComposer.choiceKey(profileID)] == previous.savedChoices[SingleGroupComposer.choiceKey(profileID)] else { return }
+            guard !shuttingDown,database.activeProfileID == profileID,configurationRevision == revision else { return }
             busy = true
         }
         defer { if background { busy = false } }
@@ -1553,10 +1614,10 @@ extension AppStore {
             return
         }
         do {
-            let applied = try await applyConfiguration(source:source,nodeSourceOperationID:operationID,persistSingleGroup:false)
+            let applied = try await applyConfiguration(source:source,nodeSourceOperationID:operationID,persistNodeSources:false)
             var next = database
             if let index = next.profiles.firstIndex(where:{$0.id == profileID}) {
-                next.profiles[index].nodeCount = singleGroupNodeIDs.count
+                next.profiles[index].nodeCount = compositionNodeIDs.count
             }
             try await store.commitAsync(next,profiles:[profileID:source],nodeSources:applied.nodeSources)
             database = next
@@ -1568,11 +1629,11 @@ extension AppStore {
         }
     }
 
-    func updateDueSingleGroupSources() async {
-        guard !busy,isSingleGroup,let profileID = database.activeProfileID,
+    func updateDueCompositionSources() async {
+        guard !busy,isComposition,let profileID = database.activeProfileID,
               await configurationLoader.nodeSourcesDue(profileID:profileID),
               !busy,database.activeProfileID == profileID,!shuttingDown else { return }
-        do { try await refreshSingleGroupSources(.due,background:true) }
+        do { try await refreshCompositionSources(.due,background:true) }
         catch is CancellationError {}
         catch {
             await configurationLoader.retryNodeSources(profileID:profileID)

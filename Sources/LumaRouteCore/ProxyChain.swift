@@ -1,11 +1,27 @@
 import Foundation
 import Yams
 
+public enum ProxyChainUpstreamMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case autoFallback = "auto-fallback"
+    case subscription = "subscription"
+    case manual = "manual"
+    public var id: Self { self }
+    public var label: String {
+        switch self {
+        case .autoFallback: return "自动故障转移（默认）"
+        case .subscription: return "指定订阅自动故障转移"
+        case .manual: return "手动指定节点或策略组"
+        }
+    }
+}
+
 /// An overlay owned by one profile; subscription refreshes never overwrite it.
 public struct ProxyChain: Codable, Equatable, Identifiable, Sendable {
     public var id = UUID()
     public var name = ""
     public var enabled = true
+    public var upstreamMode: ProxyChainUpstreamMode = .autoFallback
+    public var upstreamProfileID: UUID?
     public var upstream = ""
     public var upstreamProvider: String?
     public var landing = ""
@@ -14,14 +30,37 @@ public struct ProxyChain: Codable, Equatable, Identifiable, Sendable {
     public var landingIdentity: String?
     public init() {}
     public var groupName: String { "链式 · " + name }
-    public var nodePrefix: String { "链路落地 · " + name + " → " }
-    public var providerName: String { "链路来源 · " + name }
+    public var nodePrefix: String { "链路落地 · " + id.uuidString.lowercased() + " · " }
+    public var providerName: String { "链路来源 · " + id.uuidString.lowercased() }
+    public var autoUpstreamGroupName: String { "链路前置 · " + id.uuidString.lowercased() }
+    public static let sharedAutoUpstreamGroup = "链路前置 · 自动故障转移"
+
+    public var resolvedAutoUpstreamGroup: String? {
+        switch upstreamMode {
+        case .autoFallback: return Self.sharedAutoUpstreamGroup
+        case .subscription: return autoUpstreamGroupName
+        case .manual: return nil
+        }
+    }
+
     public func validate() throws {
         guard !name.isEmpty,name == name.trimmingCharacters(in:.whitespacesAndNewlines),name.count <= 40,
               !name.contains(","),!name.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains),
-              !upstream.isEmpty,!landing.isEmpty,upstream != landing,
-              !["DIRECT","REJECT","REJECT-DROP","PASS","PASS-RULE","COMPATIBLE","GLOBAL"].contains(upstream) else {
-            throw LumaError.message("请填写 1 至 40 个字的链路名称，并选择不同的前置和落地节点")
+              !landing.isEmpty else {
+            throw LumaError.message("请填写 1 至 40 个字的链路名称，并选择落地节点")
+        }
+        switch upstreamMode {
+        case .autoFallback:
+            break
+        case .subscription:
+            guard upstreamProfileID != nil else {
+                throw LumaError.message("请选择作为前置中转来源的订阅")
+            }
+        case .manual:
+            guard !upstream.isEmpty,upstream != landing,
+                  !["DIRECT","REJECT","REJECT-DROP","PASS","PASS-RULE","COMPATIBLE","GLOBAL"].contains(upstream) else {
+                throw LumaError.message("请选择与落地节点不同的有效前置节点或策略组")
+            }
         }
     }
 }
@@ -35,6 +74,25 @@ public enum ProxyChainComposer {
         copy["name"] = name
         copy["dialer-proxy"] = dialer
         return copy
+    }
+
+    static func fallbackGroup(name: String,proxies: [String] = [],providers: [String] = [],excludeFilter: String? = nil,settings: NetworkSettings) -> [String:Any] {
+        var group: [String:Any] = [
+            "name": name,
+            "type": "fallback",
+            "hidden": true,
+            "url": settings.testURL,
+            "interval": 60,
+            "timeout": settings.testTimeout,
+            "lazy": false,
+            "max-failed-times": 1,
+            "empty-fallback": "REJECT",
+            "exclude-type": "Direct|Reject|Pass|Selector|URLTest|Fallback|LoadBalance"
+        ]
+        if !proxies.isEmpty { group["proxies"] = proxies }
+        if !providers.isEmpty { group["use"] = providers }
+        if let excludeFilter,!excludeFilter.isEmpty { group["exclude-filter"] = excludeFilter }
+        return group
     }
 
     public static func compose(source: String,chains: [ProxyChain],settings: NetworkSettings = NetworkSettings()) throws -> String {
@@ -57,11 +115,26 @@ public enum ProxyChainComposer {
             ]
             if config["rules"] == nil { config["rules"] = ["MATCH,默认代理"] }
         }
-        let defined = Set(nodeNames + groups.compactMap { $0["name"] as? String })
+        let defined = Set(nodeNames + groups.compactMap { $0["name"] as? String } + originalProviders.keys)
         let chainNames = Set(chains.map(\.groupName))
-        guard defined.isDisjoint(with:chainNames) else { throw LumaError.message("链路名称与已有策略组或节点重名，请更换名称") }
-        guard active.allSatisfy({ !defined.contains($0.nodePrefix+$0.landing) && !defined.contains($0.providerName+" · 前置") && originalProviders[$0.providerName] == nil }) else {
-            throw LumaError.message("链路生成的节点或来源与已有配置重名，请更换链路名称")
+        guard defined.isDisjoint(with:chainNames) else { throw LumaError.message("链路名称与已有策略组、节点或节点来源重名，请更换名称") }
+        var reservedNames = defined.union(chainNames)
+        var reservedProviders = Set(originalProviders.keys)
+        for chain in active {
+            if chain.landingProvider == nil {
+                guard reservedNames.insert(chain.nodePrefix+chain.landing).inserted else {
+                    throw LumaError.message("链路生成的节点名称冲突，请更换链路名称："+chain.name)
+                }
+            } else {
+                guard reservedProviders.insert(chain.providerName).inserted && reservedNames.insert(chain.providerName).inserted else {
+                    throw LumaError.message("链路生成的来源名称冲突，请更换链路名称："+chain.name)
+                }
+            }
+            if chain.upstreamMode == .manual, chain.upstreamProvider != nil {
+                guard reservedNames.insert(chain.providerName+" · 前置").inserted else {
+                    throw LumaError.message("链路生成的前置组名称冲突，请更换链路名称："+chain.name)
+                }
+            }
         }
 
         // Freeze automatic membership before adding copies, so original groups
@@ -79,7 +152,30 @@ public enum ProxyChainComposer {
         var rawProviders = config["_lumaroute_raw_providers"] as? [String:String] ?? [:]
         if let raw = config["_lumaroute_raw_provider"] as? String { rawProviders["订阅节点"] = raw }
 
+        let landingNames = Set(active.map(\.landing))
+        let needsAutoFallback = active.contains { $0.upstreamMode != .manual }
+        if needsAutoFallback {
+            guard reservedNames.insert(ProxyChain.sharedAutoUpstreamGroup).inserted else {
+                throw LumaError.message("自动前置策略组名称与已有配置冲突，请调整已有节点或策略组名称")
+            }
+            let ordinaryNodes = originalNodes.filter { node in
+                guard let name = node["name"] as? String,
+                      let type = (node["type"] as? String)?.lowercased() else { return false }
+                return !landingNames.contains(name) &&
+                    !["direct","reject","reject-drop","pass","pass-rule","passrule","compatible","dns"].contains(type)
+            }.compactMap { $0["name"] as? String }
+            let autoNodes = ordinaryNodes.filter { !NodeFilter.isInfoNode($0) }
+            let providerKeys = originalProviders.keys.sorted()
+            guard !autoNodes.isEmpty || !providerKeys.isEmpty else {
+                throw LumaError.message("当前配置没有可用的非公告前置中转节点，请先保留其他可用节点或改用组合配置")
+            }
+            let escapedLandings = landingNames.sorted().map { "^" + NSRegularExpression.escapedPattern(for: $0) + "$" }
+            let excludeFilter = providerKeys.isEmpty ? nil : ([NodeFilter.infoNodePattern] + escapedLandings).joined(separator: "|")
+            groups.append(fallbackGroup(name: ProxyChain.sharedAutoUpstreamGroup, proxies: autoNodes, providers: providerKeys, excludeFilter: excludeFilter, settings: settings))
+        }
+
         func checkUpstream(_ chain: ProxyChain) throws {
+            guard chain.upstreamMode == .manual else { return }
             if let provider = chain.upstreamProvider {
                 guard originalProviders[provider] != nil else { throw LumaError.message("前置节点的订阅来源已不存在，请编辑链路："+chain.name) }
             } else if !defined.contains(chain.upstream) { throw LumaError.message("前置节点或策略组已不存在，请编辑链路："+chain.name) }
@@ -103,12 +199,17 @@ public enum ProxyChainComposer {
         }
         for chain in active {
             try checkUpstream(chain)
-            var dialer = chain.upstream
-            if let provider = chain.upstreamProvider {
-                // Provider nodes are not global outbound names in Mihomo.
-                // A one-node selector makes them addressable by dialer-proxy.
-                dialer = chain.providerName+" · 前置"
-                groups.append(["name":dialer,"type":"select","hidden":true,"use":[provider],"filter":"^"+NSRegularExpression.escapedPattern(for:chain.upstream)+"$","empty-fallback":"REJECT"])
+            var dialer: String
+            if chain.upstreamMode != .manual {
+                dialer = ProxyChain.sharedAutoUpstreamGroup
+            } else {
+                dialer = chain.upstream
+                if let provider = chain.upstreamProvider {
+                    // Provider nodes are not global outbound names in Mihomo.
+                    // A one-node selector makes them addressable by dialer-proxy.
+                    dialer = chain.providerName+" · 前置"
+                    groups.append(["name":dialer,"type":"select","hidden":true,"use":[provider],"filter":"^"+NSRegularExpression.escapedPattern(for:chain.upstream)+"$","empty-fallback":"REJECT"])
+                }
             }
             var group: [String:Any] = ["name":chain.groupName,"type":"select","empty-fallback":"REJECT"]
             if let node = originalNodes.first(where:{$0["name"] as? String == chain.landing}),chain.landingProvider == nil {
@@ -137,6 +238,7 @@ public enum ProxyChainComposer {
             config.removeValue(forKey:"_lumaroute_raw_provider")
             config["_lumaroute_raw_providers"] = rawProviders
         }
+        config.removeValue(forKey:CompositionNodeDNS.policyOrderKey)
         return try Yams.dump(object:config,allowUnicode:true,sortKeys:true)
     }
 }

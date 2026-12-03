@@ -32,7 +32,7 @@ struct ProfileRow:View {
             }
             Text(profile.displaySource).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
             Text((profile.lastUpdated.map { "上次更新 "+$0.formatted(date:.abbreviated,time:.shortened) } ?? "尚未更新")+(profile.isRemote ? " · 每 \(profile.updateHours.formatted()) 小时更新":"")).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
-            if let composition = profile.composition { Text(composition.mode == .singleGroup ? "组合配置 · 单组统一出口":"组合配置 · 可按域名选择订阅").font(.system(size:12)).foregroundStyle(.secondary) }
+            if profile.composition != nil { Text("组合配置 · 精简分流与自动故障转移").font(.system(size:12)).foregroundStyle(.secondary) }
             if profile.userAgent != nil { Label("自定义 User-Agent",systemImage:"slider.horizontal.3").font(.system(size:12)).foregroundStyle(.secondary) }
             if let error=profile.lastError { Label("更新失败，已保留旧配置："+error,systemImage:"exclamationmark.triangle.fill").font(.system(size:12)).foregroundStyle(.orange).lineLimit(2) }
             if let change = profile.lastChange {

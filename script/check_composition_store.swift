@@ -12,14 +12,14 @@ import LumaRouteCore
         app.database.profiles = [a,b]; app.database.activeProfileID = a.id
         app.database.customRules = [CustomRule(payload:"single.test",target:"choice")]
         try app.store.commit(app.database,profiles:[a.id:source,b.id:source])
-        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]; plan.baseProfileID = a.id
-        var route = SubscriptionDomainRoute(profileID:b.id); route.domain = "b.test"; plan.domainRoutes = [route]
+        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]
+        plan.customRules = [CustomRule(type:"DOMAIN-SUFFIX",payload:"b.test",target:SubscriptionComposition.mainGroup)]
         var composite = Profile(name:"组合测试",isRemote:false); composite.composition = plan
         try await app.saveComposition(composite,activate:false)
         precondition(app.database.activeProfileID == a.id && app.database.profiles.count == 3 && !app.helperActive)
         print("PASS saving inactive composition validates without disturbing the selected single subscription")
         app.database.activeProfileID = composite.id
-        precondition(app.currentCustomRules.isEmpty)
+        precondition(app.currentCustomRules == plan.customRules)
         let old = try await app.activeSource()!
         let updated = source.replacingOccurrences(of:"18771",with:"18773")
         let candidate = try await app.activeSource(overrides:[b.id:updated])!
@@ -41,20 +41,6 @@ import LumaRouteCore
         let rebuilt = try await app.activeSource(composite.id,configuration:restored,overrides:contents)
         precondition(rebuilt == old)
         print("PASS restored composition is regenerated from backup member contents")
-        let targets = try await app.compositionPolicyTargets(plan)
-        precondition(targets.contains("[B] choice") && targets.contains("聚合节点") && !targets.contains("choice"))
-        print("PASS draft composition targets come from member caches rather than the running single profile")
-        var unified = composite
-        let additions = try CompositionRouting.batch("DOMAIN-KEYWORD,video\nIP-CIDR,192.168.1.1/16\nIP-CIDR6,2001:db8::/32\nPROCESS-NAME,curl\nPROCESS-PATH,/usr/bin/curl",type:"DOMAIN",profileID:nil,target:"DIRECT",existing:plan.domainRoutes)
-        unified.composition?.domainRoutes += additions
-        try await app.saveComposition(unified,activate:false)
-        let persisted = try LocalStore(root:root).load().profiles.first { $0.id == composite.id }!
-        precondition(persisted.composition?.domainRoutes == unified.composition?.domainRoutes && app.database.activeProfileID == a.id)
-        print("PASS new match types and direct exits persist through actual AppStore save and SQLite reopen")
-        var missing = unified; missing.composition?.domainRoutes[1].target = "[missing] group"
-        do { try await app.saveComposition(missing,activate:false); fatalError("missing group accepted") } catch {}
-        precondition(app.database.profiles.first { $0.id == composite.id }?.composition == unified.composition)
-        print("PASS invalid policy group candidate preserves saved composition and active subscription")
         app.store = try LocalStore(root:root,readOnly:true)
         var changed = app.database.profiles.first(where:{$0.id == composite.id})!
         changed.name = "不得保存"

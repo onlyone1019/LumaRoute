@@ -13,7 +13,7 @@ final class SOCKS5NodeLinkTests: XCTestCase {
         XCTAssertEqual(proxy["password"] as? String,"pass:#%")
 
         var chain = ProxyChain()
-        chain.name = "测试"; chain.upstream = "前置"; chain.landing = node.name
+        chain.name = "测试"; chain.upstreamMode = .manual; chain.upstream = "前置"; chain.landing = node.name
         let front = ["name":"前置","type":"http","server":"127.0.0.1","port":8080] as [String:Any]
         var config = local
         config["proxies"] = [front,proxy]

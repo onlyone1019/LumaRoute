@@ -79,16 +79,18 @@ final class ConfigurationPreparationTests: XCTestCase {
     func testLoaderReadsCurrentMembersAndHonorsOverridesWithoutWritingThem() async throws {
         let store = try LocalStore(root:root()),loader = ConfigurationLoader()
         let a = Profile(name:"A",isRemote:true),b = Profile(name:"B",isRemote:true)
-        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]; plan.baseProfileID = a.id
+        let bSource = source.replacingOccurrences(of:"example.org",with:"b.example.org")
+        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]
         var combined = Profile(name:"combined",isRemote:false); combined.composition = plan
         var state = AppDatabase(); state.profiles = [a,b,combined]; state.activeProfileID = combined.id
-        try store.commit(state,profiles:[a.id:source,b.id:source])
+        try store.commit(state,profiles:[a.id:source,b.id:bSource])
         let original = try await loader.source(configuration:state,store:store)
-        XCTAssertEqual(original,try CompositionComposer.compose(plan,profiles:state.profiles,contents:[a.id:source,b.id:source],settings:state.settings))
-        let changed = source.replacingOccurrences(of:"中文节点",with:"changed-node")
+        XCTAssertEqual(original,try CompositionComposer.compose(plan,profiles:state.profiles,contents:[a.id:source,b.id:bSource],settings:state.settings))
+        XCTAssertTrue(try XCTUnwrap(original).contains(SubscriptionComposition.mainGroup))
+        let changed = bSource.replacingOccurrences(of:"中文节点",with:"changed-node")
         let candidate = try await loader.source(configuration:state,store:store,overrides:[b.id:changed])
         XCTAssertTrue(try XCTUnwrap(candidate).contains("[B] changed-node"))
-        XCTAssertEqual(try store.profileContent(b.id),source)
+        XCTAssertEqual(try store.profileContent(b.id),bSource)
         try store.commit(state,profiles:[b.id:changed])
         let refreshed = try await loader.source(configuration:state,store:store)
         XCTAssertEqual(refreshed,candidate,"loader must reread SQLite instead of retaining stale parsed content")
@@ -155,5 +157,57 @@ final class ConfigurationPreparationTests: XCTestCase {
         }
         do { _ = try await preparation.value; XCTFail("cancelled preparation must fail") } catch is CancellationError {}
         XCTAssertFalse(FileManager.default.fileExists(atPath:root.appendingPathComponent("runtime/revisions").path))
+    }
+
+    func testHiddenGroupsPreservedAsRuleTargetsOnSingleProfileButOmittedInComposition() throws {
+        let singleSource = """
+        proxies:
+          - {name: HK, type: http, server: hk.example, port: 443}
+        proxy-groups:
+          - {name: 手动, type: select, proxies: [HK, 隐藏线路]}
+          - {name: 隐藏线路, type: url-test, hidden: true, proxies: [HK], url: 'https://www.gstatic.com/generate_204', interval: 300}
+          - {name: GLOBAL, type: select, proxies: [手动, HK]}
+        rules: ['MATCH,手动']
+        """
+        let ruleSub = RuleSubscription(profileID:UUID(),catalogID:"proxy",target:"隐藏线路")
+        let globalSub = RuleSubscription(profileID:UUID(),catalogID:"direct",target:"GLOBAL")
+        let snapshot = RuleSubscriptionSnapshot(subscription:ruleSub,content:"payload:\n  - 'hidden-target.example'\n")
+        let globalSnapshot = RuleSubscriptionSnapshot(subscription:globalSub,content:"payload:\n  - 'global-target.example'\n")
+        let singleBuilt = try ConfigComposer.composeDocument(
+            source:singleSource,settings:NetworkSettings(),rules:[],secret:"fixture-secret",ruleSubscriptions:[snapshot,globalSnapshot])
+        XCTAssertFalse(singleBuilt.metadata.isComposition)
+        XCTAssertEqual(singleBuilt.metadata.groupOrder,["手动"])
+        XCTAssertEqual(singleBuilt.metadata.ruleTargetGroups,["手动","隐藏线路","GLOBAL"])
+        XCTAssertEqual(try ConfigComposer.ruleTargets(source:singleSource),["DIRECT","REJECT","手动","隐藏线路","GLOBAL"])
+        let singleRules = try XCTUnwrap(singleBuilt.configuration["rules"] as? [String])
+        XCTAssertTrue(singleRules.contains("RULE-SET,lumaroute-rule-\(ruleSub.id.uuidString.lowercased()),隐藏线路"))
+        XCTAssertTrue(singleRules.contains("RULE-SET,lumaroute-rule-\(globalSub.id.uuidString.lowercased()),GLOBAL"))
+
+        let a = Profile(name:"A",isRemote:false),b = Profile(name:"B",isRemote:false)
+        var composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]
+        let docs: [UUID:[String:Any]] = [
+            a.id: try ConfigComposer.parse("proxies: [{name: HK, type: http, server: hk.example, port: 443}]"),
+            b.id: try ConfigComposer.parse("proxies: [{name: VPS, type: http, server: vps.example, port: 443}]")
+        ]
+        var autoChain = ProxyChain(); autoChain.name = "正常链路"; autoChain.landing = "[B] VPS"
+        var subChain = ProxyChain(); subChain.name = "订阅链路"; subChain.upstreamMode = .subscription; subChain.upstreamProfileID = a.id; subChain.landing = "[B] VPS"
+        var missingChain = ProxyChain(); missingChain.name = "失效链路"; missingChain.landing = "[B] missing"
+        let compSource = try CompositionComposer.compose(composition,profiles:[a,b],documents:docs,chains:[autoChain,subChain,missingChain])
+        let compBuilt = try ConfigComposer.composeDocument(source:compSource,settings:NetworkSettings(),rules:[],secret:"fixture-secret")
+        XCTAssertTrue(compBuilt.metadata.isComposition)
+        XCTAssertEqual(compBuilt.metadata.groupOrder,[SubscriptionComposition.mainGroup])
+        XCTAssertEqual(compBuilt.metadata.ruleTargetGroups,[SubscriptionComposition.mainGroup])
+
+        let compTargets = try ConfigComposer.ruleTargets(source:compSource)
+        XCTAssertTrue(compTargets.contains("DIRECT"))
+        XCTAssertTrue(compTargets.contains("REJECT"))
+        XCTAssertTrue(compTargets.contains(SubscriptionComposition.mainGroup))
+        XCTAssertTrue(compTargets.contains(autoChain.groupName))
+        XCTAssertTrue(compTargets.contains(subChain.groupName))
+        XCTAssertTrue(compTargets.contains(missingChain.groupName))
+        XCTAssertFalse(compTargets.contains(SubscriptionComposition.fallbackGroup))
+        XCTAssertFalse(compTargets.contains(SubscriptionComposition.automaticGroup))
+        XCTAssertFalse(compTargets.contains(ProxyChain.sharedAutoUpstreamGroup))
+        XCTAssertFalse(compTargets.contains(subChain.autoUpstreamGroupName))
     }
 }

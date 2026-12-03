@@ -43,10 +43,8 @@ struct ConnectionDetails:View {
                         }
                     }
                     VStack(spacing:8) {
-                        if !store.isSingleGroup {
-                            Button { createRule(false) } label:{ Text("为此域名创建分流").frame(maxWidth:.infinity) }.disabled(store.busy || store.activeProfile == nil)
-                            Button { createRule(true) } label:{ Text("为此应用创建分流").frame(maxWidth:.infinity) }.disabled(store.busy || store.activeProfile == nil || !canRouteApp)
-                        }
+                        Button { createRule(false) } label:{ Text("为此域名创建分流").frame(maxWidth:.infinity) }.disabled(store.busy || store.activeProfile == nil)
+                        Button { createRule(true) } label:{ Text("为此应用创建分流").frame(maxWidth:.infinity) }.disabled(store.busy || store.activeProfile == nil || !canRouteApp)
                         Button(role:.destructive) { store.closeConnection(connection.id) } label:{ Text("关闭此连接").foregroundStyle(.red).frame(maxWidth:.infinity) }
                     }.padding(.top,4)
                 }.frame(maxWidth:.infinity,alignment:.leading)

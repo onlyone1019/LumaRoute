@@ -107,6 +107,13 @@ public struct Profile: Codable, Identifiable, Equatable, Sendable {
         created = Date(); nodeCount = 0
     }
 }
+public enum NodeFilter {
+    /// Matches obvious subscription announcement / traffic / expiry placeholder nodes.
+    public static let infoNodePattern = #"(?i)(剩余流量|套餐到期|距离下次重置|过期时间|有效时间|到期时间|重置剩余|官网|网站[:：]|最新网址|失联|联系|客服|群组|频道|教程|公告|维护|更新订阅|traffic|expire|expired|remaining|reset|website|channel|support|notice|http://|https://)"#
+    public static func isInfoNode(_ name: String) -> Bool {
+        name.range(of: infoNodePattern, options: .regularExpression) != nil
+    }
+}
 public struct CustomRule: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var enabled: Bool
@@ -116,12 +123,18 @@ public struct CustomRule: Codable, Identifiable, Equatable, Sendable {
     public init(type: String = "DOMAIN-SUFFIX", payload: String = "", target: String = "DIRECT", enabled: Bool = true) {
         id = UUID(); self.type = type; self.payload = payload; self.target = target; self.enabled = enabled
     }
-    public var yamlRule: String { "\(type),\(payload),\(target)" + (type.hasPrefix("IP-CIDR") ? ",no-resolve" : "") }
+    public var yamlRule: String { "\(type),\(payload),\(target)" + (type.hasPrefix("IP-CIDR") || type == "GEOIP" ? ",no-resolve" : "") }
     public func validate() throws {
-        guard ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "PROCESS-NAME", "PROCESS-PATH"].contains(type),
+        guard ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "GEOIP", "GEOSITE", "PROCESS-NAME", "PROCESS-PATH"].contains(type),
               !payload.trimmingCharacters(in: .whitespaces).isEmpty, !target.isEmpty,
               !payload.contains(","), !payload.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains), !target.contains(","), !target.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains)
         else { throw LumaError.message("规则类型、匹配内容或目标策略无效") }
+        if type == "GEOIP" || type == "GEOSITE" {
+            let trimmed = payload.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty, trimmed.utf8.allSatisfy({ (33...126).contains($0) && !",/\\:#*?".utf8.contains($0) }) else {
+                throw LumaError.message("GEOIP / GEOSITE 代码不能包含空格或非法字符，例如 CN、LAN、cn")
+            }
+        }
         if type == "PROCESS-PATH",!payload.hasPrefix("/") { throw LumaError.message("应用路径须为完整的可执行文件路径") }
         if type == "PROCESS-NAME",payload.contains("/") { throw LumaError.message("进程名称不包含路径，请选择完整路径匹配") }
     }

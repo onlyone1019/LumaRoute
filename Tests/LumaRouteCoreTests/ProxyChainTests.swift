@@ -11,7 +11,7 @@ import XCTest
     rules: ['MATCH,Airport']
     """
     private func chain() -> ProxyChain {
-        var chain = ProxyChain(); chain.name = "香港到美国"; chain.upstream = "Airport"; chain.landing = "VPS"
+        var chain = ProxyChain(); chain.name = "香港到美国"; chain.upstreamMode = .manual; chain.upstream = "Airport"; chain.landing = "VPS"
         return chain
     }
     private func root() throws -> URL {
@@ -124,19 +124,163 @@ import XCTest
         let other = try await loader.source(b.id,configuration:state,store:store)
         XCTAssertEqual(other,source)
     }
+    func testAutoFallbackChainExcludesLandingAndInfoNodesOnSingleProfile() throws {
+        let input = """
+        proxies:
+          - {name: '网站: https://example.org', type: http, server: 127.0.0.1, port: 18870}
+          - {name: '剩余流量: 100GB', type: http, server: 127.0.0.1, port: 18879}
+          - {name: HK, type: http, server: 127.0.0.1, port: 18871}
+          - {name: JP, type: http, server: 127.0.0.1, port: 18873}
+          - {name: VPS, type: http, server: 127.0.0.1, port: 18872}
+        proxy-groups:
+          - {name: Airport, type: select, include-all: true}
+        rules: ['MATCH,Airport']
+        """
+        var autoChain = ProxyChain()
+        autoChain.name = "自动中转VPS"; autoChain.landing = "VPS"
+        XCTAssertEqual(autoChain.upstreamMode,.autoFallback)
+        let config = try ConfigComposer.parse(ProxyChainComposer.compose(source:input,chains:[autoChain]))
+        let groups = try XCTUnwrap(config["proxy-groups"] as? [[String:Any]])
+        let sharedAuto = try XCTUnwrap(groups.first { $0["name"] as? String == ProxyChain.sharedAutoUpstreamGroup })
+        XCTAssertEqual(sharedAuto["type"] as? String,"fallback")
+        XCTAssertEqual(sharedAuto["hidden"] as? Bool,true)
+        XCTAssertEqual(sharedAuto["proxies"] as? [String],["HK","JP"])
+        let nodes = try XCTUnwrap(config["proxies"] as? [[String:Any]])
+        let landingNode = try XCTUnwrap(nodes.first { $0["name"] as? String == autoChain.nodePrefix+"VPS" })
+        XCTAssertEqual(landingNode["dialer-proxy"] as? String,ProxyChain.sharedAutoUpstreamGroup)
+        let chainGroup = try XCTUnwrap(groups.first { $0["name"] as? String == autoChain.groupName })
+        XCTAssertEqual(chainGroup["proxies"] as? [String],[autoChain.nodePrefix+"VPS"])
+    }
     func testCompositionCanRouteToChainAcrossNamespacedSubscriptions() async throws {
         let store = try LocalStore(root:root()),loader = ConfigurationLoader()
         let a = Profile(name:"A",isRemote:true),b = Profile(name:"B",isRemote:true)
-        var composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]; composition.baseProfileID = a.id
-        var chain = chain(); chain.upstream = "[A] Airport"; chain.landing = "[B] VPS"
-        var route = SubscriptionDomainRoute(); route.domain = "example.com"; route.target = chain.groupName
-        composition.domainRoutes = [route]
+        let aSource = """
+        proxies:
+          - {name: '剩余流量: 100GB', type: http, server: 127.0.0.1, port: 18870}
+          - {name: HK, type: http, server: 127.0.0.1, port: 18871}
+        """
+        let bSource = "proxies: [{name: VPS, type: http, server: 127.0.0.1, port: 18872}]"
+        var composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]
+        var chain = ProxyChain(); chain.name = "香港到美国"; chain.landing = "[B] VPS"
+        composition.customRules = [CustomRule(type:"DOMAIN-SUFFIX",payload:"example.com",target:chain.groupName)]
         var combined = Profile(name:"组合",isRemote:false); combined.composition = composition; combined.proxyChains = [chain]
         var state = AppDatabase(); state.profiles = [a,b,combined]; state.activeProfileID = combined.id
-        try store.commit(state,profiles:[a.id:source,b.id:source])
+        try store.commit(state,profiles:[a.id:aSource,b.id:bSource])
         let result = try await loader.source(configuration:state,store:store)
-        let config = try ConfigComposer.parse(XCTUnwrap(result))
-        XCTAssertEqual((config["proxies"] as? [[String:Any]])?.last?["dialer-proxy"] as? String,"[A] Airport")
-        XCTAssertTrue((config["proxy-groups"] as? [[String:Any]] ?? []).contains { $0["name"] as? String == chain.groupName })
+        let composed = try ConfigComposer.composeDocument(source:result,settings:state.settings,rules:composition.customRules,secret:"test")
+        let config = composed.configuration
+        let nodes = try XCTUnwrap(config["proxies"] as? [[String:Any]])
+        let chainNode = try XCTUnwrap(nodes.first { $0["name"] as? String == chain.groupName })
+        XCTAssertEqual(chainNode["dialer-proxy"] as? String,ProxyChain.sharedAutoUpstreamGroup)
+        let groups = try XCTUnwrap(config["proxy-groups"] as? [[String:Any]])
+        let sharedAuto = try XCTUnwrap(groups.first { $0["name"] as? String == ProxyChain.sharedAutoUpstreamGroup })
+        XCTAssertEqual(sharedAuto["hidden"] as? Bool,true)
+        XCTAssertEqual(sharedAuto["proxies"] as? [String],["[A] HK"])
+        XCTAssertEqual(composed.metadata.groupOrder,[SubscriptionComposition.mainGroup])
+        let main = try XCTUnwrap(groups.first { $0["name"] as? String == SubscriptionComposition.mainGroup })
+        XCTAssertTrue((main["proxies"] as? [String] ?? []).contains(chain.groupName))
+        XCTAssertEqual((config["rules"] as? [String])?.first,"DOMAIN-SUFFIX,example.com,"+chain.groupName)
+    }
+
+    func testAutoFallbackThrowsWhenOnlyInfoNodesRemainOnSingleProfile() {
+        let input = """
+        proxies:
+          - {name: '剩余流量: 100GB', type: http, server: 127.0.0.1, port: 18870}
+          - {name: '官网: https://example.org', type: http, server: 127.0.0.1, port: 18871}
+          - {name: VPS, type: http, server: 127.0.0.1, port: 18872}
+        proxy-groups:
+          - {name: Airport, type: select, include-all: true}
+        rules: ['MATCH,Airport']
+        """
+        var autoChain = ProxyChain()
+        autoChain.name = "仅公告前置"; autoChain.landing = "VPS"
+        XCTAssertThrowsError(try ProxyChainComposer.compose(source:input,chains:[autoChain])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("非公告"))
+        }
+    }
+
+    func testAutoFallbackRejectsCollisionWithSharedAutoUpstreamGroupName() {
+        let nodeCollision = """
+        proxies:
+          - {name: '\(ProxyChain.sharedAutoUpstreamGroup)', type: http, server: 127.0.0.1, port: 18871}
+          - {name: HK, type: http, server: 127.0.0.1, port: 18873}
+          - {name: VPS, type: http, server: 127.0.0.1, port: 18872}
+        proxy-groups:
+          - {name: Airport, type: select, proxies: [HK, VPS]}
+        rules: ['MATCH,Airport']
+        """
+        let groupCollision = """
+        proxies:
+          - {name: HK, type: http, server: 127.0.0.1, port: 18873}
+          - {name: VPS, type: http, server: 127.0.0.1, port: 18872}
+        proxy-groups:
+          - {name: '\(ProxyChain.sharedAutoUpstreamGroup)', type: select, proxies: [HK]}
+        rules: ['MATCH,\(ProxyChain.sharedAutoUpstreamGroup)']
+        """
+        var autoChain = ProxyChain()
+        autoChain.name = "自动中转"; autoChain.landing = "VPS"
+        XCTAssertThrowsError(try ProxyChainComposer.compose(source:nodeCollision,chains:[autoChain]))
+        XCTAssertThrowsError(try ProxyChainComposer.compose(source:groupCollision,chains:[autoChain]))
+    }
+
+    func testSingleProfileChainsWithAmbiguousArrowNamesDoNotCollide() throws {
+        let input = """
+        proxies:
+          - {name: u, type: http, server: 127.0.0.1, port: 18871}
+          - {name: 'b → c', type: http, server: 127.0.0.1, port: 18872}
+          - {name: c, type: http, server: 127.0.0.1, port: 18873}
+        proxy-groups:
+          - {name: Airport, type: select, include-all: true}
+        rules: ['MATCH,Airport']
+        """
+        var first = ProxyChain()
+        first.name = "a"; first.upstreamMode = .manual; first.upstream = "u"; first.landing = "b → c"
+        var second = ProxyChain()
+        second.name = "a → b"; second.upstreamMode = .manual; second.upstream = "u"; second.landing = "c"
+
+        let composed = try ProxyChainComposer.compose(source:input,chains:[first,second])
+        let config = try ConfigComposer.parse(composed)
+        let nodes = try XCTUnwrap(config["proxies"] as? [[String:Any]])
+        let expectedFirstName = first.nodePrefix+first.landing
+        let expectedSecondName = second.nodePrefix+second.landing
+        XCTAssertNotEqual(expectedFirstName,expectedSecondName)
+        XCTAssertTrue(expectedFirstName.hasPrefix("链路落地 · \(first.id.uuidString.lowercased()) · "))
+        XCTAssertTrue(expectedSecondName.hasPrefix("链路落地 · \(second.id.uuidString.lowercased()) · "))
+
+        let firstNode = try XCTUnwrap(nodes.first { $0["name"] as? String == expectedFirstName })
+        let secondNode = try XCTUnwrap(nodes.first { $0["name"] as? String == expectedSecondName })
+        XCTAssertEqual(firstNode["port"] as? Int,18872)
+        XCTAssertEqual(firstNode["dialer-proxy"] as? String,"u")
+        XCTAssertEqual(secondNode["port"] as? Int,18873)
+        XCTAssertEqual(secondNode["dialer-proxy"] as? String,"u")
+
+        let groups = try XCTUnwrap(config["proxy-groups"] as? [[String:Any]])
+        let firstGroup = try XCTUnwrap(groups.first { $0["name"] as? String == first.groupName })
+        let secondGroup = try XCTUnwrap(groups.first { $0["name"] as? String == second.groupName })
+        XCTAssertEqual(firstGroup["proxies"] as? [String],[expectedFirstName])
+        XCTAssertEqual(secondGroup["proxies"] as? [String],[expectedSecondName])
+    }
+
+    func testChainGroupCollidingWithExistingProviderIsRejected() {
+        let input = """
+        proxies:
+          - {name: u, type: http, server: 127.0.0.1, port: 18871}
+          - {name: v, type: http, server: 127.0.0.1, port: 18872}
+        proxy-providers:
+          '链式 · dup':
+            type: file
+            path: p.yaml
+        proxy-groups:
+          - {name: Airport, type: select, proxies: [u, v]}
+        rules: ['MATCH,Airport']
+        """
+        var chain = ProxyChain()
+        chain.name = "dup"
+        chain.upstreamMode = .manual
+        chain.upstream = "u"
+        chain.landing = "v"
+        XCTAssertThrowsError(try ProxyChainComposer.compose(source:input,chains:[chain])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("重名"))
+        }
     }
 }

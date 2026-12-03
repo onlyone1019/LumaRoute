@@ -114,29 +114,37 @@ extension GroupStrategy {
     }
 }
 
-extension SubscriptionDomainRoute {
-    enum CodingKeys: String, CodingKey { case id, enabled, type, domain, profileID, target }
+extension ProxyChain {
+    enum CodingKeys: String, CodingKey {
+        case id, name, enabled, upstreamMode, upstreamProfileID, upstream, upstreamProvider, landing, landingProvider, upstreamIdentity, landingIdentity
+    }
     public init(from decoder: Decoder) throws {
+        self.init()
         let values = try decoder.container(keyedBy:CodingKeys.self)
-        self.init(profileID:try values.decodeIfPresent(UUID.self,forKey:.profileID))
-        id = try values.decode(UUID.self,forKey:.id)
+        id = try values.decodeIfPresent(UUID.self,forKey:.id) ?? id
+        name = try values.decodeIfPresent(String.self,forKey:.name) ?? name
         enabled = try values.decodeIfPresent(Bool.self,forKey:.enabled) ?? enabled
-        type = try values.decodeIfPresent(String.self,forKey:.type) ?? type
-        domain = try values.decodeIfPresent(String.self,forKey:.domain) ?? domain
-        target = try values.decodeIfPresent(String.self,forKey:.target)
+        upstream = try values.decodeIfPresent(String.self,forKey:.upstream) ?? upstream
+        upstreamProvider = try values.decodeIfPresent(String.self,forKey:.upstreamProvider)
+        landing = try values.decodeIfPresent(String.self,forKey:.landing) ?? landing
+        landingProvider = try values.decodeIfPresent(String.self,forKey:.landingProvider)
+        upstreamIdentity = try values.decodeIfPresent(String.self,forKey:.upstreamIdentity)
+        landingIdentity = try values.decodeIfPresent(String.self,forKey:.landingIdentity)
+        upstreamProfileID = try values.decodeIfPresent(UUID.self,forKey:.upstreamProfileID)
+        if let mode = try values.decodeIfPresent(ProxyChainUpstreamMode.self,forKey:.upstreamMode) {
+            upstreamMode = mode
+        } else {
+            upstreamMode = upstream.isEmpty ? .autoFallback : .manual
+        }
     }
 }
 
 extension SubscriptionComposition {
-    enum CodingKeys: String, CodingKey { case mode, profileIDs, baseProfileID, fallbackProfileID, domainRoutes, customRules, providerDownloadRoutes }
+    enum CodingKeys: String, CodingKey { case profileIDs, customRules, providerDownloadRoutes }
     public init(from decoder: Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy:CodingKeys.self)
-        mode = try values.decodeIfPresent(CompositionMode.self,forKey:.mode) ?? .rules
         profileIDs = try values.decodeIfPresent([UUID].self,forKey:.profileIDs) ?? profileIDs
-        baseProfileID = try values.decodeIfPresent(UUID.self,forKey:.baseProfileID)
-        fallbackProfileID = try values.decodeIfPresent(UUID.self,forKey:.fallbackProfileID)
-        domainRoutes = try values.decodeIfPresent([SubscriptionDomainRoute].self,forKey:.domainRoutes) ?? domainRoutes
         customRules = try values.decodeIfPresent([CustomRule].self,forKey:.customRules) ?? customRules
         providerDownloadRoutes = try values.decodeIfPresent([String:SubscriptionDownloadRoute].self,forKey:.providerDownloadRoutes)
     }

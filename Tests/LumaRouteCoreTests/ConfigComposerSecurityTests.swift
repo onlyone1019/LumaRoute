@@ -27,7 +27,7 @@ final class ConfigComposerSecurityTests: XCTestCase {
     """
     private let dangerousKeys = ["ss-config","vmess-config","tuic-server","tunnels","ntp","authentication","external-doh-server","geox-url"]
 
-    private func assertOwnedConfiguration(_ config: [String:Any],settings: NetworkSettings,file: StaticString = #filePath,line: UInt = #line) throws {
+    private func assertOwnedConfiguration(_ config: [String:Any],settings: NetworkSettings,storeSelected: Bool = true,file: StaticString = #filePath,line: UInt = #line) throws {
         XCTAssertEqual(config["mixed-port"] as? Int,settings.mixedPort,file:file,line:line)
         XCTAssertEqual(config["external-controller"] as? String,"127.0.0.1:\(settings.controllerPort)",file:file,line:line)
         XCTAssertEqual(config["secret"] as? String,"local-secret",file:file,line:line)
@@ -38,7 +38,7 @@ final class ConfigComposerSecurityTests: XCTestCase {
         XCTAssertEqual(tun["enable"] as? Bool,settings.tun,file:file,line:line)
         XCTAssertEqual(tun["auto-route"] as? Bool,settings.autoRoute,file:file,line:line)
         let profile = try XCTUnwrap(config["profile"] as? [String:Bool],file:file,line:line)
-        XCTAssertEqual(profile,["store-selected":true,"store-fake-ip":true],file:file,line:line)
+        XCTAssertEqual(profile,["store-selected":storeSelected,"store-fake-ip":true],file:file,line:line)
         let dns = try XCTUnwrap(config["dns"] as? [String:Any],file:file,line:line)
         XCTAssertNil(dns["listen"],file:file,line:line)
         for key in dangerousKeys { XCTAssertNil(config[key],key,file:file,line:line) }
@@ -122,26 +122,33 @@ final class ConfigComposerSecurityTests: XCTestCase {
         try assertOwnedConfiguration(config,settings:NetworkSettings())
     }
 
-    func testCompositionRetainsBaseDNSAndRawURIMemberWithoutServiceFields() throws {
-        let base = Profile(name:"Base",isRemote:true),member = Profile(name:"URI",isRemote:true)
+    func testCompositionUsesMainGroupAndCleanDNSWithoutServiceFields() throws {
+        let base = Profile(name:"Base",isRemote:true),member = Profile(name:"Member",isRemote:true)
         let profiles = [base,member]
-        var plan = SubscriptionComposition(); plan.profileIDs = [base.id,member.id]; plan.baseProfileID = base.id
-        let uri = "ss://dGVzdA@example.org:443#test"
-        let source = try CompositionComposer.compose(plan,profiles:profiles,contents:[base.id:maliciousSource,member.id:Data(uri.utf8).base64EncodedString()])
+        var plan = SubscriptionComposition(); plan.profileIDs = [base.id,member.id]
+        let memberSource = """
+        proxies:
+          - {name: remote, type: http, server: proxy.example.org, port: 443}
+        """
+        let source = try CompositionComposer.compose(plan,profiles:profiles,contents:[base.id:maliciousSource,member.id:memberSource])
         try PrivilegedConfigurationPolicy.validate(source)
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let config = try ConfigComposer.parse(ConfigComposer.compose(source:source,settings:NetworkSettings(),rules:[],secret:"local-secret",resourceRoot:root))
-        try assertOwnedConfiguration(config,settings:NetworkSettings())
+        try assertOwnedConfiguration(config,settings:NetworkSettings(),storeSelected:false)
         let groups = try XCTUnwrap(config["proxy-groups"] as? [[String:Any]])
-        XCTAssertTrue(groups.contains { $0["name"] as? String == "[Base] Manual" })
+        let visibleGroups = groups.filter { $0["hidden"] as? Bool != true }
+        XCTAssertEqual(visibleGroups.compactMap { $0["name"] as? String },[SubscriptionComposition.mainGroup])
+        let globalGroup = try XCTUnwrap(groups.first { $0["name"] as? String == "GLOBAL" })
+        XCTAssertEqual(globalGroup["hidden"] as? Bool,true)
+        XCTAssertEqual(globalGroup["proxies"] as? [String],[SubscriptionComposition.mainGroup])
+        XCTAssertFalse(groups.contains { $0["name"] as? String == "[Base] Manual" })
         let dns = try XCTUnwrap(config["dns"] as? [String:Any])
-        XCTAssertEqual(dns["nameserver"] as? [String],["1.1.1.1"])
-        let providers = try XCTUnwrap(config["proxy-providers"] as? [String:[String:Any]])
-        let path = try XCTUnwrap(providers["[URI] 订阅节点"]?["path"] as? String)
-        XCTAssertEqual(try String(contentsOfFile:path,encoding:.utf8),uri)
+        XCTAssertEqual(dns["nameserver"] as? [String],["https://dns.alidns.com/dns-query","https://doh.pub/dns-query"])
         XCTAssertNil(config["_lumaroute_raw_provider"])
         XCTAssertNil(config["_lumaroute_raw_providers"])
+        XCTAssertNil(config[CompositionComposer.manifestKey])
+        XCTAssertNil(config[CompositionComposer.missingChainsKey])
     }
 
     func testCorePreparationUsesSameBoundaryForHelperValidatedSource() async throws {

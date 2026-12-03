@@ -34,8 +34,10 @@ struct RuleSubscriptionsView: View {
             }
             Panel {
                 VStack(alignment:.leading,spacing:6) {
-                    Text("机场规则优先，补充规则在兜底前生效").font(.headline)
-                    Text("同一优先级按列表顺序匹配。广告等规则若需优先拦截，可在设置中选择“优先于机场规则”；这会覆盖命中它的机场分流。规则订阅仅对当前配置生效，单订阅和组合配置分别保存。").font(.caption).foregroundStyle(.secondary)
+                    Text(store.isComposition ? "组合配置中规则订阅优先于内置国内直连":"机场规则优先，补充规则在兜底前生效").font(.headline)
+                    Text(store.isComposition
+                         ? "同一优先级按列表顺序匹配，高优先级规则集在前，随后进入内置国内直连与主代理兜底。规则订阅仅对当前配置生效。"
+                         : "同一优先级按列表顺序匹配。广告等规则若需优先拦截，可在设置中选择“优先于机场规则”；这会覆盖命中它的机场分流。规则订阅仅对当前配置生效，单订阅和组合配置分别保存。").font(.caption).foregroundStyle(.secondary)
                     Link("查看规则来源与说明",destination:URL(string:"https://github.com/Loyalsoldier/clash-rules")!).font(.caption)
                 }
             }
@@ -96,7 +98,9 @@ private struct RuleSubscriptionSheet: View {
                     if !store.ruleSubscriptionTargets.contains(item.target) { Text("已失效："+item.target).tag(item.target) }
                 }
                 LumaPicker("匹配优先级",selection:$item.priority,value:item.priority.label,showsLabel:true) { ForEach(RuleSubscriptionPriority.allCases) { Text($0.label).tag($0) } }
-                Text(item.priority == .supplement ? "机场已命中的流量保持原分流，只有未命中的流量才尝试此规则集。":"此规则集会先于机场规则匹配，可能改变机场对相关流量的分流。").font(.caption).foregroundStyle(item.priority == .override ? .orange:Color.secondary)
+                Text(store.isComposition
+                     ? (item.priority == .supplement ? "在组合配置中位于高优先级规则集之后、内置国内直连之前匹配。":"在组合配置中优先于普通规则集和内置国内直连匹配。")
+                     : (item.priority == .supplement ? "机场已命中的流量保持原分流，只有未命中的流量才尝试此规则集。":"此规则集会先于机场规则匹配，可能改变机场对相关流量的分流。")).font(.caption).foregroundStyle(item.priority == .override ? .orange:Color.secondary)
                 Toggle("自动更新",isOn:$item.autoUpdate)
                 LumaPicker("更新间隔",selection:$item.intervalHours,value:"\(item.intervalHours) 小时",showsLabel:true) { ForEach([1,6,12,24,48,168],id:\.self) { Text("\($0) 小时").tag($0) } }.disabled(!item.autoUpdate)
             }

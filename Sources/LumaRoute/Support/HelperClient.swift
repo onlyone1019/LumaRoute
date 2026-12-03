@@ -4,6 +4,17 @@ import ServiceManagement
 import Security
 import LumaRouteCore
 
+enum HelperTransportError: LocalizedError {
+    case timeout
+    case connection(String)
+    var errorDescription: String? {
+        switch self {
+        case .timeout: return "后台服务请求超时"
+        case .connection(let detail): return "后台服务连接失败：\(detail)"
+        }
+    }
+}
+
 @MainActor
 final class HelperClient {
     struct InstallationState: Equatable {
@@ -132,13 +143,13 @@ final class HelperClient {
         let data = try JSONEncoder().encode(request)
         let response: HelperResponse = try await withCheckedThrowingContinuation { continuation in
             let gate = ReplyGate(continuation)
-            let proxy = connection.remoteObjectProxyWithErrorHandler { error in gate.fail(LumaError.message("后台服务连接失败：\(error.localizedDescription)")) }
+            let proxy = connection.remoteObjectProxyWithErrorHandler { error in gate.fail(HelperTransportError.connection(error.localizedDescription)) }
             guard let proxy = proxy as? LumaRouteHelperProtocol else { gate.fail(LumaError.message("后台服务接口不可用")); return }
             proxy.perform(data) { result in
                 do { gate.finish(try JSONDecoder().decode(HelperResponse.self,from:result)) } catch { gate.fail(error) }
             }
-            let timeout: TimeInterval = responseTimeout ?? (["start","geo-update"].contains(request.action) ? 480:45)
-            DispatchQueue.global().asyncAfter(deadline:.now()+timeout) { gate.fail(LumaError.message("后台服务请求超时")) }
+            let timeout: TimeInterval = responseTimeout ?? (["start","geo-update"].contains(request.action) ? 480 : (request.action == "apply-routing" ? 120 : 45))
+            DispatchQueue.global().asyncAfter(deadline:.now()+timeout) { gate.fail(HelperTransportError.timeout) }
         }
         guard response.success else { throw LumaError.message(response.message) }
         return response

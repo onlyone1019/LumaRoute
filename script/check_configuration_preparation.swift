@@ -49,7 +49,7 @@ enum CompositionComposer {
         app.secret = "fixture-secret"; app.database.settings.controllerPort = port
         app.busy = true
         let a = Profile(name:"A",isRemote:true),b = Profile(name:"B",isRemote:true)
-        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]; plan.baseProfileID = a.id
+        var plan = SubscriptionComposition(); plan.profileIDs = [a.id,b.id]
         var combined = Profile(name:"combined",isRemote:false); combined.composition = plan
         app.database.profiles = [a,b,combined]; app.database.activeProfileID = combined.id
         let nodes = (0..<6000).map { "  - {name: node-\($0), type: http, server: node-\($0).example.org, port: 443}" }.joined(separator:"\n")

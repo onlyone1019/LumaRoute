@@ -43,9 +43,8 @@ final class PersistenceDecodingTests: XCTestCase {
         XCTAssertEqual(strategy.mode,.subscription); XCTAssertEqual(strategy.candidateFilter,""); XCTAssertEqual(strategy.interval,60); XCTAssertEqual(strategy.tolerance,50)
         let composition = try XCTUnwrap(database.profiles[2].composition)
         XCTAssertEqual(composition.profileIDs,Array(database.profiles.prefix(2).map(\.id)))
-        XCTAssertNil(composition.fallbackProfileID); XCTAssertTrue(composition.customRules.isEmpty)
-        XCTAssertTrue(composition.domainRoutes[0].enabled); XCTAssertEqual(composition.domainRoutes[0].type,"DOMAIN-SUFFIX")
-        XCTAssertEqual(composition.domainRoutes[0].profileID,database.profiles[1].id)
+        XCTAssertTrue(composition.customRules.isEmpty)
+        XCTAssertNil(composition.providerDownloadRoutes)
         try composition.validate(profiles:database.profiles)
         let subscription = try XCTUnwrap(database.ruleSubscriptions?.first)
         XCTAssertEqual(subscription.profileID,database.activeProfileID)
@@ -112,13 +111,18 @@ final class PersistenceDecodingTests: XCTestCase {
         value.ruleSubscriptions?[0].revision = UUID(); value.ruleSubscriptions?[0].ruleCount = 15
         value.ruleSubscriptions?[0].lastUpdated = profile.lastUpdated; value.ruleSubscriptions?[0].lastAttempt = profile.lastAttempt
         value.ruleSubscriptions?[0].lastError = "rule fixture"
-        let fallbackID = value.profiles[1].id
-        value.profiles[2].composition?.fallbackProfileID = fallbackID
         value.profiles[2].composition?.customRules = value.customRules
-        value.profiles[2].composition?.domainRoutes[0].enabled = false
-        value.profiles[2].composition?.domainRoutes[0].type = "DOMAIN"
-        value.profiles[2].composition?.domainRoutes[0].target = "REJECT"
+        value.profiles[2].composition?.providerDownloadRoutes = ["source-a":.direct]
+        var chain = ProxyChain()
+        chain.name = "链路测试"; chain.enabled = false; chain.upstreamMode = .subscription
+        chain.upstreamProfileID = value.profiles[0].id; chain.upstream = "[A] node"; chain.upstreamProvider = "p1"
+        chain.landing = "[B] vps"; chain.landingProvider = "p2"; chain.upstreamIdentity = "u1"; chain.landingIdentity = "l1"
+        value.profiles[2].proxyChains = [chain]
         try assertRoundTrip(value)
+        let legacyManual = try JSONDecoder().decode(ProxyChain.self,from:Data("{\"name\":\"Legacy\",\"upstream\":\"HK\",\"landing\":\"VPS\"}".utf8))
+        XCTAssertEqual(legacyManual.upstreamMode,.manual)
+        let legacyAuto = try JSONDecoder().decode(ProxyChain.self,from:Data("{\"name\":\"Auto\",\"landing\":\"VPS\"}".utf8))
+        XCTAssertEqual(legacyAuto.upstreamMode,.autoFallback)
         let wire = try JSONDecoder().decode(HelperRequest.self,from:JSONEncoder().encode(HelperRequest(action:"apply",settings:settings)))
         XCTAssertEqual(wire.settings,settings,"persistence defaults must preserve explicit XPC settings")
     }
@@ -134,16 +138,27 @@ final class PersistenceDecodingTests: XCTestCase {
     }
 
     func testPersistedFieldsKeepEncodingKeysWhenModelsGrow() throws {
-        let value = try database()
+        var value = try database()
+        value.profiles[2].composition?.providerDownloadRoutes = ["source-a":.direct]
+        var chain = ProxyChain()
+        chain.name = "链路"; chain.upstreamMode = .subscription; chain.upstreamProfileID = value.profiles[0].id
+        chain.upstream = "[A] node"; chain.upstreamProvider = "p1"; chain.landing = "[B] vps"; chain.landingProvider = "p2"
+        chain.upstreamIdentity = "u1"; chain.landingIdentity = "l1"
+        value.profiles[2].proxyChains = [chain]
         try assertEncodingKeys(value); try assertEncodingKeys(value.settings)
         for profile in value.profiles { try assertEncodingKeys(profile) }
         try assertEncodingKeys(try XCTUnwrap(value.profiles[0].usage))
         try assertEncodingKeys(try XCTUnwrap(value.profiles[0].lastChange))
         try assertEncodingKeys(try XCTUnwrap(value.profiles[2].composition))
-        try assertEncodingKeys(try XCTUnwrap(value.profiles[2].composition?.domainRoutes.first))
+        try assertEncodingKeys(chain)
         try assertEncodingKeys(try XCTUnwrap(value.customRules.first))
         try assertEncodingKeys(try XCTUnwrap(value.groupStrategies?.first))
         try assertEncodingKeys(try XCTUnwrap(value.ruleSubscriptions?.first))
+        let request = HelperRequest(action:"apply",source:"proxies: []",rules:value.customRules,settings:value.settings,
+            secret:"secret",strategies:value.groupStrategies,coreVersion:"1.0.0",
+            selections:[GroupSelection(group:"主代理",kind:"Selector",node:"DIRECT")],
+            ruleSubscriptions:[],systemProxyEnabled:true)
+        try assertEncodingKeys(request)
     }
 
     private func seed(_ store: LocalStore,stateFile: String = "sqlite-state.json") throws -> SQLiteDatabase {

@@ -2,7 +2,7 @@ import Foundation
 import Yams
 
 public struct CoreApplyError: LocalizedError {
-    public enum Recovery: Equatable, Sendable { case rolledBack, stateUnknown }
+    public enum Recovery: Equatable, Sendable { case unchanged, rolledBack, stateUnknown }
     public let recovery: Recovery
     public let original: Error
     public let rollback: Error?
@@ -11,6 +11,7 @@ public struct CoreApplyError: LocalizedError {
     }
     public var errorDescription: String? {
         let detail = Redactor.clean(original.localizedDescription)
+        if recovery == .unchanged { return detail+"；原有配置未变更" }
         if recovery == .rolledBack { return detail+"；已恢复并确认原配置可用" }
         let reason = rollback.map { "："+Redactor.clean($0.localizedDescription) } ?? ""
         return detail+"；原配置恢复未确认，内核状态未知"+reason
@@ -25,9 +26,11 @@ public actor CoreRunner {
     private var outputPipe: Pipe?
     private var currentYAML: String?
     private var currentSettings: NetworkSettings?
+    private var reloadStatePoisoned = false
     private var lastRevisionCleanup = Date.distantPast
     private let lease: CoreProcessLease
     private let geoPolicyURL: URL?
+    private let reloadTimeout: TimeInterval
     private static var coreEnvironment: [String:String] {
         var environment = ProcessInfo.processInfo.environment
         // A proxy can carry IPv6 destinations over an IPv4 uplink. Let the
@@ -36,18 +39,19 @@ public actor CoreRunner {
         return environment
     }
     public var onLog: (@Sendable (RedactedLogMessage) -> Void)?
-    public init(binary: URL, home: URL, secret: String,geoPolicy: URL? = nil) {
+    public init(binary: URL, home: URL, secret: String,geoPolicy: URL? = nil,reloadTimeout: TimeInterval = 30) {
         self.binary = binary; self.home = home; self.secret = secret
         self.geoPolicyURL = geoPolicy
+        self.reloadTimeout = reloadTimeout
         self.lease = CoreProcessLease(home:home,binary:binary)
     }
     public var running: Bool { process?.isRunning ?? false }
     public func setLogHandler(_ handler: @escaping @Sendable (RedactedLogMessage) -> Void) { onLog = handler }
-    public func prepare(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> (String, URL) {
-        let prepared = try prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup)
+    public func prepare(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], selections: [GroupSelection] = []) throws -> (String, URL) {
+        let prepared = try prepareWithMetadata(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions,selections:selections)
         return (prepared.yaml,prepared.file)
     }
-    public func prepareWithMetadata(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], singleGroup: Bool = false) throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
+    public func prepareWithMetadata(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], selections: [GroupSelection] = []) throws -> (yaml: String,file: URL,metadata: ConfigurationMetadata) {
         try Task.checkCancellation()
         _ = try GeoDataUpdates(home:home)
         try seedBundledGeoData()
@@ -56,7 +60,7 @@ public actor CoreRunner {
         }
         let directory = home.appendingPathComponent("revisions/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories:true, attributes:[.posixPermissions:0o700])
-        let composed = try ConfigComposer.composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:directory,strategies:strategies,ruleSubscriptions:ruleSubscriptions,singleGroup:singleGroup)
+        let composed = try ConfigComposer.composeDocument(source:source,settings:settings,rules:rules,secret:secret,resourceRoot:directory,strategies:strategies,ruleSubscriptions:ruleSubscriptions,selections:selections)
         let yaml = composed.yaml
         try seedProviderCaches(for:composed.configuration["proxy-providers"] as? [String:[String:Any]] ?? [:])
         try seedRuleProviderCaches(for:composed.configuration["rule-providers"] as? [String:[String:Any]] ?? [:])
@@ -299,18 +303,53 @@ public actor CoreRunner {
         return !before.isEqual(to: after)
     }
     public func apply(yaml: String, settings: NetworkSettings,force: Bool = true) async throws {
+        if reloadStatePoisoned {
+            guard await stop() else {
+                throw CoreApplyError(recovery:.stateUnknown,original:LumaError.message("原内核退出尚未确认"))
+            }
+            do { try await start(yaml:yaml,settings:settings) }
+            catch { throw CoreApplyError(recovery:.stateUnknown,original:error) }
+            return
+        }
         if !running {
             do { try await start(yaml:yaml,settings:settings) }
             catch { throw CoreApplyError(recovery:.stateUnknown,original:error) }
             return
         }
         var previous = currentYAML
-        if let yaml = previous,yaml.contains("store-selected: false"),let previousSettings = currentSettings {
-            var snapshot = try ConfigComposer.parse(yaml)
+        var previousSelections: [GroupSelection] = []
+        if let previousYAML = previous,let previousSettings = currentSettings {
             let oldAPI = MihomoAPI(port:previousSettings.controllerPort,secret:secret)
-            await preserveSingleGroupOutlet(in:&snapshot,api:oldAPI)
-            try Task.checkCancellation()
-            previous = try Yams.dump(object:snapshot,allowUnicode:true,sortKeys:true)
+            let storeDisabled = previousYAML.contains("store-selected: false")
+            var snapshot = try ConfigComposer.parse(previousYAML)
+            snapshot.removeValue(forKey:CompositionNodeDNS.policyOrderKey)
+            var snapshotChanged = false
+            do {
+                let liveData = try await oldAPI.data(["configs"])
+                guard let live = try JSONSerialization.jsonObject(with:liveData) as? [String:Any],
+                      let liveMode = live["mode"] as? String,
+                      RouteMode(rawValue:liveMode) != nil else {
+                    throw LumaError.message("无法确认当前代理模式，已取消变更以保留原有运行状态")
+                }
+                if snapshot["mode"] as? String != liveMode {
+                    snapshot["mode"] = liveMode
+                    snapshotChanged = true
+                }
+            } catch {
+                throw CoreApplyError(recovery:.unchanged,original:error)
+            }
+            if storeDisabled {
+                let liveProxies: [String:ProxyNode]
+                do { liveProxies = try await oldAPI.proxies() }
+                catch { throw CoreApplyError(recovery:.unchanged,original:LumaError.message("无法确认当前代理出口，已取消变更以保留原有运行状态")) }
+                previousSelections = GroupSelection.capture(liveProxies)
+                if Self.embedDefaultSelections(in:&snapshot,selections:previousSelections) { snapshotChanged = true }
+            } else if let liveProxies = try? await oldAPI.proxies() {
+                previousSelections = GroupSelection.capture(liveProxies)
+            }
+            if snapshotChanged {
+                previous = try Yams.dump(object:snapshot,allowUnicode:true,sortKeys:true)
+            }
         }
         if let previousSettings = currentSettings,
            previousSettings.controllerPort != settings.controllerPort || previousSettings.mixedPort != settings.mixedPort || Self.listenersChanged(from: previous, to: yaml) {
@@ -323,6 +362,8 @@ public actor CoreRunner {
                 guard let previous else { throw CoreApplyError(recovery:.stateUnknown,original:original) }
                 do {
                     try await start(yaml:previous,settings:previousSettings)
+                    let rollbackAPI = MihomoAPI(port:previousSettings.controllerPort,secret:secret)
+                    try await Self.restoreAndVerify(previousSelections,api:rollbackAPI,strict:previous.contains("store-selected: false"))
                     guard running else { throw LumaError.message("回退后原内核已退出") }
                 }
                 catch { throw CoreApplyError(recovery:.stateUnknown,original:original,rollback:error) }
@@ -332,8 +373,13 @@ public actor CoreRunner {
         }
         let api = MihomoAPI(port:settings.controllerPort,secret:secret)
         let previousSettings = currentSettings
+        var reloadTimedOut = false
         do {
-            try await api.reload(yaml:yaml,force:force)
+            do { try await api.reload(yaml:yaml,force:force,timeout:reloadTimeout) }
+            catch {
+                if let urlError = error as? URLError, urlError.code == .timedOut { reloadTimedOut = true }
+                throw error
+            }
             _ = try await api.version()
             try await verifyProviders(yaml:yaml,api:api)
             let file = home.appendingPathComponent("active.yaml")
@@ -343,17 +389,34 @@ public actor CoreRunner {
             currentSettings = settings
         } catch {
             let original = error
-            guard let previous,let previousSettings else { throw CoreApplyError(recovery:.stateUnknown,original:original) }
+            // If PUT /configs timed out, Mihomo may still be parsing the candidate and apply it
+            // after a rollback reload; stop the old process immediately so any outer recovery
+            // starts a clean core rather than racing on the same Mihomo process.
+            if reloadTimedOut {
+                reloadStatePoisoned = true
+                if await stop() { reloadStatePoisoned = false }
+                throw CoreApplyError(recovery:.stateUnknown,original:original)
+            }
+            guard let previous,let previousSettings else {
+                throw CoreApplyError(recovery:.stateUnknown,original:original)
+            }
             do {
-                try await api.reload(yaml:previous,force:force)
+                try await api.reload(yaml:previous,force:force,timeout:reloadTimeout)
                 _ = try await api.version()
                 try await verifyProviders(yaml:previous,api:api)
+                try await Self.restoreAndVerify(previousSelections,api:api,strict:previous.contains("store-selected: false"))
                 guard running else { throw LumaError.message("回退后原内核已退出") }
                 let file = home.appendingPathComponent("active.yaml")
                 try Data(previous.utf8).write(to:file,options:.atomic)
                 try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:file.path)
                 currentYAML = previous; currentSettings = previousSettings
-            } catch { throw CoreApplyError(recovery:.stateUnknown,original:original,rollback:error) }
+            } catch {
+                if let urlError = error as? URLError, urlError.code == .timedOut {
+                    reloadStatePoisoned = true
+                    if await stop() { reloadStatePoisoned = false }
+                }
+                throw CoreApplyError(recovery:.stateUnknown,original:original,rollback:error)
+            }
             throw CoreApplyError(recovery:.rolledBack,original:original)
         }
     }
@@ -361,7 +424,7 @@ public actor CoreRunner {
     /// Validate the complete candidate once, and reject non-rule changes before reload.
     public func updateRouting(source: String?,settings: NetworkSettings,rules: [CustomRule],strategies: [GroupStrategy] = [],ruleSubscriptions: [RuleSubscriptionSnapshot] = []) async throws {
         try Task.checkCancellation()
-        guard running,let previous = currentYAML,let previousSettings = currentSettings,
+        guard !reloadStatePoisoned,running,let previous = currentYAML,let previousSettings = currentSettings,
               previousSettings.mixedPort == settings.mixedPort,previousSettings.controllerPort == settings.controllerPort else {
             throw LumaError.message("内核运行状态已变化，请重新打开分流编辑器")
         }
@@ -369,23 +432,40 @@ public actor CoreRunner {
         let api = MihomoAPI(port:settings.controllerPort,secret:secret)
         let live = try JSONSerialization.jsonObject(with:await api.data(["configs"])) as? [String:Any]
         guard live?["mode"] as? String == settings.mode.rawValue else { throw LumaError.message("代理模式已改变，请重新保存分流规则") }
-        let (yaml,file) = try prepare(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions)
+        let selections = GroupSelection.capture(try await api.proxies())
+        let (yaml,file) = try prepare(source:source,settings:settings,rules:rules,strategies:strategies,ruleSubscriptions:ruleSubscriptions,selections:selections)
         try RoutingUpdatePolicy.validate(previous:previous,candidate:yaml,home:home)
         try await validate(file:file)
-        let selections = GroupSelection.capture(try await api.proxies())
         guard running,process?.processIdentifier == pid,currentYAML == previous else { throw LumaError.message("校验期间内核运行状态已改变，请重新保存规则") }
         // Mode can have been patched since the last YAML apply. Roll back to
-        // the actual mode, rather than the stale mode in that YAML snapshot.
-        var rollback = try ConfigComposer.parse(previous); rollback["mode"] = settings.mode.rawValue
+        // the actual mode and live selections rather than stale YAML fields.
+        var rollback = try ConfigComposer.parse(previous); rollback.removeValue(forKey:CompositionNodeDNS.policyOrderKey); rollback["mode"] = settings.mode.rawValue
+        _ = Self.embedDefaultSelections(in:&rollback,selections:selections)
         let rollbackYAML = try Yams.dump(object:rollback,allowUnicode:true,sortKeys:true)
+        let strictRestore = yaml.contains("store-selected: false")
         try Task.checkCancellation()
+        var appliedCandidate = false
         do {
             try await apply(yaml:yaml,settings:settings,force:false)
-            try await GroupSelection.restore(selections,api:api)
+            appliedCandidate = true
+            try await Self.restoreAndVerify(selections,api:api,strict:strictRestore)
         } catch {
-            try? await apply(yaml:rollbackYAML,settings:settings,force:false)
-            try? await GroupSelection.restore(selections,api:api)
-            throw error
+            if !appliedCandidate {
+                if let applyError = error as? CoreApplyError {
+                    if applyError.recovery == .stateUnknown { _ = await stop() }
+                    throw applyError
+                }
+                throw error
+            }
+            let original = error
+            do {
+                try await apply(yaml:rollbackYAML,settings:settings,force:false)
+                try await Self.restoreAndVerify(selections,api:api,strict:strictRestore)
+            } catch {
+                _ = await stop()
+                throw CoreApplyError(recovery:.stateUnknown,original:original,rollback:error)
+            }
+            throw CoreApplyError(recovery:.rolledBack,original:original)
         }
     }
     @discardableResult public func stop() async -> Bool {
@@ -403,7 +483,7 @@ public actor CoreRunner {
             guard !process.isRunning else { onLog?(RedactedLogMessage("内核退出尚未确认，保留进程归属记录")); return false }
         }
         outputPipe?.fileHandleForReading.readabilityHandler = nil
-        process = nil; outputPipe = nil; currentYAML = nil; currentSettings = nil
+        process = nil; outputPipe = nil; currentYAML = nil; currentSettings = nil; reloadStatePoisoned = false
         lease.clear()
         return true
     }
@@ -416,7 +496,17 @@ public actor CoreRunner {
         guard let value = live?["mode"] as? String,let mode = RouteMode(rawValue:value) else { throw LumaError.message("无法确认当前代理模式，未更新规则数据库") }
         settings.mode = mode
         var configuration = try ConfigComposer.parse(previousYAML)
+        configuration.removeValue(forKey:CompositionNodeDNS.policyOrderKey)
         configuration["mode"] = mode.rawValue
+        let storeDisabled = previousYAML.contains("store-selected: false")
+        let selections: [GroupSelection]
+        if storeDisabled {
+            selections = GroupSelection.capture(try await api.proxies())
+            _ = Self.embedDefaultSelections(in:&configuration,selections:selections)
+        } else {
+            selections = GroupSelection.capture((try? await api.proxies()) ?? [:])
+        }
+        let yaml = try Yams.dump(object:configuration,allowUnicode:true,sortKeys:true)
         guard let policyURL = geoPolicyURL ?? bundledGeoDirectory?.appendingPathComponent("GeoSite-policy.json") else { throw LumaError.message("缺少 GEO 许可规则，未应用更新") }
         let policy = try GeoSitePolicy.load(from:policyURL)
         let files = try GeoDataUpdates(home:home)
@@ -428,33 +518,63 @@ public actor CoreRunner {
         }
         let expected = try files.fingerprints()
         var stopped = false
-        var yaml = previousYAML
         do {
             try await validate(file:home.appendingPathComponent("active.yaml"))
             guard try files.fingerprints() == expected else { throw LumaError.message("内核校验时改变了待更新的 GEO 文件，已保留原版本") }
-            await preserveSingleGroupOutlet(in:&configuration,api:api)
             try Task.checkCancellation()
-            yaml = try Yams.dump(object:configuration,allowUnicode:true,sortKeys:true)
             await stop(); stopped = true
             try await start(yaml:yaml,settings:settings)
+            try await Self.restoreAndVerify(selections,api:api,strict:storeDisabled)
             guard try files.fingerprints() == expected else { throw LumaError.message("内核启动时改变了 GEO 文件，已保留原版本") }
             try files.finish()
         } catch {
             let original = error
             if stopped { await stop() }
             try files.cancel()
-            if stopped { try await start(yaml:yaml,settings:settings) }
+            if stopped {
+                do {
+                    try await start(yaml:yaml,settings:settings)
+                    try await Self.restoreAndVerify(selections,api:api,strict:storeDisabled)
+                } catch {
+                    await stop()
+                    throw CoreApplyError(recovery:.stateUnknown,original:original,rollback:error)
+                }
+            }
             throw original
         }
     }
-    private func preserveSingleGroupOutlet(in config: inout [String:Any],api: MihomoAPI) async {
-        guard (config["profile"] as? [String:Bool])?["store-selected"] == false,
-              var groups = config["proxy-groups"] as? [[String:Any]],groups.count == 1,
-              groups[0]["name"] as? String == SingleGroupComposer.group else { return }
-        let outlet = (try? await api.proxies())?[SingleGroupComposer.group]?.now
-        let members = groups[0]["proxies"] as? [String] ?? []
-        groups[0]["default-selected"] = outlet.flatMap { members.contains($0) ? $0:nil } ?? "REJECT"
-        config["proxy-groups"] = groups
+
+    private static func embedDefaultSelections(in config: inout [String:Any],selections: [GroupSelection]) -> Bool {
+        guard var groups = config["proxy-groups"] as? [[String:Any]] else { return false }
+        var changed = false
+        for selection in selections where selection.kind == "Selector" {
+            guard let node = selection.node,
+                  let index = groups.firstIndex(where:{ $0["name"] as? String == selection.group }),
+                  let members = groups[index]["proxies"] as? [String],
+                  members.contains(node) else { continue }
+            if groups[index]["default-selected"] as? String != node {
+                groups[index]["default-selected"] = node
+                changed = true
+            }
+        }
+        if changed { config["proxy-groups"] = groups }
+        return changed
+    }
+
+    private static func restoreAndVerify(_ selections: [GroupSelection],api: MihomoAPI,strict: Bool) async throws {
+        guard !selections.isEmpty else { return }
+        if strict {
+            try await GroupSelection.restore(selections,api:api)
+            let live = try await api.proxies()
+            for item in selections where item.kind == "Selector" {
+                guard let expected = item.node else { continue }
+                guard let group = live[item.group],(group.all ?? []).contains(expected),group.now == expected else {
+                    throw LumaError.message("回滚后未能恢复原代理出口：\(item.group)")
+                }
+            }
+        } else {
+            try? await GroupSelection.restore(selections,api:api)
+        }
     }
 
     private func assertPortAvailable(_ port: Int) throws {

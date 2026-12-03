@@ -175,8 +175,7 @@ public final class LocalStore: Sendable {
         for id in composition.profileIDs {
             guard let profile = profiles.first(where:{$0.id == id}) else { continue }
             let document = try ConfigComposer.parse(profileContent(id))
-            for definition in NodeSourceDefinition.definitions(in:document,profile:profile)
-            where composition.mode == .singleGroup || definition.type == "file" {
+            for definition in NodeSourceDefinition.definitions(in:document,profile:profile) {
                 if let key = try definition.snapshotKey() { keys.insert(key) }
             }
         }
@@ -212,12 +211,6 @@ public final class LocalStore: Sendable {
             for (revision,content) in ruleContents { try writeRuleContent(content,revision:revision) }
             if replaceNodeSources { try sqlite.execute("DELETE FROM profile_contents WHERE version GLOB 'node-source/*'") }
             for (id,changes) in nodeSources { try writeNodeSources(changes,profileID:id) }
-            for profile in database.profiles where profiles[profile.id] != nil {
-                guard let composition = profile.composition,composition.mode == .rules,
-                      try !nodeSourceKeys(profileID:profile.id).isEmpty,
-                      let keep = try? currentNodeSourceKeys(composition,profiles:database.profiles) else { continue }
-                try writeNodeSources(NodeSourceChanges(retainedKeys:keep),profileID:profile.id)
-            }
             try writeDatabase(database)
             for (id,address) in subscriptionAddresses { try secrets.write(address,key:"subscription-\(id.uuidString)") }
             for id in removingProfiles {

@@ -22,9 +22,9 @@ root 内核退出后，普通用户立即复用其端口仍被 macOS 拒绝，�
 
 | 证据 | 能支持的结论 | 不能推出的结论 |
 |---|---|---|
-| [HelperClient.swift](../Sources/LumaRoute/Support/HelperClient.swift) 检查签名 `TeamIdentifier`，不存在时不注册或发送请求 | 现客户端主动拒绝 ad-hoc 构建使用后台服务 | 删除检查即可正常启动 |
-| [服务拒绝日志](../work/helper-signing-rejection.log) 出现 AMFI `-423`，原因包含 ad-hoc / 未知证书链 | 当前 bundle + SMAppService 的 helper 曾被系统实际拒绝 | 每个 launchd 程序都必须购买 Developer ID |
-| [功能验证记录](functional-verification.md) 记载服务注册/授权后未启动，网络接管未发生 | TUN 和系统代理 root 路径尚未完成验收 | 服务已授权就等于服务健康 |
+| [HelperClient.swift](../../Sources/LumaRoute/Support/HelperClient.swift) 检查签名 `TeamIdentifier`，不存在时不注册或发送请求 | 现客户端主动拒绝 ad-hoc 构建使用后台服务 | 删除检查即可正常启动 |
+| 本机服务拒绝日志（私有 `work/helper-signing-rejection.log`，未入库）出现 AMFI `-423`，原因包含 ad-hoc / 未知证书链 | 当前 bundle + SMAppService 的 helper 曾被系统实际拒绝 | 每个 launchd 程序都必须购买 Developer ID |
+| [功能验证记录](../archive/functional-verification.md) 记载服务注册/授权后未启动，网络接管未发生 | TUN 和系统代理 root 路径尚未完成验收 | 服务已授权就等于服务健康 |
 | Apple DTS 提醒 SMAppService 下 app/helper 应使用相同 Apple 签名身份，ad-hoc 会有问题 | 当前失败符合这条安装机制已知限制 | legacy daemon 上不存在任何签名限制 |
 | 本机 `man launchd.plist`：`BundleProgram` 只适用于 SMAppService 安装；`Program` 为绝对路径 | 不能直接把现包内 plist 复制到 `/Library/LaunchDaemons` 就使用 | 仅替换 plist 键就完成安全迁移 |
 
@@ -46,7 +46,7 @@ Apple 文档仍描述由管理员部署的 `/Library/LaunchDaemons` 路径，并
 | 内核/GEO 查找 | 特权进程必须使用独立、root 拥有的固定资源；用户程序可继续使用包内资源 |
 | 七页 SwiftUI | 先针对概览、代理组、TUN 设置验证与 `design/` 现有设计稿的视觉一致性，再逐页落实；原生技术栈不意味着采用默认表格/表单布局 |
 
-源码依据：[Package.swift](../Package.swift)、[AppStore.swift](../Sources/LumaRoute/Stores/AppStore.swift)、[Helper main](../Sources/LumaRouteHelper/main.swift)、[HelperContract.swift](../Sources/LumaRouteCore/HelperContract.swift)、[CoreRunner.swift](../Sources/LumaRouteCore/CoreRunner.swift)、[Secrets.swift](../Sources/LumaRouteCore/Secrets.swift)。
+源码依据：[Package.swift](../../Package.swift)、[AppStore.swift](../../Sources/LumaRoute/Stores/AppStore.swift)、[Helper main](../../Sources/LumaRouteHelper/main.swift)、[HelperContract.swift](../../Sources/LumaRouteCore/HelperContract.swift)、[CoreRunner.swift](../../Sources/LumaRouteCore/CoreRunner.swift)、[Secrets.swift](../../Sources/LumaRouteCore/Secrets.swift)。
 
 ## 4. 建议的本机安装布局和身份边界
 
@@ -103,7 +103,7 @@ root 内核更新继续使用官方来源、版本、架构、SHA256 与文件�
 
 卸载流程：请求真实 helper 停止并恢复 → 独立核对网络恢复 → 移除 system job → 确认进程退出 → 删除本产品已记录的固定服务文件。恢复未完成时保留 journal 和受控恢复工具，不先删除唯一能够恢复网络的服务；不删除用户订阅或钥匙串，除非用户明确要求。
 
-必须补充 SIGTERM 下的受限清理、journal 原子性、恢复重试、应用失联恢复以及更新时的防并发锁。现 helper 已有 watchdog 和断线处理，但这些 root 实际行为未验收；不能仅以代码存在宣布完成。恢复只修改仍属于 LumaRoute 的值，沿用 `SystemNetwork.owns` 原有比较原则，不覆盖用户或 Clash Verge 后来的改动。[SystemNetwork.swift](../Sources/LumaRouteCore/SystemNetwork.swift)。
+必须补充 SIGTERM 下的受限清理、journal 原子性、恢复重试、应用失联恢复以及更新时的防并发锁。现 helper 已有 watchdog 和断线处理，但这些 root 实际行为未验收；不能仅以代码存在宣布完成。恢复只修改仍属于 LumaRoute 的值，沿用 `SystemNetwork.owns` 原有比较原则，不覆盖用户或 Clash Verge 后来的改动。[SystemNetwork.swift](../../Sources/LumaRouteCore/SystemNetwork.swift)。
 
 ## 8. 尚未解决的问题和实施顺序
 

@@ -50,7 +50,7 @@ python3 script/check_app_update_choices.py
 
 应用声明简体中文语言，Sparkle 使用随框架提供的中文弹窗与按钮。设置页将更新错误转换为中文，区分更新源 404、更新包 404、网络超时、无法连接、校验失败和安装授权失败；不将失败误报为“已是最新版本”。404 提示为“更新源暂不可用（尚未发布或已移除），请稍后重试”。验收脚本同时验证 8 组中文错误映射和真实 HTTP 404 的最终提示。
 
-本机已在备份后的安装环境中完成管理员服务同步及真实系统代理/TUN 恢复验收，见 [实机安装与恢复记录](app-update-live-acceptance-2026-10-17.md)。其他机器和 Intel 真机仍需独立验收；本地签名测试也不代表通过了 Developer ID、公证或浏览器下载后的 Gatekeeper 验收。
+本机已在备份后的安装环境中完成管理员服务同步及真实系统代理/TUN 恢复验收（含本机备份路径的私有验收记录未纳入公开仓库）。其他机器和 Intel 真机仍需独立验收；本地签名测试也不代表通过了 Developer ID、公证或浏览器下载后的 Gatekeeper 验收。
 
 ### 2026-10-17 本地结果
 
@@ -60,6 +60,6 @@ python3 script/check_app_update_choices.py
 - 生产 AppStore 的更新重启路径配合真实隔离 Mihomo，确认已保存的节点实际生效；系统代理/TUN 保持关闭，未访问已安装的管理员服务。
 - 使用同一数据绘制更新前后的设置页，PNG 完全一致。双架构 ZIP、DMG 和已签名 appcast 生成通过；未上传 GitHub，也未替换当前安装的应用或后台服务。
 
-以上为安装前的隔离验证。随后按用户授权完成实机安装和后台服务更新，结果见上述实机记录；上述验收时 GitHub Release 尚未发布；0.1.8 的发布说明见 [v0.1.8](releases/v0.1.8.md)。
+以上为安装前的隔离验证。随后按用户授权完成实机安装和后台服务更新；上述验收时 GitHub Release 尚未发布；0.1.8 的发布说明见 [v0.1.8](../releases/v0.1.8.md)。
 
 参考：[Sparkle 接入文档](https://sparkle-project.org/documentation/)、[更新代理接口](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUpdaterDelegate.html)。

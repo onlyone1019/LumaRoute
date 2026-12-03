@@ -27,4 +27,4 @@
 
 复现命令为本次临时测量程序 `python3 work/subscription-switch-20261019/check_cache.py`：修复前断言失败，修复后断言通过。按仓库约定，临时程序与数据在验证后删除；持久回归测试位于 `Tests/LumaRouteCoreTests/ConfigurationPreparationTests.swift`，覆盖切走再切回、重新创建 runner、URL/行为/请求头变化、外部缓存路径拒绝、文件权限及旧缓存保留。
 
-使用 macOS 27.0 SDK、Yams 6.1.0 及仓库实际核心源码构建隔离 SwiftPM 包：84 项核心测试全部通过。诊断完成时尚未构建完整应用包或安装，也未提交或推送；应用、后台服务、系统代理及 TUN 未切换。后续发版见 [0.1.11 发布说明](releases/v0.1.11.md)。
+使用 macOS 27.0 SDK、Yams 6.1.0 及仓库实际核心源码构建隔离 SwiftPM 包：84 项核心测试全部通过。诊断完成时尚未构建完整应用包或安装，也未提交或推送；应用、后台服务、系统代理及 TUN 未切换。后续发版见 [0.1.11 发布说明](../releases/v0.1.11.md)。

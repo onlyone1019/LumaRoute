@@ -19,4 +19,4 @@
 
 安装前后 SQLite 完整性均正常；app_state、profiles、custom_rules、group_strategies、rule_subscriptions、choices 表内容一致。系统代理配置未变，Clash Verge 内核和原 LumaRoute 后台服务进程未重启。按用户要求，LumaRoute 未接管系统代理或 TUN，也未执行新构建的后台服务授权。
 
-发布版本为 [0.1.3 · Build 33](releases/v0.1.3.md)。
+发布版本为 [0.1.3 · Build 33](../releases/v0.1.3.md)。

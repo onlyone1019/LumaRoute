@@ -2,6 +2,10 @@ import Foundation
 import ServiceManagement
 import LumaRouteCore
 
+enum HelperTransportError: Error {
+    case connection
+}
+
 // No XPC connection or system network mutation is permitted in this fixture.
 @MainActor final class HelperClient {
     struct InstallationState: Equatable { let status: SMAppService.Status }
@@ -28,7 +32,7 @@ import LumaRouteCore
                 statusFailures -= 1
                 throw LumaError.message("fixture service is still restoring")
             }
-            if statusUnavailable { throw LumaError.message("fixture transport unavailable") }
+            if statusUnavailable { throw HelperTransportError.connection }
         }
         if request.action == "stop",stopUnavailable { throw LumaError.message("fixture restore unavailable") }
         if ["start","apply"].contains(request.action) {

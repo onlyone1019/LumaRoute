@@ -44,6 +44,9 @@ actor CoreRunner {
     static func validateRuleSubscription(_ snapshot: RuleSubscriptionSnapshot,binary: URL) async throws {}
 }
 
+// This fixture covers a received response, not an interrupted XPC request.
+enum HelperTransportError: Error {}
+
 @MainActor final class HelperClient {
     struct InstallationState: Equatable { let status: SMAppService.Status; let modified: Date? = nil; let healthOnly: Bool? = nil }
     var enabled = false

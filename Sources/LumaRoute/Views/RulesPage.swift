@@ -7,7 +7,8 @@ struct RulesPage:View {
     @State private var lastSyncedRules:[CustomRule]=[]
     @State private var search=""
     @State private var tab="custom"
-    @State private var adding=false
+    @State private var addAppTrigger=0
+    @State private var addProviderTrigger=0
     @State private var initialized=false
     private var hasUnsavedCustomRules:Bool { draft != lastSyncedRules }
     private var scopeSubtitle:String {
@@ -19,7 +20,18 @@ struct RulesPage:View {
     var body:some View {
         VStack(spacing:16) {
             PageHeader(title:"规则",subtitle:scopeSubtitle) {
-                if tab == "custom" { Button("添加规则") { draft.append(CustomRule()); tab="custom" }.buttonStyle(.borderedProminent) }
+                if tab == "custom" {
+                    Button("添加规则") { draft.append(CustomRule()); tab="custom" }.buttonStyle(.borderedProminent)
+                } else if tab == "apps" {
+                    Button("添加应用") { addAppTrigger += 1 }
+                        .buttonStyle(.borderedProminent).disabled(store.busy || store.activeProfile == nil)
+                } else if tab == "providers" {
+                    Button("更新全部规则集") { store.perform("正在更新全部规则集…") { try await store.updateAllRuleSubscriptions() } }
+                        .disabled(store.busy || store.currentRuleSubscriptions.isEmpty)
+                    Button("添加规则订阅") { addProviderTrigger += 1 }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(store.busy || store.database.activeProfileID == nil || store.currentRuleSubscriptions.count >= RuleCatalogEntry.all.count)
+                }
             }
             HStack(spacing:12) {
                 SearchField(placeholder:"搜索域名、IP、应用或策略",text:$search)
@@ -35,8 +47,8 @@ struct RulesPage:View {
                     .background(Color.orange.opacity(0.10),in:RoundedRectangle(cornerRadius:10,style:.continuous))
             }
             if tab == "custom" { custom }
-            else if tab == "apps" { ApplicationRoutingView(search:search) }
-            else if tab == "providers" { RuleSubscriptionsView(search:search) }
+            else if tab == "apps" { ApplicationRoutingView(search:search,addTrigger:addAppTrigger) }
+            else if tab == "providers" { RuleSubscriptionsView(search:search,addTrigger:addProviderTrigger) }
             else { live }
         }.onAppear {
             if !initialized {
@@ -124,9 +136,9 @@ struct RulesPage:View {
                 }
             orderPanel
             HStack(spacing:8) {
-                Text(draft==store.currentCustomRules ? "修改已应用":"有未应用的修改").font(.system(size:12)).foregroundStyle(.secondary)
-                Spacer(); Button("撤销") { draft=store.currentCustomRules }
-                Button("应用更改") { let rules=draft; store.perform("正在应用自定义规则…") { try await store.applyRules(rules) } }.buttonStyle(.borderedProminent).disabled(store.busy || draft==store.currentCustomRules)
+                Text(hasUnsavedCustomRules ? "有未应用的修改":"修改已应用").font(.system(size:12)).foregroundStyle(hasUnsavedCustomRules ? .orange : .secondary)
+                Spacer(); Button("撤销") { draft=store.currentCustomRules }.disabled(store.busy || !hasUnsavedCustomRules)
+                Button("应用更改") { let rules=draft; store.perform("正在应用自定义规则…") { try await store.applyRules(rules) } }.buttonStyle(.borderedProminent).disabled(store.busy || !hasUnsavedCustomRules)
             }
         }
     }

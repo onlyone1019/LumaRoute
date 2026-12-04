@@ -19,15 +19,15 @@ struct ImportSubscriptionSheet:View {
             TextField("名称（可选，留空自动识别）",text:$name).textFieldStyle(LumaTextFieldStyle())
             TextField("订阅链接或 SOCKS5 链接",text:$address).textFieldStyle(LumaTextFieldStyle())
             if isSOCKS5 {
-                Text("保存为本地节点，可用于组合订阅。普通备份会包含节点的认证信息。").font(.caption).foregroundStyle(.secondary)
+                Text("保存为本地节点，可用于组合订阅。普通备份会包含节点的认证信息。").font(.system(size:12)).foregroundStyle(.secondary)
             } else {
-                Text("完整订阅链接仅保存在本机，不随普通备份导出").font(.caption).foregroundStyle(.secondary)
+                Text("完整订阅链接仅保存在本机，不随普通备份导出").font(.system(size:12)).foregroundStyle(.secondary)
                 DisclosureGroup("高级选项（下载方式与 User-Agent）",isExpanded:$showAdvanced) {
                     VStack(alignment:.leading,spacing:14) {
                         SubscriptionDownloadRouteField(value:$downloadRoute)
                         SubscriptionUserAgentField(value:$userAgent)
                     }.padding(.top,10)
-                }.font(.callout.weight(.medium))
+                }.font(.system(size:13,weight:.medium))
             }
             if let failure { SubscriptionFailureMessage(message:failure) }
             HStack { Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction); Button("导入") {
@@ -45,7 +45,7 @@ struct ImportSubscriptionSheet:View {
                 }
             }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(link.isEmpty || importing) }
             if importing { ProgressView(isSOCKS5 ? "正在校验节点…" : "正在下载并校验订阅…") }
-        }.padding(26).frame(width:520).disabled(store.busy)
+        }.padding(24).frame(width:520).disabled(store.busy)
     }
 }
 
@@ -90,15 +90,15 @@ struct SubscriptionOptionsSheet:View {
                     Text("订阅链接").font(.callout.weight(.medium))
                     TextField("粘贴新链接，留空保留原链接",text:$replacementAddress)
                         .textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("新订阅链接")
-                    Text(profile.displaySource).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(profile.displaySource).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 DisclosureGroup("高级选项（下载方式与 User-Agent）",isExpanded:$showAdvanced) {
                     VStack(alignment:.leading,spacing:14) {
                         SubscriptionDownloadRouteField(value:$downloadRoute)
                         SubscriptionUserAgentField(value:$userAgent)
                     }.padding(.top,10)
-                }.font(.callout.weight(.medium))
-                Text("保存后，可点击「更新」下载新配置。完整链接仅保存在本机。").font(.caption).foregroundStyle(.secondary)
+                }.font(.system(size:13,weight:.medium))
+                Text("保存后，可点击「更新」下载新配置。完整链接仅保存在本机。").font(.system(size:12)).foregroundStyle(.secondary)
             }
             if let failure { SubscriptionFailureMessage(message:failure) }
             HStack {
@@ -123,7 +123,7 @@ struct SubscriptionOptionsSheet:View {
                     }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
-        }.padding(26).frame(width:520).disabled(store.busy)
+        }.padding(24).frame(width:520).disabled(store.busy)
     }
 }
 
@@ -134,7 +134,7 @@ struct SubscriptionDownloadRouteField: View {
             LumaPicker("下载方式",selection:$value,value:value.label,showsLabel:true) {
                 ForEach(SubscriptionDownloadRoute.allCases) { Text($0.label).tag($0) }
             }
-            Text(value.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            Text(value.detail).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
         }
     }
 }
@@ -143,9 +143,9 @@ struct SubscriptionUserAgentField:View {
     @Binding var value:String
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
-            Text("User-Agent").font(.callout.weight(.medium))
+            Text("User-Agent").font(.system(size:13,weight:.medium))
             TextField("留空使用默认标识",text:$value).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("User-Agent")
-            Text("默认："+SubscriptionFetcher.defaultUserAgent).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            Text("默认："+SubscriptionFetcher.defaultUserAgent).font(.system(size:12)).foregroundStyle(.secondary).textSelection(.enabled)
         }
     }
 }

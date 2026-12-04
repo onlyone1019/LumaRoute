@@ -81,24 +81,24 @@ struct LANShareSheet: View {
                         ) {
                             Text("固定域名 (.local)").tag(true)
                             Text("当前 IP").tag(false)
-                        }.frame(width: 220)
+                        }.frame(width: 200)
                     }
                     RowDivider()
                 }
                 NativeRow(title: "客户端格式", compact: true) {
                     LumaPicker("客户端格式", selection: $format, value: format.shortLabel) {
                         ForEach(LANShareLinkFormat.allCases) { Text($0.shortLabel).tag($0) }
-                    }.frame(width: 180)
+                    }.frame(width: 200)
                 }
             }
 
             if useLocalDomain && localHostname != nil {
                 Text(".local 域名在常用 Wi-Fi 间自动更新 IP；无法解析时切为「当前 IP」")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if needsApply {
                 Label("请先点击底部「应用设置」生效后再扫码", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.system(size: 12)).foregroundStyle(.orange)
             }
 
             HStack {

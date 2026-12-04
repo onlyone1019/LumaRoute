@@ -159,7 +159,7 @@ struct OverviewPage:View {
     }
     private var maintenance:some View {
         Panel {
-            VStack(spacing:16) {
+            VStack(spacing:14) {
                 HStack(spacing:14) {
                     IconBadge(icon:"tray.full",size:36)
                     VStack(alignment:.leading,spacing:4) {
@@ -194,6 +194,7 @@ struct OverviewPage:View {
                         }.disabled(store.busy)
                     }
                 }
+                RowDivider()
                 HStack(spacing:14) {
                     IconBadge(icon:"checkmark.shield",size:36,tint:store.coreReady ? .green:.secondary)
                     VStack(alignment:.leading,spacing:2) {

@@ -77,22 +77,23 @@ Screenshots below are captured from the running app using demo data (the app UI 
 
 ## Download
 
-**Current Stable Release: [v0.1.29 · Build 59](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.29)** · macOS 14+ · Apple Silicon / Intel
+**Current Stable Release: [v0.1.30 · Build 60](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.30)** · macOS 14+ · Apple Silicon / Intel
 
 > **Upgrade note:** Upgrading from Build 21 or later preserves your existing SQLite database. Upgrading from Build 20 or earlier does not migrate legacy JSON, subscription files, or Keychain entries; re-add your subscriptions (old files remain untouched).
 
 | Artifact | Installation |
 | --- | --- |
-| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.29/LumaRoute-0.1.29-build.59-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.29/LumaRoute-0.1.29-build.59-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
-| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.29/LumaRoute-0.1.29-build.59-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.29/LumaRoute-0.1.29-build.59-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
-| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.29/SHA256SUMS.txt) | Verify download integrity |
+| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.30/LumaRoute-0.1.30-build.60-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.30/LumaRoute-0.1.30-build.60-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
+| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.30/LumaRoute-0.1.30-build.60-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.30/LumaRoute-0.1.30-build.60-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
+| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.30/SHA256SUMS.txt) | Verify download integrity |
 
 Before replacing an older version manually, turn off System Proxy and TUN, quit LumaRoute, and replace the app in its original location. On relaunch, LumaRoute detects whether the background helper needs to sync—click **Complete Update** and confirm in the macOS authorization dialog. Packages bundle the Mihomo core, GEO data, and helper resources with no extra build tools required.
 
 ### Recent Highlights
 
+- **0.1.30**: Polished macOS HIG consistency across action pull-down menus (`LumaActionMenu`), masked LAN passwords, unified Rules header actions & destructive confirmations, inspector close buttons, sheet alignment, and added an automated UI HIG gate (`script/check_ui_hig.py`) wired into pre-commit.
 - **0.1.29**: Decluttered the LAN sharing row and QR modal (removed raw Base64 text and merged controls) and tightened verbose UI copy across Settings, Rules, and Overview.
 - **0.1.28**: Fixed LAN QR sheet segmented picker label wrapping and removed localized thousands separators from displayed proxy ports.
 - **0.1.27**: Upgraded LAN sharing with `.local` Bonjour hostname toggle, one-click Shadowrocket / generic SOCKS5 (Karing, Stash, Loon, v2rayNG, NekoBox) / Surge / HTTP copy links, and native QR code import for iPhone and Android.
@@ -103,7 +104,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 - **0.1.22**: Added direct pasting of `socks5h://` and `socks5://` links as local nodes usable as chain landing exits.
 - **0.1.8**: Integrated Sparkle in-app updates (manual check, signature verification, automatic install & restart). See [In-App Updates Guide (zh-CN)](docs/guides/app-updates.md).
 
-> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. Intel (`x86_64`) builds are verified via Rosetta on Apple Silicon and have not yet undergone native Intel hardware verification. Full details in [v0.1.29 Release Notes (zh-CN)](docs/releases/v0.1.29.md).
+> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. Intel (`x86_64`) builds are verified via Rosetta on Apple Silicon and have not yet undergone native Intel hardware verification. Full details in [v0.1.30 Release Notes (zh-CN)](docs/releases/v0.1.30.md).
 
 ## Build from Source
 

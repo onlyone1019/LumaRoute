@@ -52,6 +52,7 @@ struct SettingsNetworkTab:View {
     @State private var useLocalDomain = true
     @State private var shareFormat: LANShareLinkFormat = .shadowrocket
     @State private var showingShareQR = false
+    @State private var showLANPassword = false
     private var live: NetworkSettings { store.database.settings }
     private var activeShareHost: String? {
         if useLocalDomain { return localHostname ?? lanAddresses.first }
@@ -98,14 +99,14 @@ struct SettingsNetworkTab:View {
                     if store.serviceSetup != .ready {
                         Button(store.serviceSetupButton) { store.installService(networkReady:true) }.disabled(store.busy || store.serviceInstalling)
                     }
-                    LumaMenu(title:"管理服务") {
+                    LumaActionMenu(title:"管理服务") {
                         Button("重新同步服务") { store.installService(networkReady:true) }.disabled(store.serviceInstalling)
                         Button("仅验证服务启动") { store.installService() }.disabled(store.serviceInstalling)
                         if store.helper.supportsPrivilegedService && store.helper.localInstallation == nil {
                             Button("打开授权设置") { store.helper.openApproval() }
                         }
                         Button("卸载服务",role:.destructive) { store.uninstallService() }
-                    }.frame(width:130)
+                    }
                 }
             }
             SettingsGroup(title:"局域网共享") {
@@ -123,7 +124,7 @@ struct SettingsNetworkTab:View {
                         detail:activeShareHost.map { "\($0):\(draft.mixedPort)" } ?? "未检测到局域网地址",
                         compact:true
                     ) {
-                        LumaMenu(title:"复制链接") {
+                        LumaActionMenu(title:"复制链接") {
                             Button("小火箭") { copyShareLink(.shadowrocket) }
                             Button("通用 SOCKS5") { copyShareLink(.socks5) }
                             Button("Surge") { copyShareLink(.surge) }
@@ -134,7 +135,7 @@ struct SettingsNetworkTab:View {
                                 Button("复制地址") { copyText(endpoint, notice: "已复制地址：\(endpoint)") }
                             }
                             Button("刷新地址") { refreshLANEndpoints(); store.notice = "已刷新局域网地址" }
-                        }.frame(width:104).disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                        }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
                         Button {
                             refreshLANEndpoints()
                             showingShareQR = true
@@ -151,7 +152,22 @@ struct SettingsNetworkTab:View {
                     NativeRow(title:"用户名",compact:true) { TextField("",text:$draft.lanUsername).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("局域网用户名").frame(width:200) }
                     RowDivider()
                     NativeRow(title:"密码",compact:true) {
-                        Text(draft.lanPassword).font(.system(size:13,design:.monospaced)).textSelection(.enabled).foregroundStyle(.secondary)
+                        if showLANPassword {
+                            Text(draft.lanPassword.isEmpty ? "未设置" : draft.lanPassword)
+                                .font(.system(size:13,design:.monospaced)).textSelection(.enabled).foregroundStyle(.secondary)
+                        } else {
+                            Text(draft.lanPassword.isEmpty ? "未设置" : "••••••••••••")
+                                .font(.system(size:13,design:.monospaced)).foregroundStyle(.secondary)
+                        }
+                        Button {
+                            showLANPassword.toggle()
+                        } label: {
+                            Image(systemName: showLANPassword ? "eye.slash" : "eye")
+                                .font(.system(size:13)).foregroundStyle(.secondary)
+                                .frame(width:26,height:LumaControl.height).contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(draft.lanPassword.isEmpty)
+                            .help(showLANPassword ? "隐藏密码" : "显示密码")
+                            .accessibilityLabel(showLANPassword ? "隐藏局域网密码" : "显示局域网密码")
                         Button("复制") { copyText(draft.lanPassword, notice: "已复制局域网密码") }.disabled(draft.lanPassword.isEmpty)
                         Button("重新生成") { draft.lanPassword = NetworkSettings.makeLANPassword() }
                     }

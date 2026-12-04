@@ -55,6 +55,37 @@ struct LumaMenu<Content: View>: View {
     }
 }
 
+/// Pull-down action menu: compact content-hugging pill with a single downward chevron (macOS HIG).
+struct LumaActionMenu<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Menu {
+            content
+        } label: {
+            HStack(spacing:6) {
+                Text(title).lineLimit(1)
+                Image(systemName:"chevron.down").font(.system(size:9,weight:.bold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .font(.system(size:13))
+            .foregroundStyle(.primary)
+            .padding(.horizontal,12)
+            .frame(height:LumaControl.height)
+            .background(LumaPalette.tile,in:Capsule())
+            .contentShape(Capsule())
+            .opacity(enabled ? 1:0.45)
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel(title)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
 /// The inline Picker retains native selection checkmarks and keyboard navigation.
 struct LumaPicker<Selection: Hashable, Options: View>: View {
     let title: String

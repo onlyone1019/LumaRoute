@@ -234,6 +234,14 @@ def load_line_limit_module():
     return module
 
 
+def load_ui_hig_module():
+    module_path = Path(__file__).resolve().with_name('check_ui_hig.py')
+    spec = importlib.util.spec_from_file_location('check_ui_hig', module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_line_limit_config(repo_root, staged_files, line_module):
     config_rel = line_module.DEFAULT_CONFIG_REL
     if config_rel in staged_files:
@@ -258,6 +266,7 @@ def check_repository(repo_root, max_bytes=None):
 
     line_module = load_line_limit_module()
     line_config = load_line_limit_config(root, staged_files, line_module)
+    ui_hig_module = load_ui_hig_module()
 
     errors = []
     with tempfile.TemporaryDirectory(prefix='lumaroute-precommit-') as tmp_dir:
@@ -277,6 +286,7 @@ def check_repository(repo_root, max_bytes=None):
                     errors.append(line_error)
                 if line_note:
                     print(f'NOTE: {line_note}')
+            errors.extend(ui_hig_module.check_file_bytes(rel_path, content))
 
     errors.extend(run_go_vet(root, staged_files))
     if os.environ.get('LUMAROUTE_SKIP_GITLEAKS') != '1':

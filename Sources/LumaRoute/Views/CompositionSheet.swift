@@ -66,9 +66,9 @@ struct CompositionSheet: View {
             TextField("组合名称",text:$profile.name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("组合名称")
             ScrollView {
                 VStack(alignment:.leading,spacing:18) {
-                    Panel(padding:12) {
+                    Panel(padding:16) {
                         VStack(alignment:.leading,spacing:10) {
-                            Text("参与聚合的订阅").font(.headline)
+                            Text("参与聚合的订阅").font(.system(size:14,weight:.semibold))
                             ForEach(store.subscriptionProfiles) { item in
                                 Toggle(item.name,isOn:Binding(get:{draft.profileIDs.contains(item.id)},set:{ selected in
                                     if selected { draft.profileIDs.append(item.id) } else { draft.profileIDs.removeAll { $0 == item.id } }
@@ -77,15 +77,15 @@ struct CompositionSheet: View {
                                     }
                                 })).toggleStyle(.checkbox)
                             }
-                            if store.subscriptionProfiles.count < 2 { Text("请先添加至少两个订阅或本地配置。").foregroundStyle(.secondary) }
-                        }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                            if store.subscriptionProfiles.count < 2 { Text("请先添加至少两个订阅或本地配置。").font(.system(size:13)).foregroundStyle(.secondary) }
+                        }.frame(maxWidth:.infinity,alignment:.leading)
                     }
-                    Panel(padding:12) {
+                    Panel(padding:16) {
                         VStack(alignment:.leading,spacing:8) {
-                            Text("组合说明").font(.headline)
+                            Text("组合说明").font(.system(size:14,weight:.semibold))
                             Text("合并去重全部节点，内置自动故障转移与国内直连。可在此预先配置一条链式代理，保存后也可在「代理」与「规则」页继续调整。")
-                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                        }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
+                                .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        }.frame(maxWidth:.infinity,alignment:.leading)
                     }
                     if !nodeSources.isEmpty { nodeSourceOptions }
                     initialChainOptions
@@ -169,9 +169,9 @@ struct CompositionSheet: View {
     }
 
     private var nodeSourceOptions: some View {
-        Panel(padding:12) {
+        Panel(padding:16) {
             VStack(alignment:.leading,spacing:12) {
-                Text("节点源").font(.headline)
+                Text("节点源").font(.system(size:14,weight:.semibold))
                 ForEach(nodeSources) { source in
                     if source.isFile {
                         HStack {
@@ -194,15 +194,15 @@ struct CompositionSheet: View {
                         }
                     }
                 }
-            }.padding(10)
+            }
         }
     }
 
     private var initialChainOptions: some View {
-        Panel(padding:12) {
+        Panel(padding:16) {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Text("链式代理").font(.headline)
+                    Text("链式代理").font(.system(size:14,weight:.semibold))
                     Spacer()
                     if chain != nil { Button("移除草稿") { chain = nil } }
                     else { Button("添加链路") { chain = ProxyChain() }.disabled(members.count < 2) }
@@ -213,11 +213,11 @@ struct CompositionSheet: View {
                     if loadingOutlets {
                         HStack(spacing:8) {
                             ProgressView().controlSize(.small)
-                            Text("正在自动加载候选节点…").font(.callout).foregroundStyle(.secondary)
+                            Text("正在自动加载候选节点…").font(.system(size:13)).foregroundStyle(.secondary)
                         }
                     } else if outlets.isEmpty {
                         HStack(spacing:10) {
-                            Text("未能读取到候选节点").font(.callout).foregroundStyle(.secondary)
+                            Text("未能读取到候选节点").font(.system(size:13)).foregroundStyle(.secondary)
                             Button("重新读取") { outletsLoadTrigger += 1 }
                         }
                     } else {
@@ -226,7 +226,7 @@ struct CompositionSheet: View {
                         }
                         if chain.upstreamMode == .autoFallback {
                             Text("自动从非落地订阅的健康节点中故障转移（跳过公告节点）；若其他订阅无可用节点，则回退排除落地节点本身。")
-                                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                                .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                         } else if chain.upstreamMode == .subscription {
                             LumaPicker("前置订阅",selection:Binding(get:{chain.upstreamProfileID?.uuidString ?? ""},set:{ self.chain?.upstreamProfileID = UUID(uuidString:$0) }),value:members.first { $0.id == chain.upstreamProfileID }?.name ?? "选择前置订阅",showsLabel:true) {
                                 Text("选择前置订阅").tag("")
@@ -242,7 +242,7 @@ struct CompositionSheet: View {
                         }))
                     }
                 }
-            }.padding(10)
+            }
         }
     }
 

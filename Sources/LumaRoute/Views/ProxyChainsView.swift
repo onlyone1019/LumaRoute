@@ -16,8 +16,8 @@ struct ProxyChainsView: View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
                 VStack(alignment:.leading,spacing:4) {
-                    Text(store.activeProfile.map { "当前配置："+$0.name } ?? "请先启用订阅").font(.headline)
-                    Text("电脑 → 前置代理 → 落地节点 → 目标网站").font(.callout).foregroundStyle(.secondary)
+                    Text(store.activeProfile.map { "当前配置："+$0.name } ?? "请先启用订阅").font(.system(size:14,weight:.semibold))
+                    Text("电脑 → 前置代理 → 落地节点 → 目标网站").font(.system(size:12)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button { editing = ProxyChain() } label: { Label("新建链路",systemImage:"plus") }
@@ -131,7 +131,7 @@ struct ProxyChainsView: View {
                 Text(upstream+" → "+landing).font(.system(size:13)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 HStack {
                     Text(missing ? "前置或落地节点已失效，请编辑链路。" : "分流出口："+chain.groupName)
-                        .font(.caption).foregroundStyle(missing ? Color.orange:Color.secondary)
+                        .font(.system(size:12)).foregroundStyle(missing ? Color.orange:Color.secondary)
                     Spacer()
                     Button("配置分流") { store.page = .rules }.disabled(!chain.enabled)
                 }
@@ -220,7 +220,7 @@ struct ProxyChainSheet: View {
                     }
                     if chain.upstreamMode == .autoFallback {
                         Text("自动从非落地订阅的健康节点中故障转移（跳过公告节点）；若其他订阅无可用节点，则回退排除落地节点本身。")
-                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                            .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     } else if chain.upstreamMode == .subscription {
                         LumaPicker("前置订阅",selection:Binding(get:{chain.upstreamProfileID?.uuidString ?? ""},set:{ chain.upstreamProfileID = UUID(uuidString:$0) }),value:memberProfiles.first { $0.id == chain.upstreamProfileID }?.name ?? "选择前置订阅",showsLabel:true) {
                             Text("选择前置订阅").tag("")
@@ -240,7 +240,7 @@ struct ProxyChainSheet: View {
                     }
                     RowDivider()
                     NodePickerButton(
-                        title:"落地",
+                        title:"落地节点",
                         value:endpointLabel(landingName,available:landingAvailable,placeholder:"选择落地节点"),
                         selectedName:landingAvailable ? landingName : "",
                         options:pickerOptions(landing:true)
@@ -249,15 +249,15 @@ struct ProxyChainSheet: View {
                         chain.landingProvider = candidates.first { $0.name == name }?.providerName
                         chain.landingIdentity = store.compositionNodeIDs[name]
                     }
-                    Text("目标网站看到落地节点的出口 IP。建议先使用 Shadowsocks；其他协议需确认前置支持。").font(.caption).foregroundStyle(.secondary)
+                    Text("目标网站看到落地节点的出口 IP。建议先使用 Shadowsocks；其他协议需确认前置支持。").font(.system(size:12)).foregroundStyle(.secondary)
                 }
             }
             Text("电脑 → \(upstreamPreview) → \(landingName.isEmpty ? "落地节点":landingName) → 目标网站")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                .font(.system(size:13)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             Toggle("启用此链路",isOn:$chain.enabled).toggleStyle(.checkbox)
-            if let failure { Text(failure).font(.callout).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
+            if let failure { Text(failure).font(.system(size:13)).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
-                Text("保存后可在分流规则中选择此链路。").font(.caption).foregroundStyle(.secondary)
+                Text("保存后可在分流规则中选择此链路。").font(.system(size:12)).foregroundStyle(.secondary)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("保存并应用") {

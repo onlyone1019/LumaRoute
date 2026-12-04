@@ -55,7 +55,7 @@ struct ConnectionsPage:View {
             }
             HStack(spacing:14) {
                 table(snapshot)
-                if let connection=snapshot.first(where:{$0.id == state.selection}) { ConnectionDetails(connection:connection) { createRule(connection,application:$0) } }
+                if let connection=snapshot.first(where:{$0.id == state.selection}) { ConnectionDetails(connection:connection,onClose:{ state.selection = nil }) { createRule(connection,application:$0) } }
             }
         }.sheet(item:$state.routingRule) { RoutingRuleSheet(rule:$0,profileID:store.database.activeProfileID) }
         .alert("关闭全部 \(store.connections.count) 个连接？",isPresented:$confirmingCloseAll) {

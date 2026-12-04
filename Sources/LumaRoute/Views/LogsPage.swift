@@ -61,7 +61,22 @@ struct LogsPage:View {
             }
             .background(LumaPalette.card,in:RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))
             .clipShape(RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))
-            if let id=state.selection,let entry=snapshot.first(where:{$0.id == id}) { Panel { VStack(alignment:.leading,spacing:12) { Text("日志详情").font(.system(size:14,weight:.semibold)); Text(entry.message).textSelection(.enabled); HStack { Spacer(); Button("复制详情") { copy(entry) } } } } }
+            if let id=state.selection,let entry=snapshot.first(where:{$0.id == id}) {
+                Panel {
+                    VStack(alignment:.leading,spacing:12) {
+                        HStack {
+                            Text("日志详情").font(.system(size:14,weight:.semibold))
+                            Spacer()
+                            Button { state.selection = nil } label: {
+                                Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
+                                    .frame(width:24,height:24).contentShape(Rectangle())
+                            }.buttonStyle(.plain).help("关闭详情").accessibilityLabel("关闭日志详情")
+                        }
+                        Text(entry.message).font(.system(size:13)).textSelection(.enabled)
+                        HStack { Spacer(); Button("复制详情") { copy(entry) } }
+                    }
+                }
+            }
             HStack(spacing:6) { Image(systemName:"info.circle").foregroundStyle(.secondary); Text("导出诊断时自动隐藏订阅凭据").font(.system(size:12)).foregroundStyle(.secondary); Spacer() }
         }.fileExporter(isPresented:$state.exporting,document:state.exportDocument,contentTypes:[.plainText],defaultFilename:"LumaRoute-diagnostics.txt") { result in
             state.finishExport()
@@ -73,7 +88,11 @@ struct LogsPage:View {
         return LogsTableView(rows:snapshot,selection:$state.selection,followsTail:state.autoScroll && !state.paused)
     }
 
-    private func copy(_ entry:LogEntry) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(entry.message,forType:.string) }
+    private func copy(_ entry:LogEntry) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(entry.message,forType:.string)
+        store.notice = "已复制日志详情"
+    }
 }
 struct DiagnosticsDocument:FileDocument {
     static var readableContentTypes:[UTType] { [.plainText] }

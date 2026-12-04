@@ -4,6 +4,7 @@ import LumaRouteCore
 struct ConnectionDetails:View {
     @EnvironmentObject var store:AppStore
     let connection:LiveConnection
+    var onClose:(()->Void)? = nil
     let createRule:(Bool)->Void
     private var canRouteApp:Bool { connection.metadata.process?.isEmpty == false || connection.metadata.processPath?.isEmpty == false }
     private var route:String {
@@ -14,7 +15,16 @@ struct ConnectionDetails:View {
         Panel {
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
-                    Text("连接详情").font(.system(size:17,weight:.semibold))
+                    HStack {
+                        Text("连接详情").font(.system(size:17,weight:.semibold))
+                        Spacer()
+                        if let onClose {
+                            Button(action:onClose) {
+                                Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).foregroundStyle(.secondary)
+                                    .frame(width:24,height:24).contentShape(Rectangle())
+                            }.buttonStyle(.plain).help("关闭详情").accessibilityLabel("关闭连接详情")
+                        }
+                    }
                     Text(route).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
                     VStack(alignment:.leading,spacing:8) {
                         row("进程",connection.processName)

@@ -62,7 +62,9 @@ struct RoutingRuleSheet: View {
 struct ApplicationRoutingView: View {
     @EnvironmentObject var store: AppStore
     var search: String = ""
+    var addTrigger: Int = 0
     @State private var editing: CustomRule?
+    @State private var deleting: CustomRule?
     private var allRules: [CustomRule] { store.currentCustomRules.filter { $0.type.hasPrefix("PROCESS-") } }
     private var rules: [CustomRule] {
         let keyword = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -77,11 +79,7 @@ struct ApplicationRoutingView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            HStack {
-                Text("应用分流").font(.headline); Spacer()
-                Button("添加应用") { editing = CustomRule(type:"PROCESS-PATH") }.disabled(store.busy || store.activeProfile == nil)
-            }
-            Text("按实际联网进程匹配。流量必须先进入 LumaRoute；TUN 可接管不遵循系统代理的应用。应用规则与其他自定义规则按统一顺序匹配。").font(.caption).foregroundStyle(.secondary)
+            Text("按实际联网进程匹配。流量需先进入 LumaRoute，应用规则与其他自定义规则按统一顺序生效。").font(.caption).foregroundStyle(.secondary)
             if !store.helperActive {
                 HStack {
                     Text("本机进程识别需要已授权的后台服务；普通用户态内核可能无法匹配应用。").font(.caption).foregroundStyle(.orange)
@@ -106,13 +104,32 @@ struct ApplicationRoutingView: View {
                                 VStack(alignment:.leading,spacing:4) { Text(rule.payload).lineLimit(2); Text((rule.type == "PROCESS-PATH" ? "完整路径":"进程名称")+" → "+(store.routingTargets.first(where:{$0.name == rule.target})?.label ?? rule.target)).font(.caption).foregroundStyle(.secondary) }
                                 Spacer()
                                 Button("编辑") { editing = rule }
-                                Button("删除") { let updated = store.currentCustomRules.filter { $0.id != rule.id }; store.perform { try await store.applyRules(updated) } }
+                                Button(role:.destructive) { deleting = rule } label: {
+                                    Image(systemName:"trash").frame(width:28,height:LumaControl.height)
+                                }.buttonStyle(.borderless).help("删除应用分流").accessibilityLabel("删除应用分流")
                             }.padding(.horizontal,14).padding(.vertical,10).disabled(store.busy)
                             .background(LumaPalette.card,in:RoundedRectangle(cornerRadius:12,style:.continuous))
                         }
                     }
                 }
             }
-        }.sheet(item:$editing) { RoutingRuleSheet(rule:$0,profileID:store.database.activeProfileID) }
+        }
+        .onChange(of: addTrigger) { _, _ in
+            if store.activeProfile != nil { editing = CustomRule(type:"PROCESS-PATH") }
+        }
+        .sheet(item:$editing) { RoutingRuleSheet(rule:$0,profileID:store.database.activeProfileID) }
+        .alert("删除这条应用分流规则？",isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
+            Button("取消",role:.cancel) { deleting = nil }
+            Button("删除",role:.destructive) {
+                guard let target = deleting else { return }
+                deleting = nil
+                let updated = store.currentCustomRules.filter { $0.id != target.id }
+                store.perform("正在删除应用分流…") { try await store.applyRules(updated) }
+            }
+        } message: {
+            if let target = deleting {
+                Text("将移除「\(target.payload)」的分流规则并立即生效。")
+            }
+        }
     }
 }

@@ -13,7 +13,7 @@ struct NetworkDiagnosticsSheet: View {
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text("网络诊断").font(.title2.bold())
-            Text("依次检查内核、当前网络接管、DNS 和通过本机代理的真实访问，不修改配置。点击开始后会访问下方地址。").foregroundStyle(.secondary)
+            Text("自动检查内核、当前网络接管、DNS 和通过本机代理的真实访问，不修改配置。").font(.system(size:13)).foregroundStyle(.secondary)
             TextField("测试地址",text:$address).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("诊断测试地址").disabled(running)
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
@@ -25,7 +25,7 @@ struct NetworkDiagnosticsSheet: View {
                         Panel(padding:12) {
                             HStack(alignment:.top,spacing:10) {
                                 Image(systemName:check.state == .passed ? "checkmark.circle.fill":check.state == .failed ? "xmark.circle.fill":"exclamationmark.triangle.fill").foregroundStyle(check.state == .passed ? .green:check.state == .failed ? .red:.orange)
-                                VStack(alignment:.leading,spacing:5) { Text(check.title).font(.headline); Text(check.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true) }
+                                VStack(alignment:.leading,spacing:5) { Text(check.title).font(.system(size:14,weight:.semibold)); Text(check.detail).font(.system(size:13)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true) }
                             }
                         }
                     }
@@ -34,11 +34,11 @@ struct NetworkDiagnosticsSheet: View {
             }.frame(minHeight:230,maxHeight:420)
             if let failure { Text(failure).foregroundStyle(.red) }
             HStack {
-                if !checks.isEmpty { Text("\(checks.filter { $0.state == .failed }.count) 项失败 · \(checks.filter { $0.state == .warning }.count) 项提示").font(.caption).foregroundStyle(.secondary) }
+                if !checks.isEmpty { Text("\(checks.filter { $0.state == .failed }.count) 项失败 · \(checks.filter { $0.state == .warning }.count) 项提示").font(.system(size:12)).foregroundStyle(.secondary) }
                 Spacer()
                 Button("关闭") { cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 if running { Button("取消检查") { cancel() } }
-                else { Button(checks.isEmpty ? "开始诊断":"重新诊断",action:start).buttonStyle(.borderedProminent) }
+                else { Button(checks.isEmpty ? "开始诊断":"重新诊断",action:start).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
             }
         }.padding(24).frame(width:670)
          .onAppear {

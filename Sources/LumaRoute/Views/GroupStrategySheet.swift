@@ -8,6 +8,20 @@ struct GroupStrategySheet: View {
     @State private var draft: GroupStrategy
     @State private var failure: String?
     init(group: ProxyNode, draft: GroupStrategy) { self.group = group; _draft = State(initialValue:draft) }
+    private var regionOptions: [ProxyRegion] {
+        let names = (group.all ?? []).compactMap { store.proxies[$0] }.filter { !$0.isGroup }.map(\.name)
+        let detected = ProxyRegion.available(in: names)
+        let base = detected.isEmpty ? ProxyRegion.allCases : detected
+        if let current = ProxyRegion.matching(filter: draft.candidateFilter), !base.contains(current) {
+            return base + [current]
+        }
+        return base
+    }
+    private var candidateScopeLabel: String {
+        if draft.candidateFilter.isEmpty { return "全部代理节点" }
+        if let region = ProxyRegion.matching(filter: draft.candidateFilter) { return "仅\(region.label)节点" }
+        return "自定义筛选"
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
             VStack(alignment:.leading,spacing:4) {
@@ -18,7 +32,17 @@ struct GroupStrategySheet: View {
                 NativeRow(title:"选择方式") { LumaPicker("选择方式",selection:$draft.mode,value:draft.mode.label) { ForEach(GroupStrategyMode.allCases) { Text($0.label).tag($0) } }.frame(width:220) }
                 if draft.mode != .subscription {
                     RowDivider()
-                    NativeRow(title:"候选范围") { LumaPicker("候选范围",selection:$draft.candidateFilter,value:draft.candidateFilter.isEmpty ? "全部代理节点":"仅日本节点") { Text("全部代理节点").tag(""); Text("仅日本节点").tag(GroupStrategy.japanFilter) }.frame(width:220) }
+                    NativeRow(title:"候选范围") {
+                        LumaPicker("候选范围",selection:$draft.candidateFilter,value:candidateScopeLabel) {
+                            Text("全部代理节点").tag("")
+                            ForEach(regionOptions) { region in
+                                Text("仅\(region.label)节点").tag(region.pattern)
+                            }
+                            if !draft.candidateFilter.isEmpty && ProxyRegion.matching(filter: draft.candidateFilter) == nil {
+                                Text("自定义筛选").tag(draft.candidateFilter)
+                            }
+                        }.frame(width:220)
+                    }
                     RowDivider()
                     NativeRow(title:"测试间隔") { Stepper("\(draft.interval) 秒",value:$draft.interval,in:10...3600,step:10).fixedSize().accessibilityLabel("测试间隔").accessibilityValue("\(draft.interval) 秒") }
                     if draft.mode == .lowestLatency {

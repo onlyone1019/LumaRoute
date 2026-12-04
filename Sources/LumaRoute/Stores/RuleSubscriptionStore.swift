@@ -40,7 +40,7 @@ extension AppStore {
         defer { if ownsLock { busy = false } }
         do {
             let entry = try RuleCatalogEntry.entry(item.catalogID)
-            let content = try await RuleSubscriptionDownload.fetch(entry)
+            let content = try await RuleSubscriptionDownload.fetch(entry,localProxyPort:coreReady ? database.settings.mixedPort:nil)
             if background { try await waitForSubscriptionCommit(); busy = true; ownsLock = true }
             try Task.checkCancellation()
             guard !shuttingDown,database.profiles.contains(where:{$0.id == item.profileID}),

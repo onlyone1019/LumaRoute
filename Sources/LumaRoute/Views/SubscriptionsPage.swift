@@ -19,7 +19,7 @@ struct SubscriptionsPage:View {
         VStack(spacing:16) {
             PageHeader(title:"订阅",subtitle:"\(store.database.profiles.count) 个配置 · \(store.activeProfile?.composition == nil ? "单订阅模式":"组合模式")") {
                 Button("组合订阅") { creatingComposition = true }.disabled(store.busy)
-                Button("更新全部") { store.perform { try await store.updateAll() } }.disabled(store.busy)
+                Button("更新全部") { store.perform("正在更新全部订阅…") { try await store.updateAll() } }.disabled(store.busy)
                 Button { store.addingSubscription=true } label:{ Label("添加订阅",systemImage:"plus") }.buttonStyle(.borderedProminent)
             }
             HStack(spacing:12) {

@@ -82,7 +82,7 @@ public enum RuleSubscriptionDownload {
         }
         return values
     }
-    public static func fetch(_ entry: RuleCatalogEntry, sourceURL: URL? = nil) async throws -> String {
+    public static func fetch(_ entry: RuleCatalogEntry, sourceURL: URL? = nil, localProxyPort: Int? = nil) async throws -> String {
         let url = sourceURL ?? entry.url
         let data: Data
         let response: URLResponse
@@ -90,8 +90,14 @@ public enum RuleSubscriptionDownload {
         catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
         catch is URLError {
-            do { (data,response) = try await SubscriptionTransport.fetch(url,userAgent:VersionInfo.current.userAgent,proxy:nil) }
-            catch { throw LumaError.message("规则集连接失败，请检查网络后重试；旧规则已保留") }
+            if let port = localProxyPort,(1024...65535).contains(port),
+               let proxy = URL(string:"http://127.0.0.1:\(port)"),
+               let proxied = try? await SubscriptionTransport.fetch(url,userAgent:VersionInfo.current.userAgent,proxy:proxy) {
+                (data,response) = proxied
+            } else {
+                do { (data,response) = try await SubscriptionTransport.fetch(url,userAgent:VersionInfo.current.userAgent,proxy:nil) }
+                catch { throw LumaError.message("规则集连接失败，请检查网络或开启代理后重试；旧规则已保留") }
+            }
         }
         guard let http = response as? HTTPURLResponse,(200...299).contains(http.statusCode) else {
             throw LumaError.message("规则集下载失败（HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)），已保留旧版本")

@@ -32,8 +32,9 @@ final class AppStore: ObservableObject {
     @Published var page: AppPage = .overview {
         didSet { if page != oldValue { requestRefresh() } }
     }
-    @Published var settingsTab = "网络"
+    @Published var settingsTab = "通用"
     @Published var addingSubscription = false
+    @Published var showingDiagnostics = false
     @Published var coreReady = false
     @Published var coreVersion = "尚未运行"
     var proxies:[String:ProxyNode] {
@@ -55,6 +56,7 @@ final class AppStore: ObservableObject {
     var trafficHistory:[Traffic] { get { runtime.trafficHistory } set { if runtime.trafficHistory != newValue { runtime.trafficHistory = newValue } } }
     var logs:[LogEntry] { get { runtime.logs } set { runtime.logs = newValue } }
     @Published var error: String?
+    @Published var busyMessage: String?
     @Published var busy = false {
         didSet { if !busy && refreshPending { requestRefresh() } }
     }
@@ -289,10 +291,11 @@ final class AppStore: ObservableObject {
         let text = Redactor.clean(caught.localizedDescription)
         error = text; appendLog(level:"error",source:source,message:text)
     }
-    func perform(_ operation: @escaping () async throws -> Void) {
+    func perform(_ label: String? = nil, _ operation: @escaping () async throws -> Void) {
         guard !busy else { return }
         busy = true
-        Task { defer { busy = false }; do { try await operation() } catch is CancellationError {} catch { report(error) } }
+        busyMessage = label
+        Task { defer { busy = false; busyMessage = nil }; do { try await operation() } catch is CancellationError {} catch { report(error) } }
     }
     func activeSource(_ id: UUID? = nil,configuration: AppDatabase? = nil,overrides: [UUID:String] = [:],providerRefresh: NodeSourceRefresh = .cached,nodeSourceDraftID: UUID? = nil,nodeSourceOperationID: UUID? = nil,sourceStore: LocalStore? = nil) async throws -> String? {
         try await configurationLoader.source(id,configuration:configuration ?? database,store:sourceStore ?? store,overrides:overrides,
@@ -404,7 +407,7 @@ final class AppStore: ObservableObject {
         return result
     }
     func setMode(_ mode: RouteMode) {
-        perform {
+        perform("正在切换代理模式…") {
             let previous = self.database
             do {
                 try await self.api.patch(["mode":mode.rawValue])
@@ -415,7 +418,7 @@ final class AppStore: ObservableObject {
         }
     }
     func setNetwork(tun: Bool? = nil,systemProxy: Bool? = nil) {
-        perform {
+        perform("正在更新网络接管…") {
             var settings = self.database.settings
             if let tun { settings.tun = tun }
             if let systemProxy { settings.systemProxy = systemProxy }
@@ -456,7 +459,9 @@ final class AppStore: ObservableObject {
         systemProxyLogger.info("System proxy enabled=\(enabled) completed in \(milliseconds) ms")
     }
     func toggleConnection() {
-        if connected { setNetwork(tun:false,systemProxy:false) } else { setNetwork(systemProxy:true) }
+        if connected { setNetwork(tun:false,systemProxy:false) }
+        else if activeProfile == nil { page = .subscriptions; notice = "请先导入并启用一个订阅配置后再连接" }
+        else { setNetwork(systemProxy:true) }
     }
     func setMainWindowVisible(_ visible: Bool) {
         guard mainWindowVisible != visible else { return }
@@ -845,23 +850,6 @@ final class AppStore: ObservableObject {
         catch is CancellationError { throw CancellationError() }
         catch { throw SubscriptionError.configuration(error.localizedDescription) }
     }
-    func saveSubscriptionOptions(_ profile: Profile,userAgent: String,downloadRoute: SubscriptionDownloadRoute? = nil,replacementAddress: String = "") async throws {
-        let agent = try SubscriptionFetcher.normalizedUserAgent(userAgent)
-        guard let index = database.profiles.firstIndex(where:{$0.id == profile.id}),database.profiles[index].isRemote else { throw LumaError.message("此远程订阅已不存在") }
-        var next = database
-        next.profiles[index].userAgent = agent
-        if let downloadRoute { next.profiles[index].downloadRoute = downloadRoute }
-        let address = replacementAddress.trimmingCharacters(in:.whitespacesAndNewlines)
-        var addresses: [UUID:String] = [:]
-        if !address.isEmpty {
-            let url = try SubscriptionFetcher.validatedURL(address)
-            next.profiles[index].displaySource = SubscriptionFetcher.displayURL(url)
-            next.profiles[index].lastError = nil
-            addresses[profile.id] = address
-        }
-        try await store.commitAsync(next,profiles:[:],subscriptionAddresses:addresses)
-        database = next
-    }
     func activate(_ profile: Profile) async throws {
         let previous = database
         var next = previous; next.activeProfileID = profile.id
@@ -999,20 +987,6 @@ final class AppStore: ObservableObject {
                   Date().timeIntervalSince(current.lastAttempt ?? current.lastUpdated ?? current.created) >= current.updateHours*3600 else { continue }
             try? await update(current,background:true)
         }
-    }
-    func deleteProfile(_ profile: Profile) async throws {
-        guard database.activeProfileID != profile.id else { throw LumaError.message("请先启用其他配置，再删除当前配置") }
-        guard !database.profiles.contains(where:{$0.composition?.profileIDs.contains(profile.id) == true}) else { throw LumaError.message("此订阅被组合配置使用，请先编辑组合并移除它，再删除") }
-        _ = try await store.backupAsync(database,automatic:true)
-        var next = database
-        next.profiles.removeAll { $0.id == profile.id }
-        next.groupStrategies?.removeAll { $0.profileID == profile.id }
-        next.ruleSubscriptions?.removeAll { $0.profileID == profile.id }
-        next.savedChoices.removeValue(forKey:SubscriptionComposition.choiceKey(profile.id))
-        next.savedChoices.removeValue(forKey:SubscriptionComposition.choiceKey(profile.id,group:"GLOBAL"))
-        try await store.commitAsync(next,profiles:[:],removingProfiles:[profile.id])
-        database = next
-        await store.cleanRuleSubscriptionCacheAsync(next)
     }
     func select(group: String,node: String) {
         perform {
@@ -1323,21 +1297,7 @@ final class AppStore: ObservableObject {
         notice = rollback ? "规则数据库已回退，已保留许可明确的服务分类":"规则数据库已更新并保留许可明确的服务分类，旧版本已备份"
         appendLog(source:"维护",message:notice!)
     }
-    func updateCore() async throws {
-        guard !connected else { throw LumaError.message("请先暂停系统代理和 TUN 后更新内核") }
-        guard let release = availableCore else { throw LumaError.message("请先检查内核更新") }
-        let artifact = try await coreUpdates.stage(release)
-        try await switchCore(to:artifact)
-        notice = "内核已更新，可回退到上次版本"
-    }
-    func rollbackCore() async throws {
-        guard !connected else { throw LumaError.message("请先暂停系统代理和 TUN 后回退内核") }
-        let selection = try coreUpdates.selection()
-        guard selection.canRollback else { throw LumaError.message("没有可回退的内核版本") }
-        try await switchCore(to:selection.previous)
-        notice = "内核已回退"
-    }
-    private func switchCore(to artifact: CoreArtifact?) async throws {
+    func switchCore(to artifact: CoreArtifact?) async throws {
         let previous = runner!
         let candidate = CoreRunner(binary:try coreUpdates.binary(for:artifact),home:store.root.appendingPathComponent("runtime"),secret:secret)
         let strategies = (database.groupStrategies ?? []).filter { $0.profileID == database.activeProfileID }
@@ -1434,37 +1394,6 @@ final class AppStore: ObservableObject {
                 try await self.store.saveAsync(self.database)
             }
             try await self.helper.unregister(); self.serviceLabel = self.helper.label
-        }
-    }
-    func backup() async throws {
-        let path = try await store.backupAsync(database)
-        NSWorkspace.shared.activateFileViewerSelecting([path])
-        notice = "本地备份已创建"
-    }
-    func restoreBackup(_ url: URL) async throws {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let (backupDatabase,contents) = try store.readBackup(url)
-        let restored = backupDatabase
-        let source = try await activeSource(configuration:restored,overrides:contents,sourceStore:LocalStore(root:url,readOnly:true))
-        let strategies = (restored.groupStrategies ?? []).filter { $0.profileID == restored.activeProfileID }
-        let profile = restored.profiles.first { $0.id == restored.activeProfileID }
-        let snapshots = try await store.ruleSubscriptionSnapshotsAsync(restored,profileID:restored.activeProfileID,from:url)
-        let rules = profile?.composition?.customRules ?? restored.customRules
-        let (_,file) = try await runner.prepare(source:source,settings:restored.settings,rules:rules,strategies:strategies,ruleSubscriptions:snapshots)
-        try await runner.validate(file:file)
-        let previous = database
-        let previousSelections: [GroupSelection]? = coreReady ? GroupSelection.capture((try? await api.proxies()) ?? proxies) : nil
-        _ = try await store.backupAsync(previous,automatic:true,preserving:url)
-        do {
-            let applied = try await applyConfiguration(settings:restored.settings,source:source,strategies:strategies,profileID:restored.activeProfileID,ruleSubscriptions:snapshots,configuration:restored,persistNodeSources:false,preserveLiveSelection:false)
-            try await store.commitBackupAsync(restored,profiles:contents,from:url,nodeSources:applied.nodeSources)
-            database = restored
-            notice = applied.warning ?? "备份已恢复，恢复前版本已保存"
-            appendLog(source:"备份",message:"备份已恢复，恢复前版本已保存")
-        } catch {
-            database = previous; _ = try? await applyConfiguration(selectionSnapshot:previousSelections,preserveLiveSelection:false)
-            throw error
         }
     }
     func exportDiagnostics(to url: URL) throws {

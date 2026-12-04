@@ -2,6 +2,19 @@ import SwiftUI
 import LumaRouteCore
 
 struct RuleSubscriptionsView: View {
+    private struct QuickPreset: Identifiable {
+        let catalogID: String
+        let title: String
+        let target: String
+        let priority: RuleSubscriptionPriority
+        var id: String { catalogID }
+    }
+    private static let presets: [QuickPreset] = [
+        .init(catalogID:"reject",title:"广告拦截",target:"REJECT",priority:.override),
+        .init(catalogID:"direct",title:"国内直连",target:"DIRECT",priority:.supplement),
+        .init(catalogID:"cncidr",title:"中国大陆 IP",target:"DIRECT",priority:.supplement),
+        .init(catalogID:"apple",title:"Apple 直连",target:"DIRECT",priority:.supplement)
+    ]
     @EnvironmentObject var store: AppStore
     var search: String
     @State private var editing: RuleSubscription?
@@ -11,15 +24,18 @@ struct RuleSubscriptionsView: View {
             HStack {
                 VStack(alignment:.leading,spacing:4) {
                     Text(store.activeProfile.map { "绑定配置："+$0.name } ?? "请先启用一个配置").font(.headline)
-                    Text("Loyalsoldier / clash-rules · 默认每 24 小时更新 · 下载失败保留旧规则").font(.caption).foregroundStyle(.secondary)
+                    Text("Loyalsoldier / clash-rules · 默认每 24 小时更新 · 下载失败保留旧规则并自动尝试代理回退").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("更新全部规则集") { store.perform { try await store.updateAllRuleSubscriptions() } }.disabled(store.busy || items.isEmpty)
+                Button("更新全部规则集") { store.perform("正在更新全部规则集…") { try await store.updateAllRuleSubscriptions() } }.disabled(store.busy || items.isEmpty)
                 Button("添加规则订阅") {
                     guard let id = store.database.activeProfileID else { return }
                     let available = RuleCatalogEntry.all.first { entry in !items.contains(where:{$0.catalogID == entry.id}) } ?? RuleCatalogEntry.all[0]
                     editing = RuleSubscription(profileID:id,catalogID:available.id,target:available.defaultTarget.isEmpty ? store.groups.first?.name ?? "DIRECT":available.defaultTarget)
                 }.buttonStyle(.borderedProminent).disabled(store.busy || store.database.activeProfileID == nil || items.count >= RuleCatalogEntry.all.count)
+            }
+            if store.database.activeProfileID != nil {
+                quickPresetBar
             }
             if items.isEmpty {
                 EmptyMessage(icon:"square.stack.3d.up",title:"暂无规则订阅",detail:"添加广告拦截、国内直连等规则集，再选择它使用的策略组。机场原分流规则会保留。")
@@ -42,6 +58,49 @@ struct RuleSubscriptionsView: View {
                 }
             }
         }.sheet(item:$editing) { RuleSubscriptionSheet(item:$0) }
+    }
+    private var quickPresetBar: some View {
+        Panel(padding:12) {
+            HStack(spacing:10) {
+                Text("常用预设").font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary)
+                FlowLayout(spacing:8) {
+                    ForEach(Self.presets) { preset in
+                        let existing = items.first { $0.catalogID == preset.catalogID }
+                        let active = existing?.enabled == true
+                        Button {
+                            togglePreset(preset, existing: existing)
+                        } label: {
+                            HStack(spacing:5) {
+                                Image(systemName: active ? "checkmark.circle.fill" : existing != nil ? "pause.circle" : "plus.circle")
+                                    .foregroundStyle(active ? LumaPalette.accent : .secondary)
+                                Text(preset.title)
+                            }
+                            .font(.system(size:12,weight:.medium))
+                            .padding(.horizontal,10).padding(.vertical,5)
+                            .background(active ? LumaPalette.accent.opacity(0.14) : LumaPalette.tile, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.busy)
+                        .help(existing == nil ? "一键下载并启用「\(preset.title)」规则集" : (active ? "点击暂停「\(preset.title)」" : "点击重新启用「\(preset.title)」"))
+                    }
+                }
+                Spacer(minLength:0)
+            }
+        }
+    }
+    private func togglePreset(_ preset: QuickPreset, existing: RuleSubscription?) {
+        if var current = existing {
+            current.enabled.toggle()
+            store.perform(current.enabled ? "正在启用「\(preset.title)」…" : "正在暂停「\(preset.title)」…") {
+                try await store.saveRuleSubscription(current)
+            }
+        } else if let profileID = store.database.activeProfileID {
+            var item = RuleSubscription(profileID: profileID, catalogID: preset.catalogID, target: preset.target)
+            item.priority = preset.priority
+            store.perform("正在下载并添加「\(preset.title)」…") {
+                try await store.saveRuleSubscription(item)
+            }
+        }
     }
 }
 

@@ -5,8 +5,9 @@ struct ProxyGroupCard: View {
     @EnvironmentObject var store: AppStore
     let group: ProxyNode
     let filter: ProxyNodeFilter
+    var defaultExpanded = false
     @State private var expanded = false
-    @State private var selection: String?
+    @State private var initializedExpansion = false
     @State private var sortByDelay = false
     @State private var editingStrategy = false
     var nodes: [ProxyNode] {
@@ -33,9 +34,17 @@ struct ProxyGroupCard: View {
             if expanded { details }
         }
         .background(LumaPalette.card,in:RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))
-        .onAppear { if store.isComposition { expanded = true } }
+        .onAppear {
+            if !initializedExpansion {
+                expanded = defaultExpanded
+                initializedExpansion = true
+            } else if store.isComposition {
+                expanded = true
+            }
+        }
         .onChange(of:store.isComposition) { _,composition in if composition { expanded = true } }
         .onChange(of:filter.search) { if !filter.search.isEmpty { expanded = true } }
+        .onChange(of:filter.region) { if filter.region != nil { expanded = true } }
         .sheet(isPresented:$editingStrategy) {
             if let profileID = store.database.activeProfileID {
                 GroupStrategySheet(group:group,draft:store.strategy(for:group.name) ?? GroupStrategy(profileID:profileID,group:group.name)).environmentObject(store)
@@ -82,52 +91,64 @@ struct ProxyGroupCard: View {
                 Text("\(items.count) 个候选项").font(.system(size:12)).foregroundStyle(.secondary)
                 Spacer()
                 Toggle("延迟优先",isOn:$sortByDelay).toggleStyle(.checkbox)
-                if !store.isComposition {
-                    Button("使用选中节点") { if let selection { store.select(group:group.name,node:selection) } }
-                        .disabled(selection == nil || !items.contains { $0.name == selection } || !canSelect)
-                }
             }
-            ScrollView {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:220),spacing:8)],spacing:8) {
-                    ForEach(items) { nodeChip($0) }
-                }.padding(2)
-            }.frame(maxHeight:380)
-        }.padding(.horizontal,16).padding(.bottom,16)
-    }
-    private func nodeChip(_ node: ProxyNode) -> some View {
-        let current = node.name == group.now
-        let picked = selection == node.name
-        let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
-        return Button {
-            if store.isComposition { if canSelect && !current { store.select(group:group.name,node:node.name) } }
-            else { selection = node.name }
-        } label: {
-            HStack(spacing:8) {
-                VStack(alignment:.leading,spacing:3) {
-                    Text(node.name).font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.middle)
-                    Text(status(node,current:current)).font(.system(size:11)).lineLimit(1)
-                        .foregroundStyle(current ? LumaPalette.accent:node.alive == false ? Color.red:Color.secondary)
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:220),spacing:8)],spacing:8) {
+                ForEach(items) { node in
+                    ProxyNodeChip(
+                        node:node,
+                        current:node.name == group.now,
+                        statusText:status(node,current:node.name == group.now),
+                        failed:store.nodeErrors[node.name] != nil,
+                        canSelect:canSelect,
+                        onSelect:{ store.select(group:group.name,node:node.name) },
+                        onTest:{ store.testNodes([node]) }
+                    )
                 }
-                Spacer(minLength:4)
-                if node.isGroup { Image(systemName:"point.3.connected.trianglepath.dotted").foregroundStyle(.secondary) }
-                else { LatencyChip(delay:node.delay,failed:store.nodeErrors[node.name] != nil) }
-            }.padding(.horizontal,12).padding(.vertical,10).frame(maxWidth:.infinity,alignment:.leading)
-                .background(current ? LumaPalette.accent.opacity(0.14):LumaPalette.tile,in:shape)
-                .overlay(shape.stroke(LumaPalette.accent,lineWidth:picked ? 2:0))
-                .contentShape(shape)
-        }.buttonStyle(.plain)
-        .help(node.name)
-        .simultaneousGesture(TapGesture(count:2).onEnded { if canSelect && !store.isComposition { store.select(group:group.name,node:node.name) } })
-        .contextMenu {
-            Button("使用此节点") { store.select(group:group.name,node:node.name) }.disabled(!canSelect)
-            if !node.isGroup { Button("测试延迟") { store.testNodes([node]) } }
-        }
-        .accessibilityAddTraits(picked ? [.isSelected]:[])
+            }.padding(2)
+        }.padding(.horizontal,16).padding(.bottom,16)
     }
     private func status(_ node: ProxyNode,current: Bool) -> String {
         if current { return "当前使用" }
         if node.alive == false { return "不可用" }
         if node.isGroup { return node.now.map { "自动 · \($0)" } ?? "自动策略" }
         return store.proxySourceName(for:node)
+    }
+}
+
+private struct ProxyNodeChip: View {
+    let node: ProxyNode
+    let current: Bool
+    let statusText: String
+    let failed: Bool
+    let canSelect: Bool
+    let onSelect: () -> Void
+    let onTest: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
+        Button {
+            if canSelect && !current { onSelect() }
+        } label: {
+            HStack(spacing:8) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(node.name).font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.middle)
+                    Text(statusText).font(.system(size:11)).lineLimit(1)
+                        .foregroundStyle(current ? LumaPalette.accent:node.alive == false ? Color.red:Color.secondary)
+                }
+                Spacer(minLength:4)
+                if node.isGroup { Image(systemName:"point.3.connected.trianglepath.dotted").foregroundStyle(.secondary) }
+                else { LatencyChip(delay:node.delay,failed:failed) }
+            }.padding(.horizontal,12).padding(.vertical,10).frame(maxWidth:.infinity,alignment:.leading)
+                .background(current ? LumaPalette.accent.opacity(0.14) : hovering && canSelect ? LumaPalette.tile.opacity(1.5) : LumaPalette.tile, in:shape)
+                .overlay(shape.stroke(LumaPalette.accent.opacity(current ? 0.45 : 0),lineWidth:1))
+                .contentShape(shape)
+        }.buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(node.name)
+        .contextMenu {
+            Button("使用此节点",action:onSelect).disabled(!canSelect)
+            if !node.isGroup { Button("测试延迟",action:onTest) }
+        }
+        .accessibilityAddTraits(current ? [.isSelected]:[])
     }
 }

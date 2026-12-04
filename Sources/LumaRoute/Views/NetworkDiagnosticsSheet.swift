@@ -17,6 +17,10 @@ struct NetworkDiagnosticsSheet: View {
             TextField("测试地址",text:$address).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("诊断测试地址").disabled(running)
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
+                    if !checks.isEmpty && !running {
+                        let summary = NetworkDiagnostics.summarize(checks)
+                        summaryBanner(summary)
+                    }
                     ForEach(checks) { check in
                         Panel(padding:12) {
                             HStack(alignment:.top,spacing:10) {
@@ -27,7 +31,7 @@ struct NetworkDiagnosticsSheet: View {
                     }
                     if running { ProgressView("正在检查，最多约 25 秒…").padding(.vertical,14) }
                 }
-            }.frame(minHeight:230,maxHeight:390)
+            }.frame(minHeight:230,maxHeight:420)
             if let failure { Text(failure).foregroundStyle(.red) }
             HStack {
                 if !checks.isEmpty { Text("\(checks.filter { $0.state == .failed }.count) 项失败 · \(checks.filter { $0.state == .warning }.count) 项提示").font(.caption).foregroundStyle(.secondary) }
@@ -37,10 +41,33 @@ struct NetworkDiagnosticsSheet: View {
                 else { Button(checks.isEmpty ? "开始诊断":"重新诊断",action:start).buttonStyle(.borderedProminent) }
             }
         }.padding(24).frame(width:670)
-         .onAppear { address = store.database.settings.testURL }
+         .onAppear {
+             address = store.database.settings.testURL
+             if checks.isEmpty && !running { start() }
+         }
          .onDisappear { cancel() }
          .onChange(of:store.database.activeProfileID) { _,_ in reset() }
          .onChange(of:store.database.settings) { _,_ in reset() }
+    }
+    private func summaryBanner(_ summary: DiagnosticSummary) -> some View {
+        let tint: Color = summary.state == .passed ? .green : summary.state == .failed ? .red : .orange
+        return Panel(padding:14, emphasized: summary.state == .passed) {
+            HStack(alignment:.top,spacing:12) {
+                IconBadge(icon:summary.state == .passed ? "checkmark.shield.fill" : summary.state == .failed ? "xmark.octagon.fill" : "exclamationmark.triangle.fill", size:36, tint:tint)
+                VStack(alignment:.leading,spacing:4) {
+                    Text(summary.title).font(.system(size:15,weight:.semibold))
+                    Text(summary.advice).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                }
+                Spacer(minLength:8)
+                if let action = summary.action {
+                    Button(action == .switchNode ? "切换节点" : "前往网络设置") {
+                        cancel(); dismiss()
+                        if action == .switchNode { store.page = .proxies }
+                        else { store.settingsTab = "网络"; store.page = .settings }
+                    }
+                }
+            }
+        }
     }
     private func cancel() { task?.cancel(); task = nil; generation = UUID(); running = false }
     private func reset() { cancel(); checks = []; failure = "配置已改变，请重新诊断" }

@@ -1,0 +1,94 @@
+import AppKit
+import Foundation
+import LumaRouteCore
+
+extension AppStore {
+    func updateCore(autoPause: Bool = true) async throws {
+        guard let release = availableCore else { throw LumaError.message("请先检查内核更新") }
+        let artifact = try await coreUpdates.stage(release)
+        try await switchCorePreservingTakeover(to: artifact, autoPause: autoPause, actionName: "更新内核")
+        notice = "内核已更新，可回退到上次版本"
+    }
+
+    func rollbackCore(autoPause: Bool = true) async throws {
+        let selection = try coreUpdates.selection()
+        guard selection.canRollback else { throw LumaError.message("没有可回退的内核版本") }
+        try await switchCorePreservingTakeover(to: selection.previous, autoPause: autoPause, actionName: "回退内核")
+        notice = "内核已回退"
+    }
+
+    private func switchCorePreservingTakeover(to artifact: CoreArtifact?, autoPause: Bool, actionName: String) async throws {
+        let hadSystemProxy = database.settings.systemProxy
+        let hadTUN = database.settings.tun
+        let shouldRestore = connected
+        if shouldRestore {
+            guard autoPause else { throw LumaError.message("请先暂停系统代理和 TUN 后\(actionName)") }
+            var paused = database.settings
+            paused.systemProxy = false
+            paused.tun = false
+            try await applyConfiguration(settings: paused)
+        }
+        do {
+            try await switchCore(to: artifact)
+            if shouldRestore {
+                var restored = database.settings
+                restored.systemProxy = hadSystemProxy
+                restored.tun = hadTUN
+                try await applyConfiguration(settings: restored)
+                try await store.saveSettingsAsync(database.settings)
+            }
+        } catch {
+            if shouldRestore {
+                var restored = database.settings
+                restored.systemProxy = hadSystemProxy
+                restored.tun = hadTUN
+                _ = try? await applyConfiguration(settings: restored)
+                try? await store.saveSettingsAsync(database.settings)
+            }
+            throw error
+        }
+    }
+
+    func backup(to directory: URL? = nil) async throws {
+        let access = directory?.startAccessingSecurityScopedResource() ?? false
+        defer { if access { directory?.stopAccessingSecurityScopedResource() } }
+        let path = try await store.backupAsync(database, destinationDirectory: directory)
+        NSWorkspace.shared.activateFileViewerSelecting([path])
+        notice = "本地备份已保存：\(path.lastPathComponent)"
+    }
+
+    @discardableResult
+    func restoreBackup(_ url: URL) async throws -> [String] {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        let (backupDatabase, contents) = try store.readBackup(url)
+        let restored = backupDatabase
+        let source = try await activeSource(configuration: restored, overrides: contents, sourceStore: LocalStore(root: url, readOnly: true))
+        let strategies = (restored.groupStrategies ?? []).filter { $0.profileID == restored.activeProfileID }
+        let profile = restored.profiles.first { $0.id == restored.activeProfileID }
+        let snapshots = try await store.ruleSubscriptionSnapshotsAsync(restored, profileID: restored.activeProfileID, from: url)
+        let rules = profile?.composition?.customRules ?? restored.customRules
+        let (_, file) = try await runner.prepare(source: source, settings: restored.settings, rules: rules, strategies: strategies, ruleSubscriptions: snapshots)
+        try await runner.validate(file: file)
+        let previous = database
+        let previousSelections: [GroupSelection]? = coreReady ? GroupSelection.capture((try? await api.proxies()) ?? proxies) : nil
+        _ = try await store.backupAsync(previous, automatic: true, preserving: url)
+        do {
+            let applied = try await applyConfiguration(settings: restored.settings, source: source, strategies: strategies, profileID: restored.activeProfileID, ruleSubscriptions: snapshots, configuration: restored, persistNodeSources: false, preserveLiveSelection: false)
+            try await store.commitBackupAsync(restored, profiles: contents, from: url, nodeSources: applied.nodeSources)
+            database = restored
+            var missingLinks: [String] = []
+            for item in restored.profiles where item.isRemote {
+                let saved = try? await store.secrets.readAsync("subscription-\(item.id.uuidString)")
+                if saved?.isEmpty != false { missingLinks.append(item.name) }
+            }
+            notice = applied.warning ?? "备份已恢复，恢复前版本已保存"
+            appendLog(source: "备份", message: "备份已恢复，恢复前版本已保存")
+            return missingLinks
+        } catch {
+            database = previous
+            _ = try? await applyConfiguration(selectionSnapshot: previousSelections, preserveLiveSelection: false)
+            throw error
+        }
+    }
+}

@@ -1,17 +1,57 @@
 import Foundation
 import LumaRouteCore
 
+struct ChainReference: Identifiable, Equatable {
+    let id: String
+    let summary: String
+}
+
 extension AppStore {
-    func saveProxyChains(_ chains: [ProxyChain],profileID: UUID) async throws {
+    func chainReferences(for groupName: String, profileID: UUID?) -> [ChainReference] {
+        guard let profileID else { return [] }
+        var refs: [ChainReference] = []
+        for rule in currentCustomRules where rule.enabled && rule.target == groupName {
+            let typeLabel = CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type
+            refs.append(ChainReference(id: "rule-\(rule.id.uuidString)", summary: "自定义规则 · \(typeLabel) \(rule.payload)"))
+        }
+        for sub in (database.ruleSubscriptions ?? []) where sub.enabled && sub.profileID == profileID && sub.target == groupName {
+            let title = (try? RuleCatalogEntry.entry(sub.catalogID).title) ?? sub.catalogID
+            refs.append(ChainReference(id: "sub-\(sub.id.uuidString)", summary: "规则订阅 · \(title)"))
+        }
+        return refs
+    }
+
+    func saveProxyChains(_ chains: [ProxyChain], profileID: UUID, disableReferencingRules: Bool = false) async throws {
         guard database.activeProfileID == profileID,let index = database.profiles.firstIndex(where:{$0.id == profileID}) else {
             throw LumaError.message("当前配置已改变，请重新打开链路编辑器")
         }
         let previous = database
         let removed = Set((previous.profiles[index].proxyChains ?? []).filter(\.enabled).map(\.groupName)).subtracting(chains.filter(\.enabled).map(\.groupName))
-        let references = currentCustomRules.filter(\.enabled).map(\.target)
-            + (database.ruleSubscriptions ?? []).filter { $0.enabled && $0.profileID == profileID }.map(\.target)
-        guard removed.isDisjoint(with:references) else { throw LumaError.message("此链路仍被分流规则使用，请先修改对应规则，再停用、删除或改名") }
+        let referencingSummaries = removed.sorted().flatMap { chainReferences(for: $0, profileID: profileID) }
         var next = previous
+        if !referencingSummaries.isEmpty {
+            guard disableReferencingRules else {
+                let preview = referencingSummaries.prefix(3).map(\.summary).joined(separator: "、")
+                let suffix = referencingSummaries.count > 3 ? " 等共 \(referencingSummaries.count) 条" : ""
+                throw LumaError.message("此链路仍被分流规则使用（\(preview)\(suffix)），请先修改对应规则，再停用、删除或改名")
+            }
+            if next.profiles[index].composition != nil {
+                if var rules = next.profiles[index].composition?.customRules {
+                    for i in rules.indices where rules[i].enabled && removed.contains(rules[i].target) { rules[i].enabled = false }
+                    next.profiles[index].composition?.customRules = rules
+                }
+            } else {
+                for i in next.customRules.indices where next.customRules[i].enabled && removed.contains(next.customRules[i].target) {
+                    next.customRules[i].enabled = false
+                }
+            }
+            if var subs = next.ruleSubscriptions {
+                for i in subs.indices where subs[i].enabled && subs[i].profileID == profileID && removed.contains(subs[i].target) {
+                    subs[i].enabled = false
+                }
+                next.ruleSubscriptions = subs
+            }
+        }
         next.profiles[index].proxyChains = chains.isEmpty ? nil:chains
         // Resolve and validate before touching the running core or persisted state.
         let source = try await activeSource(configuration:next)
@@ -26,7 +66,11 @@ extension AppStore {
             try await store.commitAsync(next,profiles:contents,nodeSources:applied.nodeSources)
             database = next
             await refresh()
-            notice = applied.warning ?? "链式代理已保存，可在分流规则中选择链路出口"
+            if disableReferencingRules && !referencingSummaries.isEmpty {
+                notice = applied.warning ?? "已停用 \(referencingSummaries.count) 条关联分流规则并更新链式代理"
+            } else {
+                notice = applied.warning ?? "链式代理已保存，可在分流规则中选择链路出口"
+            }
         } catch {
             database = previous
             if attemptedApply { _ = try? await applyConfiguration(configuration:previous) }

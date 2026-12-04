@@ -14,16 +14,10 @@ struct RootView:View {
                     if store.serviceSetup != .ready { ServiceBanner() }
                     PageHostView().frame(maxWidth:.infinity,maxHeight:.infinity)
                 }.padding(.horizontal,28).padding(.top,12).padding(.bottom,22)
-                if store.busy { ProgressView().controlSize(.small).padding(12) }
+                if store.busy { BusyBanner(message:store.busyMessage ?? "正在处理…") }
                 NoticeToast()
             }.frame(maxWidth:.infinity,maxHeight:.infinity).background(.background)
         }
-    }
-}
-/// Content of the standalone Settings window (⌘,).
-struct SettingsWindowContent:View {
-    var body:some View {
-        SettingsPage().controlSize(.large).padding(.horizontal,28).padding(.vertical,24).frame(width:780,height:760)
     }
 }
 struct SidebarView:View {
@@ -89,6 +83,19 @@ struct ServiceBanner:View {
                     .buttonStyle(.borderedProminent).controlSize(.large).disabled(store.busy || store.serviceInstalling)
             }
         }
+    }
+}
+struct BusyBanner:View {
+    let message:String
+    var body:some View {
+        HStack(spacing:8) {
+            ProgressView().controlSize(.small)
+            Text(message).font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal,12).padding(.vertical,7)
+        .background(.regularMaterial,in:Capsule())
+        .shadow(color:.black.opacity(0.08),radius:8,y:2)
+        .padding(14)
     }
 }
 struct NoticeToast:View {

@@ -4,26 +4,92 @@ import LumaRouteCore
 struct RulesPage:View {
     @EnvironmentObject var store:AppStore
     @State private var draft:[CustomRule]=[]
+    @State private var lastSyncedRules:[CustomRule]=[]
     @State private var search=""
     @State private var tab="custom"
     @State private var adding=false
     @State private var initialized=false
+    private var hasUnsavedCustomRules:Bool { draft != lastSyncedRules }
+    private var scopeSubtitle:String {
+        if store.activeProfile == nil { return "导入并启用订阅后可配置分流规则" }
+        return store.isComposition
+            ? "组合模式 · 自定义规则与规则订阅仅作用于当前组合"
+            : "单订阅模式 · 自定义规则跨订阅共享，规则订阅按配置独立保存"
+    }
     var body:some View {
         VStack(spacing:16) {
-            PageHeader(title:"规则") {
+            PageHeader(title:"规则",subtitle:scopeSubtitle) {
                 if tab == "custom" { Button("添加规则") { draft.append(CustomRule()); tab="custom" }.buttonStyle(.borderedProminent) }
             }
             HStack(spacing:12) {
                 SearchField(placeholder:"搜索域名、IP、应用或策略",text:$search)
                 Picker("规则分类",selection:$tab) { Text("自定义规则").tag("custom"); Text("应用分流").tag("apps"); Text("规则订阅").tag("providers"); Text("生效规则").tag("live") }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }
+            if tab != "custom" && hasUnsavedCustomRules {
+                HStack(spacing:10) {
+                    Image(systemName:"exclamationmark.circle.fill").foregroundStyle(.orange)
+                    Text("「自定义规则」还有未应用的修改").font(.system(size:12))
+                    Spacer()
+                    Button("返回应用") { tab = "custom" }
+                }.padding(.horizontal,14).padding(.vertical,8)
+                    .background(Color.orange.opacity(0.10),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+            }
             if tab == "custom" { custom }
-            else if tab == "apps" { ApplicationRoutingView() }
+            else if tab == "apps" { ApplicationRoutingView(search:search) }
             else if tab == "providers" { RuleSubscriptionsView(search:search) }
             else { live }
-        }.onAppear { if !initialized { draft=store.currentCustomRules; initialized=true } }
-         .onChange(of:store.database.activeProfileID) { _,_ in draft=store.currentCustomRules }
-         .onChange(of:store.currentCustomRules) { _,rules in draft=rules }
+        }.onAppear {
+            if !initialized {
+                draft = store.currentCustomRules
+                lastSyncedRules = store.currentCustomRules
+                initialized = true
+            }
+        }
+         .onChange(of:store.database.activeProfileID) { _,_ in
+             draft = store.currentCustomRules
+             lastSyncedRules = store.currentCustomRules
+         }
+         .onChange(of:store.currentCustomRules) { _,rules in
+             if draft == lastSyncedRules {
+                 draft = rules
+             } else {
+                 draft = mergeExternalRules(rules,previous:lastSyncedRules,draft:draft)
+             }
+             lastSyncedRules = rules
+         }
+    }
+    private func mergeExternalRules(_ latest:[CustomRule],previous:[CustomRule],draft:[CustomRule]) -> [CustomRule] {
+        let previousByID = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
+        let latestByID = Dictionary(uniqueKeysWithValues: latest.map { ($0.id, $0) })
+        let draftIDs = Set(draft.map(\.id))
+        var merged: [CustomRule] = []
+        for item in draft {
+            if let old = previousByID[item.id] {
+                if item == old {
+                    if let updated = latestByID[item.id] { merged.append(updated) }
+                } else {
+                    merged.append(item)
+                }
+            } else {
+                merged.append(item)
+            }
+        }
+        let addedExternally = latest.filter { previousByID[$0.id] == nil && !draftIDs.contains($0.id) }
+        return addedExternally + merged
+    }
+    private func payloadPlaceholder(for type: String) -> String {
+        switch type {
+        case "DOMAIN": return "例如 example.com"
+        case "DOMAIN-SUFFIX": return "例如 google.com（含子域名）"
+        case "DOMAIN-KEYWORD": return "例如 openai"
+        case "IP-CIDR": return "例如 192.168.1.0/24"
+        case "IP-CIDR6": return "例如 2001:db8::/32"
+        case "GEOIP": return "例如 CN 或 LAN"
+        case "GEOSITE": return "例如 cn 或 google"
+        case "PROCESS-NAME": return "例如 curl 或 Telegram"
+        case "PROCESS-PATH": return "例如 /Applications/App.app/Contents/MacOS/App"
+        default: return "匹配内容"
+        }
     }
     private var custom:some View {
         VStack(spacing:14) {
@@ -40,7 +106,7 @@ struct RulesPage:View {
                                 LumaPicker("规则类型",selection:$rule.type,value:CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type) {
                                     Text("域名").tag("DOMAIN"); Text("域名后缀").tag("DOMAIN-SUFFIX"); Text("域名关键词").tag("DOMAIN-KEYWORD"); Text("IP 网段").tag("IP-CIDR"); Text("IPv6 网段").tag("IP-CIDR6"); Text("国家/地区 IP (GEOIP)").tag("GEOIP"); Text("域名集合 (GEOSITE)").tag("GEOSITE"); Text("进程名称").tag("PROCESS-NAME"); Text("进程路径").tag("PROCESS-PATH")
                                 }.frame(width:140)
-                                TextField("匹配内容",text:$rule.payload).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("规则匹配内容")
+                                TextField(payloadPlaceholder(for:rule.type),text:$rule.payload).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("规则匹配内容")
                                 LumaPicker("目标策略",selection:$rule.target,value:store.routingTargets.first { $0.name == rule.target }?.label ?? rule.target) {
                                     ForEach(store.routingTargets,id:\.name) { Text($0.label).tag($0.name) }
                                     if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text("已失效："+rule.target).tag(rule.target) }
@@ -60,7 +126,7 @@ struct RulesPage:View {
             HStack(spacing:8) {
                 Text(draft==store.currentCustomRules ? "修改已应用":"有未应用的修改").font(.system(size:12)).foregroundStyle(.secondary)
                 Spacer(); Button("撤销") { draft=store.currentCustomRules }
-                Button("应用更改") { let rules=draft; store.perform { try await store.applyRules(rules) } }.buttonStyle(.borderedProminent).disabled(store.busy || draft==store.currentCustomRules)
+                Button("应用更改") { let rules=draft; store.perform("正在应用自定义规则…") { try await store.applyRules(rules) } }.buttonStyle(.borderedProminent).disabled(store.busy || draft==store.currentCustomRules)
             }
         }
     }

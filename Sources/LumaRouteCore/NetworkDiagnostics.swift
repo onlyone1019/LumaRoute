@@ -11,7 +11,83 @@ public struct DiagnosticCheck: Identifiable, Sendable {
     public init(_ title: String,_ state: State,_ detail: String) { self.title = title; self.state = state; self.detail = detail }
 }
 
+public struct DiagnosticSummary: Equatable, Sendable {
+    public enum Action: String, Equatable, Sendable {
+        case switchNode
+        case openNetworkSettings
+    }
+    public var state: DiagnosticCheck.State
+    public var title: String
+    public var advice: String
+    public var action: Action?
+    public init(state: DiagnosticCheck.State, title: String, advice: String, action: Action? = nil) {
+        self.state = state
+        self.title = title
+        self.advice = advice
+        self.action = action
+    }
+}
+
 public enum NetworkDiagnostics {
+    public static func summarize(_ checks: [DiagnosticCheck]) -> DiagnosticSummary {
+        let byTitle = Dictionary(uniqueKeysWithValues: checks.map { ($0.title, $0) })
+        if byTitle["代理内核"]?.state == .failed || byTitle["代理监听配置"]?.state == .failed {
+            return DiagnosticSummary(
+                state: .failed,
+                title: "代理内核或端口状态异常",
+                advice: "请先在「设置 → 网络」检查后台服务状态，或排查代理端口是否被其他软件占用。",
+                action: .openNetworkSettings
+            )
+        }
+        if byTitle["系统代理"]?.state == .failed || byTitle["TUN 接管"]?.state == .failed {
+            return DiagnosticSummary(
+                state: .failed,
+                title: "网络接管未生效",
+                advice: "请检查是否有其他代理软件修改了系统设置，或前往「设置 → 网络」重新开关系统代理 / TUN。",
+                action: .openNetworkSettings
+            )
+        }
+        if byTitle["DNS 解析"]?.state == .failed {
+            return DiagnosticSummary(
+                state: .failed,
+                title: "域名解析失败",
+                advice: "请检查本机网络连接或尝试切换节点；若开启了 TUN，可在「设置 → 网络」检查 DNS 设置。",
+                action: .openNetworkSettings
+            )
+        }
+        if byTitle["实际出口访问"]?.state == .failed {
+            return DiagnosticSummary(
+                state: .failed,
+                title: "当前节点无法访问目标地址",
+                advice: "内核运行正常，但出口连接失败。建议前往「代理」页测速并切换其他可用节点，或检查订阅是否过期。",
+                action: .switchNode
+            )
+        }
+        let proxyOn = byTitle["系统代理"]?.state == .passed
+        let tunOn = byTitle["TUN 接管"]?.state == .passed
+        if !proxyOn && !tunOn {
+            return DiagnosticSummary(
+                state: .warning,
+                title: "本机代理可用，但尚未开启网络接管",
+                advice: "浏览器和其他应用目前不会自动走代理。请在概览或菜单栏开启「系统代理」或「TUN 模式」。",
+                action: .openNetworkSettings
+            )
+        }
+        if byTitle["实际出口访问"]?.state == .warning {
+            return DiagnosticSummary(
+                state: .warning,
+                title: "代理已连接，但目标站点返回了非 2xx/3xx 状态",
+                advice: "代理链路可达，目标页面可能有限流或地区限制，必要时可切换其他地区节点。",
+                action: .switchNode
+            )
+        }
+        return DiagnosticSummary(
+            state: .passed,
+            title: "代理运行正常，出口访问畅通",
+            advice: "内核、网络接管、DNS 与出口测试均已通过，可以正常使用。",
+            action: nil
+        )
+    }
     public static func target(_ text: String) throws -> URL {
         guard let url = URL(string:text.trimmingCharacters(in:.whitespacesAndNewlines)),["http","https"].contains(url.scheme?.lowercased() ?? ""),
               let host = url.host,!host.isEmpty,url.user == nil,url.password == nil else { throw LumaError.message("请输入不含账号密码的 HTTP 或 HTTPS 测试地址") }

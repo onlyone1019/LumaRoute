@@ -2,8 +2,15 @@ import SwiftUI
 import LumaRouteCore
 
 struct ProxyChainsView: View {
+    private struct ReferenceConflict {
+        let chain: ProxyChain
+        let isDelete: Bool
+        let references: [ChainReference]
+    }
     @EnvironmentObject var store: AppStore
     @State private var editing: ProxyChain?
+    @State private var deleting: ProxyChain?
+    @State private var conflict: ReferenceConflict?
     private var chains: [ProxyChain] { store.activeProfile?.proxyChains ?? [] }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
@@ -32,7 +39,39 @@ struct ProxyChainsView: View {
         .sheet(item:$editing) { chain in
             if let profileID = store.database.activeProfileID { ProxyChainSheet(chain:chain,profileID:profileID) }
         }
-        .onChange(of:store.database.activeProfileID) { _,_ in editing = nil }
+        .alert("删除链路「\(deleting?.name ?? "")」？",isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
+            Button("取消",role:.cancel) { deleting = nil }
+            Button("删除",role:.destructive) {
+                guard let target = deleting,let profileID = store.database.activeProfileID else { return }
+                deleting = nil
+                let next = chains.filter { $0.id != target.id }
+                store.perform { try await store.saveProxyChains(next,profileID:profileID) }
+            }
+        } message: {
+            Text("删除后此链路的出口将不再可用。")
+        }
+        .alert("「\(conflict?.chain.name ?? "")」正被分流规则引用",isPresented:Binding(get:{conflict != nil},set:{ if !$0 { conflict = nil } })) {
+            Button("取消",role:.cancel) { conflict = nil }
+            Button("前往规则页") { conflict = nil; store.page = .rules }
+            Button(conflict?.isDelete == true ? "停用关联规则并删除" : "停用关联规则并停用", role: conflict?.isDelete == true ? .destructive : nil) {
+                guard let pending = conflict, let profileID = store.database.activeProfileID else { return }
+                conflict = nil
+                var next = chains
+                if pending.isDelete {
+                    next.removeAll { $0.id == pending.chain.id }
+                } else if let idx = next.firstIndex(where: { $0.id == pending.chain.id }) {
+                    next[idx].enabled = false
+                }
+                store.perform { try await store.saveProxyChains(next, profileID: profileID, disableReferencingRules: true) }
+            }
+        } message: {
+            if let pending = conflict {
+                let listed = pending.references.prefix(5).map(\.summary).joined(separator: "\n")
+                let more = pending.references.count > 5 ? "\n…等共 \(pending.references.count) 条规则" : ""
+                Text("以下规则正在使用此链路：\n\(listed)\(more)")
+            }
+        }
+        .onChange(of:store.database.activeProfileID) { _,_ in editing = nil; deleting = nil; conflict = nil }
     }
     private func upstreamSummary(for chain: ProxyChain) -> String {
         switch chain.upstreamMode {
@@ -59,8 +98,16 @@ struct ProxyChainsView: View {
             VStack(alignment:.leading,spacing:12) {
                 HStack(spacing:12) {
                     Toggle("启用 "+chain.name,isOn:Binding(get:{chain.enabled},set:{ enabled in
+                        guard let profileID = store.database.activeProfileID else { return }
+                        if !enabled {
+                            let refs = store.chainReferences(for: chain.groupName, profileID: profileID)
+                            if !refs.isEmpty {
+                                conflict = ReferenceConflict(chain: chain, isDelete: false, references: refs)
+                                return
+                            }
+                        }
                         var next = chains
-                        guard let index = next.firstIndex(where:{$0.id == chain.id}),let profileID = store.database.activeProfileID else { return }
+                        guard let index = next.firstIndex(where:{$0.id == chain.id}) else { return }
                         next[index].enabled = enabled
                         store.perform { try await store.saveProxyChains(next,profileID:profileID) }
                     })).labelsHidden().toggleStyle(.switch)
@@ -73,9 +120,12 @@ struct ProxyChainsView: View {
                     }
                     Button("编辑") { editing = chain }.disabled(!store.coreReady)
                     Button(role:.destructive) {
-                        guard let profileID = store.database.activeProfileID else { return }
-                        let next = chains.filter { $0.id != chain.id }
-                        store.perform { try await store.saveProxyChains(next,profileID:profileID) }
+                        let refs = store.chainReferences(for: chain.groupName, profileID: store.database.activeProfileID)
+                        if !refs.isEmpty {
+                            conflict = ReferenceConflict(chain: chain, isDelete: true, references: refs)
+                        } else {
+                            deleting = chain
+                        }
                     } label: { Image(systemName:"trash").frame(width:24,height:24) }.buttonStyle(.borderless).help("删除链路").accessibilityLabel("删除 "+chain.name)
                 }
                 Text(upstream+" → "+landing).font(.system(size:13)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
@@ -95,7 +145,6 @@ struct ProxyChainSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State var chain: ProxyChain
     let profileID: UUID
-    @State private var search = ""
     @State private var failure: String?
     private var upstreamModes: [ProxyChainUpstreamMode] {
         store.isComposition ? ProxyChainUpstreamMode.allCases : [.autoFallback, .manual]
@@ -125,9 +174,15 @@ struct ProxyChainSheet: View {
             !["direct","reject","pass","pass-rule","passrule","compatible","dns"].contains($0.type.lowercased())
         }.sorted { ($0.isGroup ? 0:1,$0.name) < ($1.isGroup ? 0:1,$1.name) }
     }
-    private func options(landing: Bool) -> [ProxyNode] {
-        candidates.filter { node in
-            (!landing || !node.isGroup) && (search.isEmpty || node.name.localizedCaseInsensitiveContains(search) || node.name == (landing ? landingName:upstreamName))
+    private func pickerOptions(landing: Bool) -> [NodePickerOption] {
+        candidates.filter { !landing || !$0.isGroup }.map { node in
+            NodePickerOption(
+                name: node.name,
+                subtitle: node.isGroup ? (node.now.map { "当前：\($0)" } ?? "策略组") : store.proxySourceName(for: node),
+                delay: node.delay,
+                failed: store.nodeErrors[node.name] != nil,
+                isGroup: node.isGroup
+            )
         }
     }
     private var validSelection: Bool {
@@ -158,7 +213,6 @@ struct ProxyChainSheet: View {
         VStack(alignment:.leading,spacing:18) {
             Text("配置链式代理").font(.title2.bold())
             TextField("链路名称，例如 香港到美国",text:$chain.name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("链路名称")
-            SearchField(placeholder:store.isComposition ? "筛选节点":"筛选节点或策略组",text:$search)
             Panel {
                 VStack(alignment:.leading,spacing:16) {
                     LumaPicker("前置方式",selection:$chain.upstreamMode,value:chain.upstreamMode.label,showsLabel:true) {
@@ -173,21 +227,27 @@ struct ProxyChainSheet: View {
                             ForEach(memberProfiles) { Text($0.name).tag($0.id.uuidString) }
                         }
                     } else {
-                        LumaPicker("前置节点",selection:Binding(get:{upstreamAvailable ? upstreamName:""},set:{ name in
-                            chain.upstream = name; chain.upstreamProvider = candidates.first { $0.name == name }?.providerName
+                        NodePickerButton(
+                            title:"前置节点",
+                            value:endpointLabel(upstreamName,available:upstreamAvailable,placeholder:store.isComposition ? "选择具体节点":"选择节点或策略组"),
+                            selectedName:upstreamAvailable ? upstreamName : "",
+                            options:pickerOptions(landing:false)
+                        ) { name in
+                            chain.upstream = name
+                            chain.upstreamProvider = candidates.first { $0.name == name }?.providerName
                             chain.upstreamIdentity = store.compositionNodeIDs[name]
-                        }),value:endpointLabel(upstreamName,available:upstreamAvailable,placeholder:store.isComposition ? "选择具体节点":"选择节点或策略组"),showsLabel:true) {
-                            Text(upstreamAvailable ? "选择前置":endpointLabel(upstreamName,available:false,placeholder:"选择前置")).tag("")
-                            ForEach(options(landing:false)) { node in Text(node.name+(node.isGroup ? "（策略组）":"")).tag(node.name) }
                         }
                     }
                     RowDivider()
-                    LumaPicker("落地",selection:Binding(get:{landingAvailable ? landingName:""},set:{ name in
-                        chain.landing = name; chain.landingProvider = candidates.first { $0.name == name }?.providerName
+                    NodePickerButton(
+                        title:"落地",
+                        value:endpointLabel(landingName,available:landingAvailable,placeholder:"选择落地节点"),
+                        selectedName:landingAvailable ? landingName : "",
+                        options:pickerOptions(landing:true)
+                    ) { name in
+                        chain.landing = name
+                        chain.landingProvider = candidates.first { $0.name == name }?.providerName
                         chain.landingIdentity = store.compositionNodeIDs[name]
-                    }),value:endpointLabel(landingName,available:landingAvailable,placeholder:"选择落地节点"),showsLabel:true) {
-                        Text(landingAvailable ? "选择落地":endpointLabel(landingName,available:false,placeholder:"选择落地")).tag("")
-                        ForEach(options(landing:true)) { Text($0.name).tag($0.name) }
                     }
                     Text("目标网站看到落地节点的出口 IP。建议先使用 Shadowsocks；其他协议需确认前置支持。").font(.caption).foregroundStyle(.secondary)
                 }

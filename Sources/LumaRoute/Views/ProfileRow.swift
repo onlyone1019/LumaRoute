@@ -6,6 +6,7 @@ struct ProfileRow:View {
     @State private var showingOptions = false
     @State private var editingComposition = false
     @State private var showingChanges = false
+    @State private var confirmingDelete = false
     var profile:Profile
     private var active:Bool { store.database.activeProfileID == profile.id }
     private var badge:(icon:String,tint:Color) {
@@ -13,16 +14,22 @@ struct ProfileRow:View {
     }
     var body:some View {
         Panel(emphasized:active) {
-            HStack(alignment:.center,spacing:16) {
+            HStack(alignment:.center,spacing:14) {
                 IconBadge(icon:badge.icon,tint:badge.tint)
                 info.frame(maxWidth:.infinity,alignment:.leading)
-                usage.frame(width:190,alignment:.leading)
-                actions.frame(width:196,alignment:.trailing)
+                usage.frame(width:170,alignment:.leading)
+                actions
             }
         }
         .sheet(isPresented:$editingComposition) { CompositionSheet(profile:profile,profiles:store.database.profiles,activeID:store.database.activeProfileID) }
         .sheet(isPresented:$showingOptions) { SubscriptionOptionsSheet(profile:profile) }
         .sheet(isPresented:$showingChanges) { SubscriptionChangesSheet(profile:profile) }
+        .alert("删除「\(profile.name)」？",isPresented:$confirmingDelete) {
+            Button("取消",role:.cancel) {}
+            Button("删除",role:.destructive) { store.perform { try await store.deleteProfile(profile) } }
+        } message: {
+            Text(active ? "此配置当前正在使用。删除后将自动停止系统代理与 TUN 接管，并在本机保留一份恢复备份。" : "删除后将在本机自动保留一份恢复备份。")
+        }
     }
     private var info:some View {
         VStack(alignment:.leading,spacing:5) {
@@ -56,11 +63,12 @@ struct ProfileRow:View {
     private var actions:some View {
         HStack(spacing:8) {
             if profile.composition != nil { Button("编辑组合") { editingComposition = true } }
-            if profile.isRemote { Button("更新") { store.perform { try await store.update(profile,refreshMemberSources:true) } } }
-            if !active { Button("启用") { store.perform { try await store.activate(profile) } }.buttonStyle(.borderedProminent) }
+            if profile.isRemote { Button("更新") { store.perform("正在更新「\(profile.name)」…") { try await store.update(profile,refreshMemberSources:true) } } }
+            if !active { Button("启用") { store.perform("正在切换到「\(profile.name)」…") { try await store.activate(profile) } }.buttonStyle(.borderedProminent) }
             Menu {
                 if profile.isRemote { Button("订阅设置…") { showingOptions = true }; Divider() }
-                Button("删除",role:.destructive) { store.perform { try await store.deleteProfile(profile) } }
+                else if profile.composition == nil { Button("重命名…") { showingOptions = true }; Divider() }
+                Button("删除",role:.destructive) { confirmingDelete = true }
             } label:{ Image(systemName:"ellipsis").frame(width:28,height:28).contentShape(Rectangle()) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("更多")
         }.fixedSize(horizontal:true,vertical:false).disabled(store.busy)

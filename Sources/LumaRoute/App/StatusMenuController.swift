@@ -104,6 +104,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.removeAllItems(); columns.removeAll(); contents.removeAll(); groupMenus.removeAll()
         shortCache.removeAll(); highlightedItems.removeAll(); columnHighlights.removeAll()
         let ready = store.coreReady && !store.busy
+        let toggleItem = add(store.connected ? "暂停连接":"连接",key:"p",enabled:store.connected || (ready && store.activeProfile != nil)) { store.toggleConnection() }
+        toggleItem.keyEquivalentModifierMask = [.command,.shift]
+        track(toggleItem) { item,store in
+            item.title = store.connected ? "暂停连接":"连接"
+            item.isEnabled = store.connected || (store.coreReady && !store.busy && store.activeProfile != nil)
+        }
         let mode = NSMenu(title:"出站模式"); mode.autoenablesItems = false
         for (value,title,key) in [(RouteMode.global,"全局连接","g"),(.rule,"规则判断","r"),(.direct,"直接连接","d")] {
             let item = add(title,to:mode,key:key,enabled:ready,checked:store.database.settings.mode == value) { store.setMode(value) }
@@ -113,8 +119,13 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let modeItem = submenu("出站模式 (\(store.database.settings.mode.label))",menu:mode)
         track(modeItem) { item,store in item.title = "出站模式 (\(store.database.settings.mode.label))" }
         menu.addItem(.separator())
-        for group in groups {
-            addGroup(group,store:store)
+        if groups.count > 6 {
+            for group in groups.prefix(5) { addGroup(group,store:store) }
+            let extra = NSMenu(title:"更多策略组"); extra.autoenablesItems = false
+            for group in groups.dropFirst(5) { addGroup(group,store:store,to:extra) }
+            submenu("更多策略组 (\(groups.count - 5))",menu:extra)
+        } else {
+            for group in groups { addGroup(group,store:store) }
         }
         if !groups.isEmpty { menu.addItem(.separator()) }
         let proxyItem = add("设置为系统代理",key:"s",enabled:ready,checked:store.database.settings.systemProxy) { store.setNetwork(systemProxy:!store.database.settings.systemProxy) }
@@ -157,12 +168,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         refreshMenuState()
     }
 
-    private func addGroup(_ group:ProxyNode,store:AppStore) {
+    private func addGroup(_ group:ProxyNode,store:AppStore,to target:NSMenu? = nil) {
         let choices = NSMenu(title:group.name); choices.autoenablesItems = false; choices.delegate = self
         // Reserve the complete latency column, including its unit and trailing inset.
         choices.minimumWidth = 324
         groupMenus[ObjectIdentifier(choices)]=group
-        let item = submenu(short(group.name,width:120),menu:choices)
+        let item = submenu(short(group.name,width:120),menu:choices,to:target)
         item.toolTip = group.name+" → "+store.selectionChain(for:group)
         setColumns(item,primary:short(group.name,width:100),secondary:short(group.now ?? "未选择",width:100),columnEnd:210)
         track(item) { [weak self] item,store in
@@ -211,16 +222,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             item.toolTip = profile.name
         }
         config.addItem(.separator())
-        add("打开配置文件夹",to:config,key:"o") {
-            if let root = store.store?.root { NSWorkspace.shared.open(root.appendingPathComponent("profiles")) }
-        }
-        let reload = add("重新加载配置",to:config,key:"r",enabled:enabled) { store.perform { try await store.applyConfiguration() } }
+        let reload = add("重新加载配置",to:config,key:"r",enabled:enabled) { store.perform("正在重新加载配置…") { try await store.applyConfiguration() } }
         track(reload) { item,store in item.isEnabled = store.coreReady && !store.busy }
-        let remote = NSMenu(title:"托管配置"); remote.autoenablesItems = false
-        add("管理…",to:remote,key:"m") { [weak self] in self?.show(.subscriptions) }
-        let update = add("更新",to:remote,key:"u",enabled:!store.busy && store.canRefreshSubscriptions) { store.perform { try await store.updateAll() } }
+        add("管理订阅…",to:config,key:"m") { [weak self] in self?.show(.subscriptions) }
+        let update = add("更新全部订阅",to:config,key:"u",enabled:!store.busy && store.canRefreshSubscriptions) { store.perform("正在更新全部订阅…") { try await store.updateAll() } }
         track(update) { item,store in item.isEnabled = !store.busy && store.canRefreshSubscriptions }
-        submenu("托管配置",menu:remote,to:config)
         submenu("配置",menu:config)
     }
 

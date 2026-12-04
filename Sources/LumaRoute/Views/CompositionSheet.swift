@@ -16,7 +16,27 @@ struct CompositionSheet: View {
     @State private var importedFiles: Set<String> = []
     @State private var chain: ProxyChain?
     @State private var outlets: [String:String] = [:]
+    @State private var loadingOutlets = false
+    @State private var outletsLoadTrigger = 0
     private var members: [Profile] { store.subscriptionProfiles.filter { draft.profileIDs.contains($0.id) } }
+    private var outletsTaskKey: String {
+        let ids = draft.profileIDs.map(\.uuidString).joined(separator: ",")
+        let routes = (draft.providerDownloadRoutes ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.rawValue)" }.joined(separator: ",")
+        let files = importedFiles.sorted().joined(separator: ",")
+        return "\(chain != nil)|\(ids)|\(routes)|\(files)|\(outletsLoadTrigger)"
+    }
+    private var outletPickerOptions: [NodePickerOption] {
+        outlets.keys.sorted().map { name in
+            let node = store.proxies[name]
+            return NodePickerOption(
+                name: name,
+                subtitle: nil,
+                delay: node?.delay,
+                failed: store.nodeErrors[name] != nil,
+                isGroup: false
+            )
+        }
+    }
     private var chainValid: Bool {
         guard let chain else { return true }
         guard !chain.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
@@ -63,7 +83,7 @@ struct CompositionSheet: View {
                     Panel(padding:12) {
                         VStack(alignment:.leading,spacing:8) {
                             Text("组合说明").font(.headline)
-                            Text("合并去重全部节点，内置自动故障转移与国内直连。自定义分流规则与链式代理请在保存后配置。")
+                            Text("合并去重全部节点，内置自动故障转移与国内直连。可在此预先配置一条链式代理，保存后也可在「代理」与「规则」页继续调整。")
                                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                         }.padding(10).frame(maxWidth:.infinity,alignment:.leading)
                     }
@@ -101,6 +121,31 @@ struct CompositionSheet: View {
                     nodeSources = try await store.configurationLoader.nodeSources(for:draft,profiles:store.database.profiles,store:store.store,owner:profile.id)
                         .filter { $0.isFile || $0.needsDownloadRoute }
                 } catch { failure = Redactor.clean(error.localizedDescription) }
+            }
+            .task(id:outletsTaskKey) {
+                guard chain != nil, members.count >= 2 else { return }
+                loadingOutlets = true
+                defer { loadingOutlets = false }
+                var candidate = profile; candidate.composition = draft
+                do {
+                    let loaded = try await store.configurationLoader.previewCompositionOutlets(
+                        profile: candidate,
+                        configuration: store.database,
+                        store: store.store,
+                        localProxyPort: store.coreReady ? store.database.settings.mixedPort : nil,
+                        draftID: draftID
+                    )
+                    guard !Task.isCancelled else { return }
+                    outlets = loaded
+                    failure = loaded.isEmpty ? "当前组合没有可用节点" : nil
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if !Task.isCancelled {
+                        outlets = [:]
+                        failure = Redactor.clean(error.localizedDescription)
+                    }
+                }
             }
             .fileImporter(isPresented:$pickingFile,allowedContentTypes:[.yaml,.plainText,.data]) { result in
                 guard let source = importingSource else { return }
@@ -165,17 +210,15 @@ struct CompositionSheet: View {
                 if let chain {
                     TextField("链路名称，例如 美国 VPS",text:Binding(get:{chain.name},set:{self.chain?.name = $0}))
                         .textFieldStyle(LumaTextFieldStyle())
-                    if outlets.isEmpty {
-                        Button("读取候选节点") {
-                            var candidate = profile; candidate.composition = draft
-                            store.perform {
-                                do {
-                                    outlets = try await store.configurationLoader.previewCompositionOutlets(profile:candidate,
-                                        configuration:store.database,store:store.store,
-                                        localProxyPort:store.coreReady ? store.database.settings.mixedPort:nil,draftID:draftID)
-                                    failure = outlets.isEmpty ? "当前组合没有可用节点":nil
-                                } catch { failure = Redactor.clean(error.localizedDescription) }
-                            }
+                    if loadingOutlets {
+                        HStack(spacing:8) {
+                            ProgressView().controlSize(.small)
+                            Text("正在自动加载候选节点…").font(.callout).foregroundStyle(.secondary)
+                        }
+                    } else if outlets.isEmpty {
+                        HStack(spacing:10) {
+                            Text("未能读取到候选节点").font(.callout).foregroundStyle(.secondary)
+                            Button("重新读取") { outletsLoadTrigger += 1 }
                         }
                     } else {
                         LumaPicker("前置方式",selection:Binding(get:{chain.upstreamMode},set:{ self.chain?.upstreamMode = $0 }),value:chain.upstreamMode.label,showsLabel:true) {
@@ -204,9 +247,13 @@ struct CompositionSheet: View {
     }
 
     private func chainPicker(_ title: String,selection: Binding<String>) -> some View {
-        LumaPicker(title,selection:selection,value:selection.wrappedValue.isEmpty ? "选择具体节点":selection.wrappedValue,showsLabel:true) {
-            Text("选择具体节点").tag("")
-            ForEach(outlets.keys.sorted(),id:\.self) { Text($0).tag($0) }
+        NodePickerButton(
+            title: title,
+            value: selection.wrappedValue.isEmpty ? "选择具体节点" : selection.wrappedValue,
+            selectedName: selection.wrappedValue,
+            options: outletPickerOptions
+        ) { name in
+            selection.wrappedValue = name
         }
     }
 }

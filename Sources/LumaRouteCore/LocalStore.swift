@@ -128,8 +128,8 @@ public final class LocalStore: Sendable {
     public func commitAsync(_ database: AppDatabase,profiles: [UUID:String],subscriptionAddresses: [UUID:String] = [:],ruleContents: [UUID:String] = [:],removingProfiles: [UUID] = [],nodeSources: [UUID:NodeSourceChanges] = [:]) async throws {
         try await io { try self.commit(database,profiles:profiles,subscriptionAddresses:subscriptionAddresses,ruleContents:ruleContents,removingProfiles:removingProfiles,nodeSources:nodeSources) }
     }
-    public func backupAsync(_ database: AppDatabase,automatic: Bool = false,preserving: URL? = nil) async throws -> URL {
-        try await io { try self.backup(database,automatic:automatic,preserving:preserving) }
+    public func backupAsync(_ database: AppDatabase,automatic: Bool = false,preserving: URL? = nil,destinationDirectory: URL? = nil) async throws -> URL {
+        try await io { try self.backup(database,automatic:automatic,preserving:preserving,destinationDirectory:destinationDirectory) }
     }
     public func commitBackupAsync(_ database: AppDatabase,profiles: [UUID:String],from backup: URL,nodeSources: [UUID:NodeSourceChanges] = [:]) async throws {
         try await io { try self.commitBackup(database,profiles:profiles,from:backup,nodeSources:nodeSources) }
@@ -258,8 +258,20 @@ public final class LocalStore: Sendable {
         try data.write(to:url,options:.atomic)
         try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
     }
-    public func backup(_ database: AppDatabase,automatic: Bool = false,preserving: URL? = nil) throws -> URL {
-        let destination = root.appendingPathComponent("backups/\(automatic ? "auto-":"")\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(6))")
+    public func backup(_ database: AppDatabase,automatic: Bool = false,preserving: URL? = nil,destinationDirectory: URL? = nil) throws -> URL {
+        let destination: URL
+        if let destinationDirectory {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            var candidate = destinationDirectory.appendingPathComponent("LumaRoute-backup-\(formatter.string(from: Date()))")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                candidate = destinationDirectory.appendingPathComponent("LumaRoute-backup-\(formatter.string(from: Date()))-\(UUID().uuidString.prefix(4))")
+            }
+            destination = candidate
+        } else {
+            destination = root.appendingPathComponent("backups/\(automatic ? "auto-":"")\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(6))")
+        }
         let staging = root.appendingPathComponent("backups/.pending-\(UUID().uuidString)")
         let target = try LocalStore(root:staging)
         do {
@@ -281,8 +293,13 @@ public final class LocalStore: Sendable {
                     }
                 }
             }
-            try FileManager.default.moveItem(at:staging,to:destination)
-            if automatic { pruneAutomaticBackups(keeping:destination,preserving:preserving) }
+            if destinationDirectory != nil {
+                try FileManager.default.copyItem(at:staging,to:destination)
+                try? FileManager.default.removeItem(at:staging)
+            } else {
+                try FileManager.default.moveItem(at:staging,to:destination)
+                if automatic { pruneAutomaticBackups(keeping:destination,preserving:preserving) }
+            }
             return destination
         } catch { try? FileManager.default.removeItem(at:staging); throw error }
     }

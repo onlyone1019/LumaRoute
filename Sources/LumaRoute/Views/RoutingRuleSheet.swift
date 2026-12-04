@@ -61,8 +61,20 @@ struct RoutingRuleSheet: View {
 
 struct ApplicationRoutingView: View {
     @EnvironmentObject var store: AppStore
+    var search: String = ""
     @State private var editing: CustomRule?
-    private var rules: [CustomRule] { store.currentCustomRules.filter { $0.type.hasPrefix("PROCESS-") } }
+    private var allRules: [CustomRule] { store.currentCustomRules.filter { $0.type.hasPrefix("PROCESS-") } }
+    private var rules: [CustomRule] {
+        let keyword = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return allRules }
+        return allRules.filter { rule in
+            let targetLabel = store.routingTargets.first(where: { $0.name == rule.target })?.label ?? rule.target
+            return rule.payload.localizedCaseInsensitiveContains(keyword)
+                || rule.target.localizedCaseInsensitiveContains(keyword)
+                || targetLabel.localizedCaseInsensitiveContains(keyword)
+                || rule.type.localizedCaseInsensitiveContains(keyword)
+        }
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
@@ -79,7 +91,8 @@ struct ApplicationRoutingView: View {
             if store.database.settings.mode != .rule {
                 HStack { Text("当前不是规则模式，应用分流暂不生效。").foregroundStyle(.orange); Button("切换规则模式") { store.setMode(.rule) }.disabled(store.busy) }
             }
-            if rules.isEmpty { EmptyMessage(icon:"app.badge.checkmark",title:"暂无应用分流",detail:"选择一个应用，或从连接列表为实际进程创建规则。") }
+            if allRules.isEmpty { EmptyMessage(icon:"app.badge.checkmark",title:"暂无应用分流",detail:"选择一个应用，或从连接列表为实际进程创建规则。") }
+            else if rules.isEmpty { EmptyMessage(icon:"magnifyingglass",title:"没有匹配的应用分流",detail:"试试其他应用名称、路径或目标策略。") }
             else {
                 ScrollView {
                     VStack(spacing:8) {

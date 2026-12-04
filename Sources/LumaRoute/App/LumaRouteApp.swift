@@ -11,7 +11,7 @@ struct LumaRouteApp: App {
         WindowGroup("LumaRoute",id:"main") {
             RootView().environmentObject(store)
                 .background(MainWindowAccessor { delegate.registerMainWindow($0) })
-                .frame(minWidth:1050,minHeight:720)
+                .frame(minWidth:880,minHeight:620)
                 .preferredColorScheme(store.database.settings.appearance == "light" ? .light : store.database.settings.appearance == "dark" ? .dark:nil)
                 .task {
                     if store.appUpdateCheck == nil {
@@ -22,12 +22,17 @@ struct LumaRouteApp: App {
                     if store.runner == nil { await store.bootstrap() }
                 }
                 .alert("操作未完成",isPresented:Binding(get:{store.error != nil},set:{if !$0 { store.error=nil }})) {
+                    Button("查看日志") { store.error=nil; store.page = .logs }
+                    Button("网络诊断") { store.error=nil; store.page = .overview; store.showingDiagnostics = true }
                     Button("好",role:.cancel) { store.error=nil }
                 } message: { Text(store.error ?? "") }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width:1280,height:850)
         .commands {
+            CommandGroup(replacing:.appSettings) {
+                Button("设置…") { store.page = .settings; openWindow(id:"main") }.keyboardShortcut(",")
+            }
             CommandGroup(after:.appInfo) {
                 Button("检查更新…") {
                     store.page = .settings; store.settingsTab = "更新与备份"; openWindow(id:"main")
@@ -38,11 +43,10 @@ struct LumaRouteApp: App {
                 Button("添加订阅") { store.page = .subscriptions; store.addingSubscription = true }.keyboardShortcut("n")
             }
             CommandMenu("代理") {
-                Button(store.connected ? "暂停连接":"连接") { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift])
+                Button(store.connected ? "暂停连接":"连接") { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(!store.connected && store.activeProfile == nil)
                 ForEach(LumaRouteCore.RouteMode.allCases) { mode in Button(mode.label+"模式") { store.setMode(mode) } }
             }
         }
-        Settings { SettingsWindowContent().environmentObject(store) }
     }
 }
 import LumaRouteCore

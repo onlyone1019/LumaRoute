@@ -37,17 +37,26 @@ struct LANShareSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("手机扫码或一键导入").font(.title2.bold())
-                Text("在 iPhone 上使用小火箭（Shadowrocket）、Karing、Stash 或 Loon 扫码即可自动填入节点。").font(.callout).foregroundStyle(.secondary)
+                Text("在 iPhone 或安卓上使用小火箭（Shadowrocket）、Karing、Stash、Loon、v2rayNG 扫码即可自动填入节点。").font(.callout).foregroundStyle(.secondary)
             }
-            if localHostname != nil && lanIP != nil {
-                Picker("连接地址", selection: $useLocalDomain) {
-                    Text("固定域名 (.local)").tag(true)
-                    Text("当前 IP").tag(false)
-                }.pickerStyle(.segmented)
+            VStack(alignment: .leading, spacing: 10) {
+                if localHostname != nil && lanIP != nil {
+                    HStack(spacing: 12) {
+                        Text("连接地址").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
+                        Picker("连接地址", selection: $useLocalDomain) {
+                            Text("固定域名 (.local)").tag(true)
+                            Text("当前 IP").tag(false)
+                        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                }
+                HStack(spacing: 12) {
+                    Text("客户端格式").font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 72, alignment: .leading)
+                    Picker("客户端格式", selection: $format) {
+                        ForEach(LANShareLinkFormat.allCases) { Text($0.shortLabel).tag($0) }
+                    }.labelsHidden().pickerStyle(.segmented)
+                }
             }
-            Picker("客户端格式", selection: $format) {
-                ForEach(LANShareLinkFormat.allCases) { Text($0.shortLabel).tag($0) }
-            }.pickerStyle(.segmented)
 
             if let link {
                 VStack(spacing: 12) {
@@ -59,10 +68,13 @@ struct LANShareSheet: View {
                             .padding(14)
                             .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    Text(activeHost.map { "\($0):\(port)" } ?? "")
-                        .font(.system(size: 13, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                    Text(link)
+                    if let host = activeHost {
+                        Text(verbatim: "\(host):\(port)")
+                            .font(.system(size: 13, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                    Text(verbatim: link)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
@@ -95,7 +107,7 @@ struct LANShareSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 480)
+        .frame(width: 520)
     }
 
     private static func makeQRImage(from text: String) -> NSImage? {

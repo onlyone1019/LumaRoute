@@ -140,6 +140,11 @@ fi
 /usr/bin/codesign --force --sign "$IDENTITY" --identifier app.lumaroute.helper "$APP_BUNDLE/Contents/Library/LaunchServices/LumaRouteHelper"
 /usr/bin/codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" "$APP_BUNDLE"
 /usr/bin/codesign --verify --deep --strict "$APP_BUNDLE"
+python3 script/verify_linked_libraries.py \
+  "$APP_BUNDLE/Contents/MacOS/LumaRoute" \
+  "$APP_BUNDLE/Contents/MacOS/LumaRouteNodeSource" \
+  "$APP_BUNDLE/Contents/Resources/mihomo" \
+  "$APP_BUNDLE/Contents/Library/LaunchServices/LumaRouteHelper"
 # Reusing the output directory leaves its old modification date intact.
 # Launch Services uses the bundle date to decide whether to refresh metadata.
 touch "$APP_BUNDLE"

@@ -6,6 +6,11 @@ APP="${1:-$ROOT_DIR/dist/LumaRoute.app}"
 [ -d "$APP" ] || { echo '请先运行 ./script/build_and_run.sh --build-only' >&2; exit 1; }
 /usr/bin/codesign --verify --deep --strict "$APP"
 python3 script/verify_macos_sdk.py "$APP/Contents/MacOS/LumaRoute" "$APP/Contents/Library/LaunchServices/LumaRouteHelper"
+python3 script/verify_linked_libraries.py \
+  "$APP/Contents/MacOS/LumaRoute" \
+  "$APP/Contents/MacOS/LumaRouteNodeSource" \
+  "$APP/Contents/Resources/mihomo" \
+  "$APP/Contents/Library/LaunchServices/LumaRouteHelper"
 [ -d "$APP/Contents/Frameworks/Sparkle.framework" ] || { echo '缺少 Sparkle 更新框架' >&2; exit 1; }
 VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
 BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")

@@ -1,0 +1,12 @@
+{
+  "default_limits": {
+    "source": 500,
+    "test": 800
+  },
+  "baseline": {
+    "Sources/LumaRoute/Stores/AppStore.swift": 1649,
+    "Sources/LumaRouteCore/CoreRunner.swift": 609,
+    "Tests/LumaRouteCoreTests/SingleGroupCompositionTests.swift": 951,
+    "Tests/LumaRouteCoreTests/SingleGroupRuntimeTests.swift": 1416
+  }
+}

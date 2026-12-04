@@ -28,12 +28,17 @@ jobs:
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           echo "SDKROOT=$SDKROOT" >> "$GITHUB_ENV"
       - name: Check scripts
-        run: for script in script/*.sh script/*.command; do bash -n "$script"; done
+        run: |
+          for script in script/*.sh script/*.command .githooks/*; do bash -n "$script"; done
+          python3 -B -c 'import glob, py_compile, tempfile; d = tempfile.mkdtemp(); [py_compile.compile(p, cfile=f"{d}/{i}.pyc", doraise=True) for i, p in enumerate(sorted(glob.glob("script/*.py") + glob.glob("Tests/Scripts/*.py")))]'
+          python3 -B script/check_file_line_limits.py
       - name: Set up pinned Go toolchain
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version: '1.26.5'
           cache: false
+      - name: Check Go decoder static analysis
+        run: cd tools/node-source && go vet -mod=readonly ./...
       - name: Prepare separately distributed GEO resources
         env:
           GH_TOKEN: ${{ github.token }}
@@ -64,6 +69,12 @@ jobs:
             test "$(lipo -archs "dist/$TARGET_ARCH/LumaRoute.app/$file")" = "$TARGET_ARCH"
           done
           python3 script/verify_macos_sdk.py "dist/$TARGET_ARCH/LumaRoute.app/Contents/MacOS/LumaRoute" "dist/$TARGET_ARCH/LumaRoute.app/Contents/Library/LaunchServices/LumaRouteHelper"
+          python3 script/verify_linked_libraries.py "dist/$TARGET_ARCH/LumaRoute.app/Contents/MacOS/LumaRoute" "dist/$TARGET_ARCH/LumaRoute.app/Contents/MacOS/LumaRouteNodeSource" "dist/$TARGET_ARCH/LumaRoute.app/Contents/Resources/mihomo" "dist/$TARGET_ARCH/LumaRoute.app/Contents/Library/LaunchServices/LumaRouteHelper"
+      - name: Run native CLI regression suite
+        if: matrix.arch == 'arm64'
+        run: |
+          codesign --force --sign - .build/arm64/arm64-apple-macosx/release/LumaRouteCLI
+          .build/arm64/arm64-apple-macosx/release/LumaRouteCLI verify
       - name: Check page and menu performance regressions
         if: matrix.arch == 'arm64'
         run: python3 script/check_performance_regressions.py --products .build/arm64/arm64-apple-macosx/release --output work/performance-regressions

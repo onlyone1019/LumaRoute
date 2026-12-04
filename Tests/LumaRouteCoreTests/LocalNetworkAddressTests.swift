@@ -20,4 +20,48 @@ final class LocalNetworkAddressTests: XCTestCase {
         ]
         XCTAssertEqual(LocalNetworkAddress.prioritizedIPs(from: entries), ["192.168.1.24", "192.168.1.50", "10.1.2.3"])
     }
+
+    func testNormalizesLocalHostname() {
+        XCTAssertEqual(LocalNetworkAddress.normalizedLocalHostname("My-MacBook"), "My-MacBook.local")
+        XCTAssertEqual(LocalNetworkAddress.normalizedLocalHostname("My-MacBook.local."), "My-MacBook.local")
+        XCTAssertNil(LocalNetworkAddress.normalizedLocalHostname("   "))
+        XCTAssertNil(LocalNetworkAddress.normalizedLocalHostname("bad host"))
+    }
+
+    func testBuildsShareLinksForShadowrocketKaringAndSurge() throws {
+        let sr = try XCTUnwrap(LocalNetworkAddress.shareLink(
+            format: .shadowrocket,
+            host: "My-MacBook.local",
+            port: 19790,
+            username: "lumaroute",
+            password: "secretpassword12",
+            remarks: "LumaRoute"
+        ))
+        XCTAssertTrue(sr.hasPrefix("socks://"))
+        XCTAssertTrue(sr.hasSuffix("#LumaRoute"))
+        let base64Part = String(sr.dropFirst("socks://".count).prefix { $0 != "#" })
+        let decoded = try XCTUnwrap(Data(base64Encoded: base64Part).flatMap { String(data: $0, encoding: .utf8) })
+        XCTAssertEqual(decoded, "lumaroute:secretpassword12@My-MacBook.local:19790")
+
+        let socks5 = try XCTUnwrap(LocalNetworkAddress.shareLink(
+            format: .socks5,
+            host: "192.168.1.24",
+            port: 19790,
+            username: "lumaroute",
+            password: "secretpassword12",
+            remarks: "LumaRoute"
+        ))
+        XCTAssertEqual(socks5, "socks5://lumaroute:secretpassword12@192.168.1.24:19790#LumaRoute")
+        XCTAssertTrue(SOCKS5NodeLink.matches(socks5))
+
+        let surge = try XCTUnwrap(LocalNetworkAddress.shareLink(
+            format: .surge,
+            host: "My-MacBook.local",
+            port: 19790,
+            username: "lumaroute",
+            password: "secretpassword12",
+            remarks: "LumaRoute"
+        ))
+        XCTAssertEqual(surge, "LumaRoute = socks5, My-MacBook.local, 19790, lumaroute, secretpassword12")
+    }
 }

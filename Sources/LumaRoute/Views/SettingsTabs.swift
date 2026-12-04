@@ -48,7 +48,37 @@ struct SettingsNetworkTab:View {
     @Binding var draft:NetworkSettings
     @State private var showAdvanced = false
     @State private var lanAddresses: [String] = []
+    @State private var localHostname: String?
+    @State private var useLocalDomain = true
+    @State private var shareFormat: LANShareLinkFormat = .shadowrocket
+    @State private var showingShareQR = false
     private var live: NetworkSettings { store.database.settings }
+    private var activeShareHost: String? {
+        if useLocalDomain { return localHostname ?? lanAddresses.first }
+        return lanAddresses.first ?? localHostname
+    }
+    private var lanSettingsNeedApply: Bool {
+        draft.allowLAN != live.allowLAN
+            || draft.lanUsername != live.lanUsername
+            || draft.lanPassword != live.lanPassword
+            || draft.mixedPort != live.mixedPort
+    }
+    private func refreshLANEndpoints() {
+        lanAddresses = LocalNetworkAddress.lanIPv4Addresses()
+        localHostname = LocalNetworkAddress.localHostname()
+    }
+    private func copyShareLink(_ format: LANShareLinkFormat) {
+        guard let host = activeShareHost,
+              let link = LocalNetworkAddress.shareLink(
+                format: format,
+                host: host,
+                port: draft.mixedPort,
+                username: draft.lanUsername,
+                password: draft.lanPassword,
+                remarks: "LumaRoute"
+              ) else { return }
+        copyText(link, notice: "已复制\(format.shortLabel)节点链接（\(host):\(draft.mixedPort)）")
+    }
     var body:some View {
         VStack(spacing:18) {
             SettingsGroup(title:"网络接管（开关立即生效）") {
@@ -83,24 +113,55 @@ struct SettingsNetworkTab:View {
                     Toggle("允许局域网设备使用",isOn:Binding(get:{draft.allowLAN},set:{ enabled in
                         draft.allowLAN = enabled
                         if enabled && draft.lanPassword.isEmpty { draft.lanPassword = NetworkSettings.makeLANPassword() }
-                        if enabled { lanAddresses = LocalNetworkAddress.lanIPv4Addresses() }
+                        if enabled { refreshLANEndpoints() }
                     })).labelsHidden().toggleStyle(.switch)
                 }
                 if draft.allowLAN {
                     RowDivider()
-                    NativeRow(title:"本机代理地址",detail:lanAddresses.isEmpty ? "未检测到可用局域网 IP，请检查 Wi-Fi 或以太网连接" : "在其他设备的 HTTP / SOCKS5 代理中填写此地址和端口",compact:true) {
-                        if let primary = lanAddresses.first {
-                            let endpoint = "\(primary):\(draft.mixedPort)"
+                    NativeRow(
+                        title:"连接地址",
+                        detail:useLocalDomain && localHostname != nil
+                            ? "固定 .local 域名在切换 Wi-Fi 后会自动跟踪 Mac 最新 IP"
+                            : (lanAddresses.isEmpty ? "未检测到可用局域网 IP，请检查 Wi-Fi 或以太网连接" : "使用当前局域网 IP，换网络后如 IP 变动需重新扫码或复制"),
+                        compact:true
+                    ) {
+                        if localHostname != nil && !lanAddresses.isEmpty {
+                            Picker("地址类型",selection:$useLocalDomain) {
+                                Text("固定域名").tag(true)
+                                Text("当前 IP").tag(false)
+                            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                        }
+                        if let host = activeShareHost {
+                            let endpoint = "\(host):\(draft.mixedPort)"
                             Text(endpoint).font(.system(size:13,design:.monospaced)).textSelection(.enabled).foregroundStyle(.secondary)
                             Button("复制") { copyText(endpoint, notice: "已复制局域网代理地址：\(endpoint)") }
                         }
-                        Button { lanAddresses = LocalNetworkAddress.lanIPv4Addresses() } label: {
+                        Button { refreshLANEndpoints() } label: {
                             Image(systemName:"arrow.clockwise").frame(width:24,height:24)
-                        }.buttonStyle(.borderless).help("刷新本机局域网 IP").accessibilityLabel("刷新本机局域网 IP")
+                        }.buttonStyle(.borderless).help("刷新局域网域名与 IP").accessibilityLabel("刷新局域网域名与 IP")
                     }
-                    if lanAddresses.count > 1 {
-                        Text("其他可用 IP：" + lanAddresses.dropFirst().map { "\($0):\(draft.mixedPort)" }.joined(separator: "、"))
-                            .font(.system(size:11,design:.monospaced)).foregroundStyle(.secondary)
+                    RowDivider()
+                    NativeRow(
+                        title:"一键导入客户端",
+                        detail:"直接复制标准链接或扫码导入小火箭（Shadowrocket）、Karing、Stash、Loon 等工具",
+                        compact:true
+                    ) {
+                        Button("复制小火箭链接") { copyShareLink(.shadowrocket) }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                        Button("复制通用链接") { copyShareLink(.socks5) }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                        LumaMenu(title:"更多") {
+                            ForEach(LANShareLinkFormat.allCases) { item in
+                                Button("复制\(item.label)") { copyShareLink(item) }
+                            }
+                        }.frame(width:76).disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                        Button {
+                            showingShareQR = true
+                        } label: {
+                            Label("二维码",systemImage:"qrcode")
+                        }.buttonStyle(.borderedProminent).disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                    }
+                    if lanSettingsNeedApply {
+                        Text("提示：请先点击底部「应用设置」使当前局域网共享与凭据生效，再在手机端连接。")
+                            .font(.system(size:11)).foregroundStyle(.orange)
                             .frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,8)
                     }
                     RowDivider()
@@ -153,7 +214,20 @@ struct SettingsNetworkTab:View {
             }.font(.system(size:12)).padding(.horizontal,6)
         }
         .onAppear {
-            if draft.allowLAN { lanAddresses = LocalNetworkAddress.lanIPv4Addresses() }
+            if draft.allowLAN { refreshLANEndpoints() }
+        }
+        .sheet(isPresented:$showingShareQR) {
+            LANShareSheet(
+                localHostname: localHostname,
+                lanIP: lanAddresses.first,
+                port: draft.mixedPort,
+                username: draft.lanUsername,
+                password: draft.lanPassword,
+                needsApply: lanSettingsNeedApply,
+                useLocalDomain: $useLocalDomain,
+                format: $shareFormat,
+                onCopy: copyText
+            )
         }
     }
     private func copyText(_ text: String, notice: String) {

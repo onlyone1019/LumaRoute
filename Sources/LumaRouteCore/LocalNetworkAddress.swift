@@ -1,5 +1,35 @@
 import Foundation
 import Darwin
+import SystemConfiguration
+
+public enum LANShareLinkFormat: String, CaseIterable, Identifiable, Sendable {
+    case shadowrocket
+    case socks5
+    case surge
+    case http
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .shadowrocket: return "小火箭 (Shadowrocket)"
+        case .socks5: return "通用 SOCKS5 (Karing / Stash / Loon)"
+        case .surge: return "Surge 配置行"
+        case .http: return "HTTP 代理"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .shadowrocket: return "小火箭"
+        case .socks5: return "通用 SOCKS5"
+        case .surge: return "Surge"
+        case .http: return "HTTP"
+        }
+    }
+
+    public var supportsQRCode: Bool { self != .surge }
+}
 
 public enum LocalNetworkAddress {
     public struct InterfaceAddress: Equatable, Sendable {
@@ -54,5 +84,64 @@ public enum LocalNetworkAddress {
         }
         var seen: Set<String> = []
         return sorted.map(\.ip).filter { seen.insert($0).inserted }
+    }
+
+    public static func localHostname() -> String? {
+        guard let raw = SCDynamicStoreCopyLocalHostName(nil) as String? else { return nil }
+        return normalizedLocalHostname(raw)
+    }
+
+    public static func normalizedLocalHostname(_ raw: String) -> String? {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while name.hasSuffix(".") { name.removeLast() }
+        if name.lowercased().hasSuffix(".local") {
+            name = String(name.dropLast(6))
+        }
+        guard !name.isEmpty,
+              !name.contains("/"),
+              !name.contains("@"),
+              !name.contains(":"),
+              !name.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) || CharacterSet.controlCharacters.contains($0) }) else {
+            return nil
+        }
+        return "\(name).local"
+    }
+
+    public static func shareLink(
+        format: LANShareLinkFormat,
+        host: String,
+        port: Int,
+        username: String,
+        password: String,
+        remarks: String = "LumaRoute"
+    ) -> String? {
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedPass = password.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRemarks = remarks.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label = trimmedRemarks.isEmpty ? "LumaRoute" : trimmedRemarks
+        guard !trimmedHost.isEmpty,
+              (1...65535).contains(port),
+              !trimmedUser.isEmpty,
+              !trimmedPass.isEmpty else { return nil }
+        let formattedHost = trimmedHost.contains(":") && !trimmedHost.hasPrefix("[") ? "[\(trimmedHost)]" : trimmedHost
+        let allowedUserInfo = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let encodedRemark = label.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "LumaRoute"
+        switch format {
+        case .shadowrocket:
+            let payload = "\(trimmedUser):\(trimmedPass)@\(formattedHost):\(port)"
+            let encoded = Data(payload.utf8).base64EncodedString()
+            return "socks://\(encoded)#\(encodedRemark)"
+        case .socks5:
+            guard let user = trimmedUser.addingPercentEncoding(withAllowedCharacters: allowedUserInfo),
+                  let pass = trimmedPass.addingPercentEncoding(withAllowedCharacters: allowedUserInfo) else { return nil }
+            return "socks5://\(user):\(pass)@\(formattedHost):\(port)#\(encodedRemark)"
+        case .http:
+            guard let user = trimmedUser.addingPercentEncoding(withAllowedCharacters: allowedUserInfo),
+                  let pass = trimmedPass.addingPercentEncoding(withAllowedCharacters: allowedUserInfo) else { return nil }
+            return "http://\(user):\(pass)@\(formattedHost):\(port)#\(encodedRemark)"
+        case .surge:
+            return "\(label) = socks5, \(trimmedHost), \(port), \(trimmedUser), \(trimmedPass)"
+        }
     }
 }

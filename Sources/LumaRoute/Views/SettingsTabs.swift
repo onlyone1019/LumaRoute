@@ -9,13 +9,13 @@ struct SettingsGeneralTab:View {
     private var live: NetworkSettings { store.database.settings }
     var body:some View {
         VStack(spacing:18) {
-            SettingsGroup(title:"启动与外观（修改后立即生效）") {
+            SettingsGroup(title:"启动与外观") {
                 NativeRow(title:"登录时启动") {
                     Toggle("登录时启动",isOn:Binding(get:{live.autoLaunch},set:{ value in applyImmediate("正在保存启动设置…") { $0.autoLaunch = value } }))
                         .labelsHidden().toggleStyle(.switch).disabled(store.busy)
                 }
                 RowDivider()
-                NativeRow(title:"启动后连接",detail:"开启后，将恢复上次保存的接管方式") {
+                NativeRow(title:"启动后连接",detail:"恢复上次网络开关") {
                     Toggle("启动后连接",isOn:Binding(get:{live.connectOnLaunch},set:{ value in applyImmediate("正在保存启动设置…") { $0.connectOnLaunch = value } }))
                         .labelsHidden().toggleStyle(.switch).disabled(store.busy)
                 }
@@ -31,7 +31,7 @@ struct SettingsGeneralTab:View {
                         .fixedSize().disabled(store.busy)
                 }
             }
-            SettingsGroup(title:"端口与测速目标（修改后需点击「应用设置」）") {
+            SettingsGroup(title:"测速与端口") {
                 NativeRow(title:"测试目标") { TextField("测试 URL",text:$draft.testURL).textFieldStyle(LumaTextFieldStyle()).frame(width:340) }
                 RowDivider()
                 NativeRow(title:"代理端口") { TextField("",value:$draft.mixedPort,format:.number.grouping(.never)).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("代理端口").frame(width:90) }
@@ -81,18 +81,18 @@ struct SettingsNetworkTab:View {
     }
     var body:some View {
         VStack(spacing:18) {
-            SettingsGroup(title:"网络接管（开关立即生效）") {
-                NativeRow(title:"启用系统代理",detail:"让浏览器等遵循系统代理的应用通过代理连接",compact:true) {
+            SettingsGroup(title:"网络接管") {
+                NativeRow(title:"启用系统代理",detail:"接管遵循系统代理的应用",compact:true) {
                     Toggle("系统代理",isOn:Binding(get:{live.systemProxy},set:{ store.setNetwork(systemProxy:$0) }))
                         .labelsHidden().toggleStyle(.switch).disabled(store.busy)
                 }
                 RowDivider()
-                NativeRow(title:"启用 TUN 模式",detail:"接管终端、桌面软件等不遵循系统代理的全部流量",compact:true) {
+                NativeRow(title:"启用 TUN 模式",detail:"接管未使用系统代理的流量",compact:true) {
                     Toggle("启用 TUN",isOn:Binding(get:{live.tun},set:{ store.setNetwork(tun:$0) }))
                         .labelsHidden().toggleStyle(.switch).disabled(store.busy)
                 }
                 RowDivider()
-                NativeRow(title:"后台服务",detail:"系统代理与 TUN 首次启用需要管理员授权",compact:true) {
+                NativeRow(title:"后台服务",detail:"首次启用需管理员授权",compact:true) {
                     StatusDot(active:store.serviceRunning)
                     Text(store.serviceInstalling ? "正在准备…":store.serviceRunning ? "已授权 · 运行中":store.serviceLabel).foregroundStyle(.secondary)
                     if store.serviceSetup != .ready {
@@ -108,8 +108,8 @@ struct SettingsNetworkTab:View {
                     }.frame(width:130)
                 }
             }
-            SettingsGroup(title:"局域网共享（修改后需点击「应用设置」）") {
-                NativeRow(title:"允许局域网设备使用",detail:"让同一 Wi-Fi 下的手机、平板或电视通过本机共享代理",compact:true) {
+            SettingsGroup(title:"局域网共享") {
+                NativeRow(title:"允许局域网设备使用",detail:"供同一 Wi-Fi 下的手机或平板使用",compact:true) {
                     Toggle("允许局域网设备使用",isOn:Binding(get:{draft.allowLAN},set:{ enabled in
                         draft.allowLAN = enabled
                         if enabled && draft.lanPassword.isEmpty { draft.lanPassword = NetworkSettings.makeLANPassword() }
@@ -119,57 +119,40 @@ struct SettingsNetworkTab:View {
                 if draft.allowLAN {
                     RowDivider()
                     NativeRow(
-                        title:"连接地址",
-                        detail:useLocalDomain && localHostname != nil
-                            ? "固定 .local 域名在切换 Wi-Fi 后会自动跟踪 Mac 最新 IP"
-                            : (lanAddresses.isEmpty ? "未检测到可用局域网 IP，请检查 Wi-Fi 或以太网连接" : "使用当前局域网 IP，换网络后如 IP 变动需重新扫码或复制"),
+                        title:"连接方式",
+                        detail:activeShareHost.map { "\($0):\(draft.mixedPort)" } ?? "未检测到局域网地址",
                         compact:true
                     ) {
-                        if localHostname != nil && !lanAddresses.isEmpty {
-                            Picker("地址类型",selection:$useLocalDomain) {
-                                Text("固定域名").tag(true)
-                                Text("当前 IP").tag(false)
-                            }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                        }
-                        if let host = activeShareHost {
-                            let endpoint = "\(host):\(draft.mixedPort)"
-                            Text(endpoint).font(.system(size:13,design:.monospaced)).textSelection(.enabled).foregroundStyle(.secondary)
-                            Button("复制") { copyText(endpoint, notice: "已复制局域网代理地址：\(endpoint)") }
-                        }
-                        Button { refreshLANEndpoints() } label: {
-                            Image(systemName:"arrow.clockwise").frame(width:24,height:24)
-                        }.buttonStyle(.borderless).help("刷新局域网域名与 IP").accessibilityLabel("刷新局域网域名与 IP")
-                    }
-                    RowDivider()
-                    NativeRow(
-                        title:"一键导入客户端",
-                        detail:"直接复制标准链接或扫码导入小火箭（Shadowrocket）、Karing、Stash、Loon 等工具",
-                        compact:true
-                    ) {
-                        Button("复制小火箭链接") { copyShareLink(.shadowrocket) }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
-                        Button("复制通用链接") { copyShareLink(.socks5) }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
-                        LumaMenu(title:"更多") {
-                            ForEach(LANShareLinkFormat.allCases) { item in
-                                Button("复制\(item.label)") { copyShareLink(item) }
+                        LumaMenu(title:"复制链接") {
+                            Button("小火箭") { copyShareLink(.shadowrocket) }
+                            Button("通用 SOCKS5") { copyShareLink(.socks5) }
+                            Button("Surge") { copyShareLink(.surge) }
+                            Button("HTTP") { copyShareLink(.http) }
+                            Divider()
+                            if let host = activeShareHost {
+                                let endpoint = "\(host):\(draft.mixedPort)"
+                                Button("复制地址") { copyText(endpoint, notice: "已复制地址：\(endpoint)") }
                             }
-                        }.frame(width:76).disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                            Button("刷新地址") { refreshLANEndpoints(); store.notice = "已刷新局域网地址" }
+                        }.frame(width:104).disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
                         Button {
+                            refreshLANEndpoints()
                             showingShareQR = true
                         } label: {
-                            Label("二维码",systemImage:"qrcode")
-                        }.buttonStyle(.borderedProminent).disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                            Label("扫码导入",systemImage:"qrcode")
+                        }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
                     }
                     if lanSettingsNeedApply {
-                        Text("提示：请先点击底部「应用设置」使当前局域网共享与凭据生效，再在手机端连接。")
+                        Text("修改后请点击底部「应用设置」生效")
                             .font(.system(size:11)).foregroundStyle(.orange)
                             .frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,8)
                     }
                     RowDivider()
                     NativeRow(title:"用户名",compact:true) { TextField("",text:$draft.lanUsername).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("局域网用户名").frame(width:200) }
                     RowDivider()
-                    NativeRow(title:"密码",detail:"其他设备连接代理时需要输入",compact:true) {
+                    NativeRow(title:"密码",compact:true) {
                         Text(draft.lanPassword).font(.system(size:13,design:.monospaced)).textSelection(.enabled).foregroundStyle(.secondary)
-                        Button("复制") { copyText(draft.lanPassword, notice: "已复制局域网代理密码") }.disabled(draft.lanPassword.isEmpty)
+                        Button("复制") { copyText(draft.lanPassword, notice: "已复制局域网密码") }.disabled(draft.lanPassword.isEmpty)
                         Button("重新生成") { draft.lanPassword = NetworkSettings.makeLANPassword() }
                     }
                 }
@@ -203,8 +186,8 @@ struct SettingsNetworkTab:View {
                     }
                 } label: {
                     VStack(alignment:.leading,spacing:2) {
-                        Text("高级网络与 DNS 参数").font(.system(size:14,weight:.medium))
-                        Text("默认配置适用于绝大多数场景，修改后需点击底部「应用设置」生效").font(.system(size:12)).foregroundStyle(.secondary)
+                        Text("高级网络与 DNS").font(.system(size:14,weight:.medium))
+                        Text("绕过地址、协议栈、MTU 与 DNS").font(.system(size:12)).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -279,7 +262,7 @@ struct SettingsMaintenanceTab:View {
                 }
             }
             SettingsGroup(title:"本地备份") {
-                NativeRow(title:"备份与恢复",detail:"可自选导出文件夹。备份包含订阅配置、规则和设置，不包含完整订阅链接与控制密钥。") {
+                NativeRow(title:"备份与恢复",detail:"包含配置、规则和设置，不含完整订阅链接与密钥") {
                     Button("创建备份…") { chooseBackupFolder() }.disabled(store.busy)
                     Button("恢复备份…") { restoring=true }.disabled(store.busy)
                 }

@@ -11,10 +11,10 @@ struct RulesPage:View {
     @State private var initialized=false
     private var hasUnsavedCustomRules:Bool { draft != lastSyncedRules }
     private var scopeSubtitle:String {
-        if store.activeProfile == nil { return "导入并启用订阅后可配置分流规则" }
+        if store.activeProfile == nil { return "启用订阅后可配置规则" }
         return store.isComposition
-            ? "组合模式 · 自定义规则与规则订阅仅作用于当前组合"
-            : "单订阅模式 · 自定义规则跨订阅共享，规则订阅按配置独立保存"
+            ? "当前组合独立生效"
+            : "自定义规则全局共享 · 规则订阅按配置保存"
     }
     var body:some View {
         VStack(spacing:16) {

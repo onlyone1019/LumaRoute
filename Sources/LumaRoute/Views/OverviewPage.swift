@@ -64,7 +64,7 @@ struct OverviewPage:View {
                             .frame(width:56,height:56).background(LumaPalette.accent.opacity(0.14),in:Circle())
                         VStack(alignment:.leading,spacing:5) {
                             Text(store.database.profiles.isEmpty ? "开始使用 LumaRoute":"尚未启用配置").font(.system(size:20,weight:.semibold))
-                            Text(store.database.profiles.isEmpty ? "先导入一个订阅链接或本地配置文件，再开启网络接管即可使用。":"前往订阅页启用一个已有配置后，即可连接并选择节点。").font(.system(size:13)).foregroundStyle(.secondary)
+                            Text(store.database.profiles.isEmpty ? "导入订阅后开启系统代理或 TUN 即可使用":"前往订阅页启用配置即可连接").font(.system(size:13)).foregroundStyle(.secondary)
                         }
                         Spacer(minLength:12)
                         Button {

@@ -24,7 +24,7 @@ struct RuleSubscriptionsView: View {
             HStack {
                 VStack(alignment:.leading,spacing:4) {
                     Text(store.activeProfile.map { "绑定配置："+$0.name } ?? "请先启用一个配置").font(.headline)
-                    Text("Loyalsoldier / clash-rules · 默认每 24 小时更新 · 下载失败保留旧规则并自动尝试代理回退").font(.caption).foregroundStyle(.secondary)
+                    Text("Loyalsoldier / clash-rules · 每 24 小时更新").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("更新全部规则集") { store.perform("正在更新全部规则集…") { try await store.updateAllRuleSubscriptions() } }.disabled(store.busy || items.isEmpty)

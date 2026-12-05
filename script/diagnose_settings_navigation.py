@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / 'work/settings-navigation-diagnosis-ordered'
+WORK = ROOT / 'work/settings-navigation-diagnosis-thread-state'
 SNAPSHOT = WORK / 'snapshot'
 PRODUCTS = ROOT / '.build/arm64/arm64-apple-macosx/release'
 
@@ -52,6 +52,54 @@ def make_snapshot():
 import Darwin
 import CoreFoundation
 
+final class SettingsThreadStateProbe: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "settings-thread-probe")
+    private var timer: DispatchSourceTimer?
+    private var port: thread_act_t = 0
+    private var readings: [[String: Double]] = []
+
+    func begin() {
+        let thread = mach_thread_self()
+        let start = DispatchTime.now().uptimeNanoseconds
+        queue.sync {
+            port = thread
+            readings = []
+            let source = DispatchSource.makeTimerSource(queue:queue)
+            source.schedule(deadline:.now() + .milliseconds(5), repeating:.milliseconds(10), leeway:.milliseconds(1))
+            source.setEventHandler { [weak self] in
+                guard let self else { return }
+                var info = thread_basic_info_data_t()
+                var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info_data_t>.size / MemoryLayout<integer_t>.size)
+                let status = withUnsafeMutablePointer(to:&info) {
+                    $0.withMemoryRebound(to:integer_t.self,capacity:Int(count)) {
+                        thread_info(thread, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+                    }
+                }
+                if status == KERN_SUCCESS {
+                    let cpu = Double(info.user_time.seconds + info.system_time.seconds) * 1_000
+                        + Double(info.user_time.microseconds + info.system_time.microseconds) / 1_000
+                    readings.append(["wall_ms":Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000,
+                        "cpu_total_ms":cpu,"state":Double(info.run_state),"flags":Double(info.flags)])
+                }
+            }
+            timer = source
+            source.resume()
+        }
+    }
+
+    func end() -> [[String: Double]] {
+        queue.sync {
+            timer?.cancel()
+            timer = nil
+            if port != 0 {
+                mach_port_deallocate(mach_task_self_, port)
+                port = 0
+            }
+            return readings
+        }
+    }
+}
+
 @MainActor enum SettingsNavigationProbe {
     private static var start: UInt64?
     private static var cpuStart: UInt64 = 0
@@ -80,6 +128,7 @@ import CoreFoundation
 ''')
     fixture = replace_once(fixture, '    var ruleCount=2000', '''    var ruleCount=2000
     var probeResults: [[String:Any]] = []
+    let threadProbe = SettingsThreadStateProbe()
     var wide = false
     var light = false''')
     fixture = replace_once(fixture, '        ruleCount=Int(CommandLine.arguments[2]) ?? 2000', '''        ruleCount=Int(CommandLine.arguments[2]) ?? 2000
@@ -99,6 +148,7 @@ import CoreFoundation
                 let elapsed=milliseconds(start)''', '''                let measuring = page == .settings
                 let marker = folder.appendingPathComponent("settings-round-one")
                 if measuring && round == 1 { try Data().write(to: marker) }
+                if measuring && round == 1 { threadProbe.begin() }
                 if measuring { SettingsNavigationProbe.begin() }
                 let start=ContinuousClock.now
                 store.page=page
@@ -114,12 +164,13 @@ import CoreFoundation
                 let elapsed=milliseconds(start)
                 if measuring {
                     let phases = SettingsNavigationProbe.end()
+                    let threadStates = round == 1 ? threadProbe.end() : []
                     if round == 1 { try FileManager.default.removeItem(at: marker) }
                     let attached = SettingsNavigationProbe.attachedPage
                     check(attached, "settings page attached before navigation measurement completed")
                     probeResults.append(["round":round, "appearance":store.database.settings.appearance,
                         "width":window.contentView!.bounds.width, "total_ms":elapsed,
-                        "attached":attached, "phases":phases])
+                        "attached":attached, "phases":phases, "thread_states":threadStates])
                 }''')
     fixture = replace_once(fixture, 'round%2 == 0 ? 1020:1280', '(round%2 == 0 && !wide) ? 1020:1280')
     fixture = replace_once(fixture, 'round%2 == 0 ? "dark":"light"', '(round%2 == 0 && !light) ? "dark":"light"')

@@ -41,6 +41,7 @@ def instrument_legacy_source(original, s):
     return s
 
 
+legacy_menu_titles = False
 if a.baseline:
     paths = subprocess.check_output(
         ['git', 'ls-tree', '-r', '--name-only', a.baseline, '--', *map(str, folders)],
@@ -52,6 +53,8 @@ if a.baseline:
         if original.suffix != '.swift' or original.name in excluded:
             continue
         source = subprocess.check_output(['git', 'show', f'{a.baseline}:{name}'], cwd=ROOT, text=True)
+        if original.name == 'StatusMenuController.swift':
+            legacy_menu_titles = '"menubar.latency_test"' not in source
         if '#if PERFORMANCE_REGRESSION' not in source:
             source = instrument_legacy_source(original, source)
         generated = w / original.name
@@ -63,6 +66,8 @@ else:
 
 app=w/'PerformanceRegression.app';binary=app/'Contents/MacOS/PerformanceRegression';binary.parent.mkdir(parents=True,exist_ok=True)
 cmd=['xcrun','swiftc','-O','-whole-module-optimization','-parse-as-library','-swift-version','6','-warnings-as-errors','-D','PERFORMANCE_REGRESSION','-sdk',sdk,'-target','arm64-apple-macosx14.0','-I',str(products/'Modules'),'-I',str(build/'checkouts/Yams/Sources/CYaml/include'),str(ROOT/'script/check_performance_regressions.swift'),*sources]
+if legacy_menu_titles:
+    cmd += ['-D', 'LEGACY_MENU_TITLES']
 cmd += [str(o) for name in ['LumaRouteCore','Yams','CYaml'] for o in sorted((products/(name+'.build')).rglob('*.o'))]
 if not a.skip_build:subprocess.run(cmd+['-o',str(binary)],check=True)
 (app/'Contents/Info.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier='app.lumaroute.performance-regression',CFBundleExecutable='PerformanceRegression',CFBundleName='PerformanceRegression',CFBundlePackageType='APPL',LSUIElement=True,LSMinimumSystemVersion='14.0',NSPrincipalClass='NSApplication')))

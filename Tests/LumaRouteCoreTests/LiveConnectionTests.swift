@@ -45,7 +45,9 @@ final class LiveConnectionTests:XCTestCase {
         XCTAssertEqual(resolved[0].metadata.processSource,"局域网设备")
         XCTAssertNil(resolved[0].metadata.process)
         XCTAssertNil(resolved[0].metadata.processPath)
-        XCTAssertTrue(resolved[0].matches(L10n.f("connection.lan_device", "192.168.1.88")))
+        for (language, term) in [("en", "LAN"), ("zh-Hans", "局域网")] {
+            L10n.withLanguage(language) { XCTAssertTrue(resolved[0].matches(term)) }
+        }
         XCTAssertTrue(resolved[0].matches("192.168.1.88"))
         XCTAssertThrowsError(try RoutingTools.applicationRule(for:resolved[0]))
 

@@ -1,6 +1,7 @@
 .build/
 dist/
 work/
+outputs/
 Resources/Core/mihomo-*
 Resources/GeoData/*.metadb
 Resources/GeoData/*.dat

@@ -32,6 +32,7 @@ jobs:
           for script in script/*.sh script/*.command .githooks/*; do bash -n "$script"; done
           python3 -B -c 'import glob, py_compile, tempfile; d = tempfile.mkdtemp(); [py_compile.compile(p, cfile=f"{d}/{i}.pyc", doraise=True) for i, p in enumerate(sorted(glob.glob("script/*.py") + glob.glob("Tests/Scripts/*.py")))]'
           python3 -B script/check_file_line_limits.py
+          python3 -B script/check_localizations.py
       - name: Set up pinned Go toolchain
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:

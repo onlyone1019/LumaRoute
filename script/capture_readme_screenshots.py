@@ -59,6 +59,7 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-screenshots-') as tmp:
     shutil.copytree(products / 'LumaRoute_LumaRouteCore.bundle', resources / 'LumaRoute_LumaRouteCore.bundle')
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/en.lproj', resources / 'en.lproj')
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/zh-Hans.lproj', resources / 'zh-Hans.lproj')
+    shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/zh-Hant.lproj', resources / 'zh-Hant.lproj')
 
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleIdentifier='app.lumaroute.demo-screenshots',
@@ -66,7 +67,7 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-screenshots-') as tmp:
         CFBundleName='LumaRoute',
         CFBundlePackageType='APPL',
         CFBundleDevelopmentRegion='en',
-        CFBundleLocalizations=['en', 'zh-Hans'],
+        CFBundleLocalizations=['en', 'zh-Hans', 'zh-Hant'],
         LSUIElement=True,
         LSMinimumSystemVersion='14.0',
         NSPrincipalClass='NSApplication',
@@ -75,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-screenshots-') as tmp:
     subprocess.run(['codesign', '--force', '--sign', '-', str(app)], check=True)
 
     for locale in args.locales:
-        out_dir = ROOT / ('docs/images/en' if locale == 'en' else 'docs/images')
+        out_dir = ROOT / ('docs/images' if locale == 'zh-Hans' else f'docs/images/{locale}')
         out_dir.mkdir(parents=True, exist_ok=True)
         stderr = work / f'stderr-{locale}.log'
         subprocess.run(

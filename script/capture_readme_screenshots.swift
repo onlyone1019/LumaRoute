@@ -84,6 +84,7 @@ import LumaRouteCore
 
     private func populateDemoStore(_ store: AppStore) throws {
         let isEN = localeCode == "en"
+        let isHant = localeCode == "zh-Hant"
         let now = Date()
 
         let exp1 = Int(now.addingTimeInterval(86400 * 145).timeIntervalSince1970)
@@ -99,7 +100,7 @@ import LumaRouteCore
         sub2.usage = SubscriptionUsage(header: "upload=6200000000; download=41800000000; total=200000000000; expire=\(exp2)")
         sub2.userAgent = "clash.meta/1.19"
 
-        var comp = Profile(name: isEN ? "Global Blend" : "全球聚合配置", isRemote: false, displaySource: L10n.f("app.profile.composed_source", 2))
+        var comp = Profile(name: isEN ? "Global Blend" : (isHant ? "全球彙整設定" : "全球聚合配置"), isRemote: false, displaySource: L10n.f("app.profile.composed_source", 2))
         comp.lastUpdated = now.addingTimeInterval(-900)
         comp.nodeCount = 44
         var composition = SubscriptionComposition()
@@ -107,14 +108,14 @@ import LumaRouteCore
         comp.composition = composition
 
         var chain = ProxyChain()
-        chain.name = isEN ? "US Residential" : "美国住宅出口"
+        chain.name = isEN ? "US Residential" : (isHant ? "美國住宅出口" : "美国住宅出口")
         chain.upstreamMode = .autoFallback
         chain.landing = "US-Static-01"
         chain.enabled = true
         comp.proxyChains = [chain]
 
         let aiGroup = CustomRuleGroup(name: isEN ? "AI Services" : "AI 工具")
-        let devGroup = CustomRuleGroup(name: isEN ? "Developer Tools" : "开发工具")
+        let devGroup = CustomRuleGroup(name: isEN ? "Developer Tools" : (isHant ? "開發工具" : "开发工具"))
         let customRules: [CustomRule] = [
             CustomRule(type: "DOMAIN-SUFFIX", payload: "openai.com", target: chain.groupName, enabled: true, groupID: aiGroup.id),
             CustomRule(type: "DOMAIN-SUFFIX", payload: "anthropic.com", target: chain.groupName, enabled: true, groupID: aiGroup.id),

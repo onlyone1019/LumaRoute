@@ -1,11 +1,11 @@
-"""Validate en / zh-Hans Localizable.strings and .stringsdict parity and format specifiers."""
+"""Validate en / zh-Hans / zh-Hant Localizable.strings and .stringsdict parity and format specifiers."""
 from pathlib import Path
 import plistlib
 import re
 import sys
 
 RESOURCES_REL = Path('Sources/LumaRouteCore/Resources')
-LOCALES = ('en', 'zh-Hans')
+LOCALES = ('en', 'zh-Hans', 'zh-Hant')
 
 ENTRY_RE = re.compile(
     r'"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;',
@@ -107,21 +107,24 @@ def check_strings_parity(repo_root):
         errors.extend(file_errors)
         parsed[locale] = entries
 
-    if len(parsed) == len(LOCALES):
+    if 'en' in parsed:
         en_keys = set(parsed['en'])
-        zh_keys = set(parsed['zh-Hans'])
-        for missing in sorted(en_keys - zh_keys):
-            errors.append(f'zh-Hans.lproj/Localizable.strings: missing key {missing!r}')
-        for missing in sorted(zh_keys - en_keys):
-            errors.append(f'en.lproj/Localizable.strings: missing key {missing!r}')
-        for key in sorted(en_keys & zh_keys):
-            en_specs = extract_format_specifiers(parsed['en'][key])
-            zh_specs = extract_format_specifiers(parsed['zh-Hans'][key])
-            if en_specs != zh_specs:
-                errors.append(
-                    f'Localizable.strings key {key!r}: format specifier mismatch '
-                    f'(en={en_specs}, zh-Hans={zh_specs})'
-                )
+        for locale in LOCALES:
+            if locale == 'en' or locale not in parsed:
+                continue
+            loc_keys = set(parsed[locale])
+            for missing in sorted(en_keys - loc_keys):
+                errors.append(f'{locale}.lproj/Localizable.strings: missing key {missing!r}')
+            for missing in sorted(loc_keys - en_keys):
+                errors.append(f'en.lproj/Localizable.strings: missing key {missing!r} (present in {locale})')
+            for key in sorted(en_keys & loc_keys):
+                en_specs = extract_format_specifiers(parsed['en'][key])
+                loc_specs = extract_format_specifiers(parsed[locale][key])
+                if en_specs != loc_specs:
+                    errors.append(
+                        f'Localizable.strings key {key!r}: format specifier mismatch '
+                        f'(en={en_specs}, {locale}={loc_specs})'
+                    )
 
     dicts = {}
     for locale in LOCALES:
@@ -130,17 +133,72 @@ def check_strings_parity(repo_root):
             errors.append(f'missing stringsdict file: {path.relative_to(root)}')
             continue
         try:
-            dicts[locale] = plistlib.loads(path.read_bytes())
+            loaded = plistlib.loads(path.read_bytes())
         except Exception as exc:
             errors.append(f'{path.relative_to(root)}: invalid plist ({exc})')
+            continue
+        if not isinstance(loaded, dict):
+            errors.append(f'{path.relative_to(root)}: root object must be a dict')
+            continue
+        dicts[locale] = loaded
 
-    if len(dicts) == len(LOCALES):
+    if 'en' in dicts:
         en_keys = set(dicts['en'])
-        zh_keys = set(dicts['zh-Hans'])
-        for missing in sorted(en_keys - zh_keys):
-            errors.append(f'zh-Hans.lproj/Localizable.stringsdict: missing key {missing!r}')
-        for missing in sorted(zh_keys - en_keys):
-            errors.append(f'en.lproj/Localizable.stringsdict: missing key {missing!r}')
+        plural_forms = ('zero', 'one', 'two', 'few', 'many', 'other')
+        for locale in LOCALES:
+            if locale == 'en' or locale not in dicts:
+                continue
+            loc_keys = set(dicts[locale])
+            for missing in sorted(en_keys - loc_keys):
+                errors.append(f'{locale}.lproj/Localizable.stringsdict: missing key {missing!r}')
+            for missing in sorted(loc_keys - en_keys):
+                errors.append(f'en.lproj/Localizable.stringsdict: missing key {missing!r} (present in {locale})')
+            for key in sorted(en_keys & loc_keys):
+                en_entry = dicts['en'][key]
+                loc_entry = dicts[locale][key]
+                if not isinstance(en_entry, dict) or not isinstance(loc_entry, dict):
+                    errors.append(f'Localizable.stringsdict key {key!r}: entry must be a dict ({locale})')
+                    continue
+                en_fmt = en_entry.get('NSStringLocalizedFormatKey')
+                loc_fmt = loc_entry.get('NSStringLocalizedFormatKey')
+                if not isinstance(en_fmt, str) or not en_fmt.strip() or en_fmt != loc_fmt:
+                    errors.append(
+                        f'Localizable.stringsdict key {key!r}: invalid or mismatched NSStringLocalizedFormatKey ({locale})'
+                    )
+                for var_name, en_var in en_entry.items():
+                    if var_name == 'NSStringLocalizedFormatKey' or not isinstance(en_var, dict):
+                        continue
+                    loc_var = loc_entry.get(var_name)
+                    if not isinstance(loc_var, dict):
+                        errors.append(f'Localizable.stringsdict key {key!r}: missing variable {var_name!r} ({locale})')
+                        continue
+                    for meta_key in ('NSStringFormatSpecTypeKey', 'NSStringFormatValueTypeKey'):
+                        en_meta = en_var.get(meta_key)
+                        loc_meta = loc_var.get(meta_key)
+                        if not isinstance(en_meta, str) or not en_meta.strip() or en_meta != loc_meta:
+                            errors.append(
+                                f'Localizable.stringsdict key {key!r}: invalid or mismatched {meta_key} ({locale})'
+                            )
+                    en_other = en_var.get('other')
+                    if not isinstance(en_other, str) or not en_other.strip():
+                        errors.append(f'Localizable.stringsdict key {key!r}: missing or empty "other" form (en)')
+                        continue
+                    en_specs = extract_format_specifiers(en_other)
+                    other_val = loc_var.get('other')
+                    if not isinstance(other_val, str) or not other_val.strip():
+                        errors.append(f'Localizable.stringsdict key {key!r}: missing or empty "other" form ({locale})')
+                        continue
+                    for form in plural_forms:
+                        if form not in loc_var:
+                            continue
+                        val = loc_var[form]
+                        if not isinstance(val, str) or not val.strip():
+                            errors.append(f'Localizable.stringsdict key {key!r}: empty "{form}" form ({locale})')
+                            continue
+                        if extract_format_specifiers(val) != en_specs:
+                            errors.append(
+                                f'Localizable.stringsdict key {key!r}: format specifier mismatch in "{form}" ({locale})'
+                            )
 
     return errors
 

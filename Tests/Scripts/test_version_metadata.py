@@ -44,7 +44,7 @@ class VersionMetadataTests(unittest.TestCase):
         self.assertEqual(info['CFBundleShortVersionString'], '9.8.7')
         self.assertEqual(info['CFBundleVersion'], '123')
         self.assertEqual(info['CFBundleDevelopmentRegion'], 'en')
-        self.assertCountEqual(info['CFBundleLocalizations'], ['en', 'zh-Hans'])
+        self.assertCountEqual(info['CFBundleLocalizations'], ['en', 'zh-Hans', 'zh-Hant'])
         self.assertTrue(info['SURequireSignedFeed'])
         self.assertTrue(info['SUVerifyUpdateBeforeExtraction'])
         self.assertFalse(info['SUEnableAutomaticChecks'])

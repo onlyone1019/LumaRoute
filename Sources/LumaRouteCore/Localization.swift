@@ -4,6 +4,7 @@ import os
 public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     case system = "system"
     case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
     case en = "en"
 
     public var id: String { rawValue }
@@ -12,6 +13,7 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .system: return L10n.t("settings.language.system")
         case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
         case .en: return "English"
         }
     }
@@ -33,6 +35,8 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
             defaults.removeObject(forKey: "AppleLanguages")
         case .zhHans:
             defaults.set(["zh-Hans"], forKey: "AppleLanguages")
+        case .zhHant:
+            defaults.set(["zh-Hant"], forKey: "AppleLanguages")
         case .en:
             defaults.set(["en"], forKey: "AppleLanguages")
         }

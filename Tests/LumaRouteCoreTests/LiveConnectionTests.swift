@@ -45,7 +45,7 @@ final class LiveConnectionTests:XCTestCase {
         XCTAssertEqual(resolved[0].metadata.processSource,"局域网设备")
         XCTAssertNil(resolved[0].metadata.process)
         XCTAssertNil(resolved[0].metadata.processPath)
-        for (language, term) in [("en", "LAN"), ("zh-Hans", "局域网")] {
+        for (language, term) in [("en", "LAN"), ("zh-Hans", "局域网"), ("zh-Hant", "區域網路")] {
             L10n.withLanguage(language) { XCTAssertTrue(resolved[0].matches(term)) }
         }
         XCTAssertTrue(resolved[0].matches("192.168.1.88"))

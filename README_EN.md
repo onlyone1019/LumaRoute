@@ -11,6 +11,7 @@
   </p>
   <p>
     <a href="README.md">简体中文</a> ·
+    <a href="#video-walkthrough">Video</a> ·
     <a href="#features">Features</a> ·
     <a href="#screenshots">Screenshots</a> ·
     <a href="#download">Download</a> ·
@@ -27,6 +28,12 @@
 LumaRoute is built natively with **SwiftUI + AppKit**, powered by an isolated **[Mihomo](https://github.com/MetaCubeX/mihomo)** core for proxying and traffic routing. It preserves upstream proxy groups and rules from your subscriptions while adding local overrides, automatic selection strategies, multi-subscription composition, and a native menu bar interface.
 
 > Prebuilt packages are available for both Apple Silicon and Intel Macs, and you can also build from source locally.
+
+## Video Walkthrough
+
+A 90-second walkthrough covering LumaRoute's native macOS UI, menu bar residency, multi-subscription composition, proxy chains, quick routing, and LAN QR sharing (recorded with demo data; Mandarin narration with subtitles):
+
+https://github.com/user-attachments/assets/41a91fdd-2abd-4868-819b-d9f4857d7056
 
 ## Features
 

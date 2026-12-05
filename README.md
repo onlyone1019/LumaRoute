@@ -10,6 +10,7 @@
     <img alt="正式版" src="https://img.shields.io/badge/Status-Stable-34C759" />
   </p>
   <p>
+    <a href="#视频介绍">视频介绍</a> ·
     <a href="#功能一览">功能一览</a> ·
     <a href="#界面展示">界面展示</a> ·
     <a href="#下载安装">下载安装</a> ·
@@ -26,6 +27,12 @@
 LumaRoute 使用 **SwiftUI + AppKit** 构建桌面界面，由独立的 **[Mihomo](https://github.com/MetaCubeX/mihomo)** 内核处理代理与分流。保留订阅提供的策略组和规则，同时提供本地覆盖、自动选择与菜单栏快捷操作。
 
 > 提供 Apple Silicon 和 Intel 安装包，也支持本机自行构建。
+
+## 视频介绍
+
+90 秒速览 LumaRoute 原生界面、菜单栏常驻、多订阅组合、链式代理、快捷分流与局域网扫码共享（使用演示数据录制，建议开启声音观看）：
+
+https://github.com/user-attachments/assets/41a91fdd-2abd-4868-819b-d9f4857d7056
 
 ## 功能一览
 

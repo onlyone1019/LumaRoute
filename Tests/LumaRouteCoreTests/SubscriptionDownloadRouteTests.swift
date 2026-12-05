@@ -46,7 +46,8 @@ import XCTest
         let port = try XCTUnwrap(Int(String(contentsOf:file,encoding:.utf8)))
         let address = "http://127.0.0.1:1/sub/fixture-token"
         do { _ = try await SubscriptionFetcher.fetch(address); XCTFail("unreachable direct endpoint succeeded") } catch let error as SubscriptionError {
-            guard case .download = error else { return XCTFail("Expected a download error, got \(error)") }
+            guard case .download(let reason) = error else { return XCTFail("Expected a download error, got \(error)") }
+            XCTAssertEqual(error.localizedDescription, L10n.f("error.subscription.download", reason))
             XCTAssertFalse(error.localizedDescription.contains("fixture-token"))
         }
         let result = try await SubscriptionFetcher.fetch(address,route:.lumaRoute,localProxyPort:port)

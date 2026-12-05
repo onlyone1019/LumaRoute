@@ -4,10 +4,12 @@ import json
 import re
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-WORK = ROOT / 'work/settings-navigation-diagnosis'
+WORK = ROOT / 'work/settings-navigation-diagnosis-ordered'
 SNAPSHOT = WORK / 'snapshot'
 PRODUCTS = ROOT / '.build/arm64/arm64-apple-macosx/release'
 
@@ -48,6 +50,7 @@ def make_snapshot():
     fixture = (ROOT / 'script/check_live_rules.swift').read_text()
     fixture = replace_once(fixture, 'import LumaRouteCore\n', '''import LumaRouteCore
 import Darwin
+import CoreFoundation
 
 @MainActor enum SettingsNavigationProbe {
     private static var start: UInt64?
@@ -81,10 +84,21 @@ import Darwin
     var light = false''')
     fixture = replace_once(fixture, '        ruleCount=Int(CommandLine.arguments[2]) ?? 2000', '''        ruleCount=Int(CommandLine.arguments[2]) ?? 2000
         wide = CommandLine.arguments.contains("wide")
-        light = CommandLine.arguments.contains("light")''')
+        light = CommandLine.arguments.contains("light")
+        if let observer = CFRunLoopObserverCreateWithHandler(nil,
+            CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue,
+            true, 0, { _, activity in
+                MainActor.assumeIsolated {
+                    SettingsNavigationProbe.mark(activity == .beforeWaiting ? "runloop-idle" : "runloop-wake")
+                }
+            }) {
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes)
+        }''')
     fixture = replace_once(fixture, '''                let start=ContinuousClock.now
                 store.page=page;await settle()
                 let elapsed=milliseconds(start)''', '''                let measuring = page == .settings
+                let marker = folder.appendingPathComponent("settings-round-one")
+                if measuring && round == 1 { try Data().write(to: marker) }
                 if measuring { SettingsNavigationProbe.begin() }
                 let start=ContinuousClock.now
                 store.page=page
@@ -100,6 +114,7 @@ import Darwin
                 let elapsed=milliseconds(start)
                 if measuring {
                     let phases = SettingsNavigationProbe.end()
+                    if round == 1 { try FileManager.default.removeItem(at: marker) }
                     let attached = SettingsNavigationProbe.attachedPage
                     check(attached, "settings page attached before navigation measurement completed")
                     probeResults.append(["round":round, "appearance":store.database.settings.appearance,
@@ -123,20 +138,66 @@ def report(name, output):
     return bool(result['failures'] or warnings)
 
 
+def watch_for_slow_navigation(stop, output):
+    marker = output / 'settings-round-one'
+    progress = output / 'progress.json'
+    while not stop.wait(0.01):
+        try:
+            started_at = marker.stat().st_mtime
+        except FileNotFoundError:
+            continue
+        if time.time() - started_at < 0.19:
+            continue
+        try:
+            pid = str(json.loads(progress.read_text())['pid'])
+        except (OSError, ValueError, KeyError):
+            continue
+        executable = (output / 'LiveRulesCheck.app/Contents/MacOS/LiveRulesCheck').resolve()
+        if not executable.exists():
+            executable = (WORK / 'compiled/LiveRulesCheck.app/Contents/MacOS/LiveRulesCheck').resolve()
+        command = subprocess.run(['ps', '-p', pid, '-o', 'comm='], text=True, capture_output=True)
+        if command.stdout.strip() != str(executable) or not marker.exists():
+            return
+        trace = output / 'slow-settings-stack.txt'
+        delay = (time.time() - started_at) * 1000
+        print(f'SETTINGS_SAMPLE start after {delay:.1f} ms', flush=True)
+        result = subprocess.run(['/usr/bin/sample', pid, '1', '1', '-file', str(trace)],
+                                capture_output=True, text=True, timeout=8)
+        if result.returncode:
+            print(result.stderr, flush=True)
+        elif trace.is_file():
+            lines = trace.read_text(errors='replace').splitlines()
+            start = next((i for i, line in enumerate(lines) if line == 'Call graph:'), 0)
+            print('\n'.join(lines[start:start+180]), flush=True)
+        return
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reuse', action='store_true')
+    parser.add_argument('--sample-slow', action='store_true')
     parser.add_argument('--scenarios', nargs='+', default=['original', 'dark-wide', 'light-narrow', 'light-wide', 'original-repeat'])
     args = parser.parse_args()
     compiled = WORK / 'compiled'
+    failed = False
     if not args.reuse:
         make_snapshot()
-        subprocess.run(['python3', '-B', str(SNAPSHOT / 'script/check_live_rules.py'), '--products', str(PRODUCTS),
-                        '--rows', '6000', '--output', str(compiled)], check=False)
+        stop = threading.Event()
+        watcher = None
+        if args.sample_slow:
+            watcher = threading.Thread(target=watch_for_slow_navigation, args=(stop, compiled), daemon=True)
+            watcher.start()
+        try:
+            subprocess.run(['python3', '-B', str(SNAPSHOT / 'script/check_live_rules.py'), '--products', str(PRODUCTS),
+                            '--rows', '6000', '--output', str(compiled)], check=False)
+        finally:
+            stop.set()
+            if watcher:
+                watcher.join()
         if not (compiled / 'result.json').is_file():
             raise RuntimeError('Instrumented fixture did not complete')
+        failed |= report('first-original', compiled)
     app = compiled / 'LiveRulesCheck.app'
-    failed = False
     for name in args.scenarios:
         assert re.fullmatch(r'[a-z-]+', name), name
         output = WORK / name

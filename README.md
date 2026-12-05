@@ -1,153 +1,140 @@
 <div align="center">
-  <img src="Resources/AppIcon/LumaRoute-icon.png" alt="LumaRoute 图标" width="112" />
+  <img src="Resources/AppIcon/LumaRoute-icon.png" alt="LumaRoute Icon" width="112" />
   <h1>LumaRoute</h1>
-  <p><strong>为 macOS 打造的原生代理管理工具</strong></p>
-  <p>订阅、节点、分流与网络接管，在一个轻巧的桌面应用里完成。</p>
+  <p><strong>A native proxy manager built for macOS</strong></p>
+  <p>Subscriptions, nodes, traffic routing, and system takeover in one lightweight native desktop app.</p>
   <p>
-    <img alt="macOS 14 或更新版本" src="https://img.shields.io/badge/macOS-14%2B-111827?logo=apple&amp;logoColor=white" />
-    <img alt="SwiftUI 原生界面" src="https://img.shields.io/badge/UI-SwiftUI-F05138?logo=swift&amp;logoColor=white" />
-    <img alt="Mihomo 内核" src="https://img.shields.io/badge/Core-Mihomo-0A84FF" />
-    <img alt="正式版" src="https://img.shields.io/badge/Status-Stable-34C759" />
+    <img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-111827?logo=apple&amp;logoColor=white" />
+    <img alt="Native SwiftUI Interface" src="https://img.shields.io/badge/UI-SwiftUI-F05138?logo=swift&amp;logoColor=white" />
+    <img alt="Mihomo Core" src="https://img.shields.io/badge/Core-Mihomo-0A84FF" />
+    <img alt="English and Simplified Chinese" src="https://img.shields.io/badge/Languages-EN%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-5856D6" />
+    <img alt="Stable Release" src="https://img.shields.io/badge/Status-Stable-34C759" />
   </p>
   <p>
-    <a href="#视频介绍">视频介绍</a> ·
-    <a href="#功能一览">功能一览</a> ·
-    <a href="#界面展示">界面展示</a> ·
-    <a href="#下载安装">下载安装</a> ·
-    <a href="#构建与安装">源码构建</a> ·
-    <a href="#快速上手">快速上手</a> ·
-    <a href="#常见问题">常见问题</a>
+    <strong>English</strong> ·
+    <a href="README_ZH.md">简体中文</a> ·
+    <a href="#video-walkthrough">Video</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#download">Download</a> ·
+    <a href="#build-from-source">Build from Source</a> ·
+    <a href="#quick-start">Quick Start</a> ·
+    <a href="#faq">FAQ</a>
   </p>
 </div>
 
 <br />
 
-<img src="docs/images/overview.png" alt="LumaRoute 概览：连接状态、当前节点和流量趋势，使用演示数据" width="100%" />
+<img src="docs/images/en/overview.png" alt="LumaRoute Overview: connection status, active node, and traffic graph using demo data" width="100%" />
 
-LumaRoute 使用 **SwiftUI + AppKit** 构建桌面界面，由独立的 **[Mihomo](https://github.com/MetaCubeX/mihomo)** 内核处理代理与分流。保留订阅提供的策略组和规则，同时提供本地覆盖、自动选择与菜单栏快捷操作。
+LumaRoute is built natively with **SwiftUI + AppKit**, powered by an isolated **[Mihomo](https://github.com/MetaCubeX/mihomo)** core for proxying and traffic routing. It preserves upstream proxy groups and rules from your subscriptions while adding local overrides, automatic selection strategies, multi-subscription composition, and a native menu bar interface.
 
-> 提供 Apple Silicon 和 Intel 安装包，也支持本机自行构建。
+> Prebuilt packages are available for both Apple Silicon and Intel Macs, and you can also build from source locally.
 
-## 视频介绍
+## Video Walkthrough
 
-90 秒速览 LumaRoute 原生界面、菜单栏常驻、多订阅组合、链式代理、快捷分流与局域网扫码共享（使用演示数据录制，建议开启声音观看）：
+A 90-second walkthrough covering LumaRoute's native macOS UI, menu bar residency, multi-subscription composition, proxy chains, quick routing, and LAN QR sharing (recorded with demo data; Mandarin narration with subtitles):
 
 https://github.com/user-attachments/assets/41a91fdd-2abd-4868-819b-d9f4857d7056
 
-## 功能一览
+## Features
 
-| 功能 | 支持内容 |
+| Area | Capabilities |
 | --- | --- |
-| **订阅管理** | 链接、文件与拖放导入；支持 YAML、URI 和 Base64 节点配置；多配置切换、手动及定时更新 |
-| **订阅兼容** | 每个订阅独立设置 User-Agent；区分网络、HTTP、格式及内核校验错误；失败保留上次可用配置 |
-| **多订阅组合** | 合并去重多个订阅与节点源，仅暴露单一可见策略组 `主代理`（内置自动故障转移、自动最低延迟与国内直连分流） |
-| **节点与策略组** | 单订阅保留原分组名称、顺序与引用；节点切换、分组测速、批量测速、地区筛选与延迟排序 |
-| **链式代理** | 支持自动故障转移前置、指定订阅前置或手动前置节点，搭配落地节点创建独立链路出口并支持完整链路测速 |
-| **局域网共享** | 可将混合代理端口共享给私网设备，强制用户名密码认证；默认关闭，控制接口仍仅监听本机 |
-| **自动切换** | 保持订阅策略、最低延迟选择、故障转移；按订阅保存本地策略，支持恢复自动选择 |
-| **规则订阅** | 内置 Loyalsoldier 的 13 个规则集；选择目标策略组、匹配优先级与更新周期；失败保留旧规则 |
-| **自定义规则** | 域名、域名后缀、关键词、IPv4 / IPv6 网段、GEOIP 与 GEOSITE；支持排序、撤销与应用 |
-| **快捷与应用分流** | 从连接右键选择出口；可选择应用，按进程名称或完整路径分流；连接详情显示命中规则、来源订阅和节点 |
-| **网络诊断** | 检查控制接口、代理端口、系统代理、TUN 状态、DNS 和真实出口访问；可取消，不修改配置 |
-| **更新变化** | 显示订阅节点及策略组增删、节点参数变化，提示原选中节点被移除 |
-| **系统代理与 TUN** | 独立开关；可配置协议栈、路由、DNS、MTU、IPv6 与局域网排除 |
-| **连接与日志** | 按进程、目标、协议和策略筛选连接；关闭单条或全部连接；搜索日志、暂停及导出诊断 |
-| **菜单栏常驻** | 原生级联菜单、节点切换、双行实时速率、测速、系统代理与 TUN 快捷操作 |
-| **维护与恢复** | 内核和 GEO 数据更新、校验与回退；本地备份、恢复与后台服务安装后自动刷新 |
-| **应用内更新（开发版）** | 接入 Sparkle；手动检查、下载、签名校验、安装并自动重新启动，保留配置与原有网络开关 |
+| **Subscriptions** | Import via URL, file, or drag-and-drop; supports YAML, URI, and Base64 node lists; switch between multiple profiles with manual and scheduled updates |
+| **Subscription Compatibility** | Per-subscription custom `User-Agent` and download route (Direct / System Proxy / LumaRoute); classifies network, HTTP, format, and core validation errors; retains the last working config on failure |
+| **Multi-Subscription Composition** | Merge and deduplicate 2–16 subscriptions and node sources into a single visible proxy group `Main Proxy` (with built-in auto-fallback, lowest-latency auto-select, and LAN/China direct routing) |
+| **Nodes & Proxy Groups** | Single-subscription mode preserves original group names, order, and nested references; node switching, per-group & batch latency testing, region filtering, and latency sorting |
+| **Proxy Chains** | Combine auto-fallback upstream, subscription upstream, or manual upstream with a landing node (including pasted `socks5://` / `socks5h://` links) to create dedicated chained exits with end-to-end latency tests |
+| **LAN Sharing** | Optionally share the mixed proxy port with private LAN devices with mandatory username/password authentication; off by default while keeping the controller API bound to localhost |
+| **Auto-Selection** | Keep upstream strategy, lowest-latency auto-select, or fallback; per-subscription local overrides with one-click restore to automatic selection |
+| **Rule Subscriptions** | Built-in support for 13 [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules) rule sets; configurable target group, precedence, and refresh interval; preserves cached rules on failure |
+| **Custom Rules** | Domain, domain suffix, keyword, IPv4/IPv6 CIDR, `GEOIP`, and `GEOSITE`; reordering, undo, and transactional apply |
+| **Quick & App Routing** | Create rules directly from right-clicking live connections or selecting an app by process name / full path; connection details show matched rule, source subscription, and active node |
+| **Network Diagnostics** | Inspect controller API, proxy port, system proxy, TUN status, DNS, and real outbound connectivity; cancellable and read-only |
+| **Update Diffs** | Highlight added/removed nodes and groups, parameter changes, and warn when a previously selected node disappears |
+| **System Proxy & TUN** | Independent toggles; configurable stack, routing, DNS, MTU, IPv6, and LAN bypass |
+| **Connections & Logs** | Filter live connections by process, destination, protocol, or policy; close individual or all connections; search, pause, and export redacted diagnostic logs |
+| **Menu Bar Residency** | Native cascading menu, quick node switching, two-line real-time throughput display, latency testing, and System Proxy / TUN toggles |
+| **Bilingual UI (EN / 简体中文)** | Native English and Simplified Chinese interfaces; follows macOS system language by default (with English fallback) and supports in-app language switching in Settings → General |
+| **Maintenance & Recovery** | Core and GEO data updates with verification and rollback; local SQLite backup/restore; automatic service sync after privileged helper installation |
+| **In-App Updates** | Powered by Sparkle; manual update check, download, EdDSA & code signature verification, install, and automatic relaunch while preserving settings and network state |
 
-## 界面展示
+## Screenshots
 
-以下为使用演示数据的真实应用截图。
+Screenshots below are captured from the running app using demo data (both English and Simplified Chinese UIs are supported).
 
 <table>
   <tr>
-    <td width="50%"><strong>订阅管理</strong><br /><img src="docs/images/subscriptions.png" alt="订阅管理演示：多配置、额度与更新状态" /></td>
-    <td width="50%"><strong>代理与策略组</strong><br /><img src="docs/images/proxies.png" alt="代理页演示：分组、节点选择与测速入口" /></td>
+    <td width="50%"><strong>Subscriptions</strong><br /><img src="docs/images/en/subscriptions.png" alt="Subscriptions view with multiple profiles, quota, and refresh status" /></td>
+    <td width="50%"><strong>Proxies &amp; Groups</strong><br /><img src="docs/images/en/proxies.png" alt="Proxies view with groups, node selection, and latency testing" /></td>
   </tr>
   <tr>
-    <td><strong>规则订阅</strong><br /><img src="docs/images/rule-subscriptions.png" alt="规则订阅演示：规则集、策略映射和更新周期" /></td>
-    <td><strong>系统代理与 TUN</strong><br /><img src="docs/images/tun-settings.png" alt="网络设置演示：系统代理、TUN、协议栈与 DNS" /></td>
+    <td><strong>Rule Subscriptions</strong><br /><img src="docs/images/en/rule-subscriptions.png" alt="Rule subscriptions view with rule sets, target mapping, and refresh intervals" /></td>
+    <td><strong>System Proxy &amp; TUN</strong><br /><img src="docs/images/en/tun-settings.png" alt="Network settings view for System Proxy, TUN, stack, and DNS" /></td>
   </tr>
   <tr>
-    <td><strong>连接查看器</strong><br /><img src="docs/images/connections.png" alt="连接页演示：进程、目标、策略、流量和连接详情" /></td>
-    <td><strong>运行日志</strong><br /><img src="docs/images/logs.png" alt="日志页演示：级别、来源、搜索与诊断导出" /></td>
+    <td><strong>Connections</strong><br /><img src="docs/images/en/connections.png" alt="Connections view showing process, destination, policy, traffic, and details" /></td>
+    <td><strong>Logs</strong><br /><img src="docs/images/en/logs.png" alt="Logs view with level, source, search, and diagnostic export" /></td>
   </tr>
 </table>
 
 <details>
-  <summary>查看自定义规则界面</summary>
+  <summary>View Custom Rules Screenshot</summary>
   <br />
-  <img src="docs/images/custom-rules.png" alt="自定义规则演示：类型、匹配内容、目标策略与执行顺序" width="100%" />
+  <img src="docs/images/en/custom-rules.png" alt="Custom rules view showing match type, payload, target policy, and evaluation order" width="100%" />
 </details>
 
-## 下载安装
+## Download
 
-安装包已包含极简多订阅组合：在“订阅 → 组合订阅”勾选 2 至 16 个来源并启用后，代理页与菜单栏仅展示单一可见策略组 `主代理`（内置自动故障转移、自动最低延迟与去重节点，默认自带局域网/国内直连分流），可在“规则”页通过自定义规则或规则订阅精细分流，并在组合内配置带自动故障转移前置的链式代理。普通订阅的“启用”按钮仍可直接切回单订阅模式。
+**Current Stable Release: [v0.1.32 · Build 62](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.32)** · macOS 14+ · Apple Silicon / Intel
 
-同时提供“连接 → 右键创建分流”、“规则 → 应用分流”、“概览 → 网络诊断”和订阅更新变化详情。按应用分流需规则模式和具备进程识别权限的后台服务；应用使用辅助进程联网时，优先从实际连接创建规则。详见 [快捷分流与诊断验收记录](docs/guides/routing-tools.md)。
+> **Upgrade note:** Upgrading from Build 21 or later preserves your existing SQLite database. Upgrading from Build 20 or earlier does not migrate legacy JSON, subscription files, or Keychain entries; re-add your subscriptions (old files remain untouched).
 
-**当前正式版：[0.1.32 · Build 62](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.32)** · macOS 14+ · Apple Silicon / Intel
-
-**从 Build 21 及以后版本更新，保留现有 SQLite 业务数据；从 Build 20 或更早版本更新不自动迁移旧 JSON、订阅文件或钥匙串数据，需重新添加订阅，旧文件原样保留。**
-
-| 下载 | 安装方式 |
+| Artifact | Installation |
 | --- | --- |
-| [Apple Silicon · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.dmg) | M 系列 Mac；打开后安装到应用程序 |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.zip) | M 系列 Mac；解压后放入“应用程序” |
-| [Intel · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.dmg) | Intel Mac；解压后放入“应用程序” |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
-| [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/SHA256SUMS.txt) | 核对下载文件的完整性 |
+| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
+| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
+| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/SHA256SUMS.txt) | Verify download integrity |
 
-更新旧版前先关闭系统代理与 TUN，再退出并在原安装位置替换应用。重新打开后会自动判断服务是否需要同步，点击“完成更新”并在 macOS 授权窗口确认即可。安装包包含内核、GEO 数据与后台服务资源，无需另外下载编译工具。
+Before replacing an older version manually, turn off System Proxy and TUN, quit LumaRoute, and replace the app in its original location. On relaunch, LumaRoute detects whether the background helper needs to sync—click **Complete Update** and confirm in the macOS authorization dialog. Packages bundle the Mihomo core, GEO data, and helper resources with no extra build tools required.
 
-0.1.32 自定义规则新增单层可折叠分组（文件夹）：支持整组三态启停、批量切换目标策略、组内独立策略与私有类型拖拽移入/移出，并联动应用分流徽标及连接/应用新建分流弹窗的分组选择。
+### Recent Highlights
 
-0.1.31 区分局域网共享设备连接展示为「局域网 (IP)」并跳过本机扫描；修复深色切回跟随系统卡死、优化设置页暗色渲染，并批量修复切核回滚、备份导出、节点筛选与交互边界问题。
+- **0.1.32**: Added single-level collapsible custom rule groups (folders) with tri-state toggles, group-level batch target updates, independent per-rule targets, private-`UTType` drag-and-drop organization, group search, and group integration in App Routing and Create Rule sheets.
+- **0.1.31**: Identified LAN-shared client traffic as `局域网 (IP)` and skipped local PID scans; fixed Dark-to-System appearance sticking and optimized Settings dark-mode rendering; resolved core-switch rollback, atomic external backups, proxy filtering, and UI validation edge cases.
+- **0.1.30**: Polished macOS HIG consistency across action pull-down menus (`LumaActionMenu`), masked LAN passwords, unified Rules header actions & destructive confirmations, inspector close buttons, sheet alignment, and added an automated UI HIG gate (`script/check_ui_hig.py`) wired into pre-commit.
+- **0.1.29**: Decluttered the LAN sharing row and QR modal (removed raw Base64 text and merged controls) and tightened verbose UI copy across Settings, Rules, and Overview.
+- **0.1.28**: Fixed LAN QR sheet segmented picker label wrapping and removed localized thousands separators from displayed proxy ports.
+- **0.1.27**: Upgraded LAN sharing with `.local` Bonjour hostname toggle, one-click Shadowrocket / generic SOCKS5 (Karing, Stash, Loon, v2rayNG, NekoBox) / Surge / HTTP copy links, and native QR code import for iPhone and Android.
+- **0.1.26**: Comprehensive UX polish across onboarding, single-click node switching, dynamic region filtering, searchable chain node pickers, streamlined Settings with immediate toggles and LAN IP copy, cleaner menu bar, quick rule presets with proxy fallback, connection pause, auto-summary diagnostics, auto-pause core updates, and custom backup export folder.
+- **0.1.25**: Unified multi-subscription composition into a single visible group `主代理` with auto-fallback, auto-lowest-latency, and manual selection, plus streamlined proxy chain upstream options.
+- **0.1.24**: Fixed DNS rule-set compatibility in single-group mode and ensured single-subscription refresh also refreshes HTTP node sources.
+- **0.1.23**: Introduced simplified single-group multi-subscription composition.
+- **0.1.22**: Added direct pasting of `socks5h://` and `socks5://` links as local nodes usable as chain landing exits.
+- **0.1.8**: Integrated Sparkle in-app updates (manual check, signature verification, automatic install & restart). See [In-App Updates Guide (zh-CN)](docs/guides/app-updates.md).
 
-0.1.30 统一动作下拉菜单、局域网密码默认掩码、规则页主按钮与删除确认、详情栏关闭按钮及多项 macOS HIG 视觉细节，并新增自动化 UI 门禁。
+> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. Intel (`x86_64`) builds are verified via Rosetta on Apple Silicon and have not yet undergone native Intel hardware verification. Full details in [v0.1.32 Release Notes (zh-CN)](docs/releases/v0.1.32.md).
 
-0.1.29 精简局域网共享与扫码弹窗布局，压缩设置页、规则页和概览页的冗余说明文案。
+## Build from Source
 
-0.1.28 修复局域网共享二维码弹窗标签挤压换行和端口显示千分位逗号的问题。
+### Prerequisites
 
-0.1.27 升级局域网共享：支持 `.local` 固定域名与当前 IP 一键切换、小火箭 / 通用 SOCKS5 / Surge / HTTP 多格式一键复制，以及原生二维码扫码导入（适配 iPhone 与安卓）。
+- **Runtime**: macOS 14 or later (source build host must meet the required Xcode 27 OS requirement).
+- **Full Xcode 27 toolchain** with **macOS 27.0 or 27.2 SDK** (including SwiftUI macro plugins). All targets (`LumaRoute`, `LumaRouteCore`, `LumaRouteHelper`, `LumaRouteCLI`, and tests) compile in **Swift 6 language mode** while targeting macOS 14.0+.
+- **Python 3** for fetching/verifying the pinned Mihomo core and orchestrating offline GEO data rebuilds.
+- **Go 1.26.5 or later** for building the offline node-source decoder (`LumaRouteNodeSource`) and rebuilding GEO data. Prebuilt app users do not need Go.
+- Internet access is needed on the first build to fetch Swift/Go dependencies, the pinned Mihomo core, and separately distributed GEO assets.
 
-0.1.26 全面优化日常使用体验：统一单击切换节点与动态地区筛选、重整设置页与局域网 IP 展示、精简菜单栏、新增规则预设与连接暂停刷新、诊断自动总结、内核自动暂退更新及备份自选目录导出。
-
-0.1.25 将两种多订阅组合统一为「主代理」，支持自动故障转移、自动最低延迟和手选出口。
-
-0.1.24 修复单组模式下的 DNS 规则集兼容问题。订阅页的单条「更新」会同步刷新该订阅的 HTTP 节点源。
-
-0.1.23 新增多订阅「单组模式」。在「订阅 → 组合订阅」选择单组模式并启用后，菜单栏与代理页只显示「聚合节点」。选定出口后，新连接统一走该出口。
-
-0.1.22 支持在「订阅 → 添加订阅」直接粘贴 `socks5h://` 或 `socks5://` 链接。导入为本地节点后，可与机场订阅组合并设为链路落地。
-
-0.1.8 已接入应用内更新：在原有“检查更新”入口下载新版，完成后选择“安装并重新启动”，应用会自动退出、替换并重新打开，保留订阅、规则、节点选择和外观设置。下载期间继续使用；安装时短暂暂停代理，重启后按更新前的状态恢复。后台服务绑定构建，重启后可能弹出管理员授权；取消后可通过原有“完成更新”入口重试。第一版仅手动检查更新，不自动下载或安装。0.1.7 及更早版本首次迁移仍需手动安装一次；已安装带 Sparkle 版本的用户可直接检查更新。发布流程见 [应用内更新说明](docs/guides/app-updates.md)。
-
-这是未公证的本地签名安装包，下载后可能被 macOS 阻止。确认来源后，可在“系统设置 → 隐私与安全性”按系统提示手动允许打开；系统仍不允许时，可使用下面的源码构建方式。完整说明见 [0.1.32 发布说明](docs/releases/v0.1.32.md)。
-
-请按芯片架构选择安装包：M 系列使用 `arm64`，Intel 使用 `x86_64`。Intel 包在 Apple Silicon 上通过 Rosetta 验证，尚未完成 Intel 真机验收。
-
-## 构建与安装
-
-### 环境要求
-
-- **应用运行需要 macOS 14 或更新版本**；源码构建主机需满足所用 Xcode 27 的系统要求。
-- **完整 Xcode 27 工具链和 macOS 27.0 或 27.2 SDK**，包含 SwiftUI 宏插件。应用、Core、Helper、CLI 和测试 target 均使用 Swift 6 语言模式；最低运行系统仍为 macOS 14。
-- **Python 3**，用于取得和校验官方内核、调度 GEO 数据离线重建。
-- **Go 1.26.5 或更新版本**，用于构建节点源解码器和离线重建 GEO 数据。安装包用户无需安装 Go。
-- 首次构建需联网获取 Swift、Go 依赖、Mihomo 内核和独立 GEO 附件。GEO 数据使用附件中的固定输入离线重建。
-
-脚本根据本机架构选择 `arm64` 或 `x86_64` 内核。现有运行验收在 Apple Silicon Mac 上完成。
-
-安装完整 Xcode 并完成首次启动。默认使用 `/Applications/Xcode.app`；如安装在其他位置，为当前终端指定开发目录：
+If Xcode is installed outside `/Applications/Xcode.app`, point `DEVELOPER_DIR` to it:
 
 ```sh
 export DEVELOPER_DIR="/path/to/Xcode.app/Contents/Developer"
 ```
 
-### 从源码构建
+### Build Steps
 
 ```sh
 git clone https://github.com/onlyone1019/LumaRoute.git
@@ -155,270 +142,175 @@ cd LumaRoute
 ./script/build_and_run.sh --build-only
 ```
 
-构建脚本会下载并校验依赖、准备 GEO 数据，完成 Release 构建和本地 ad-hoc 签名。私有仓库需提供 `GH_TOKEN` 或本地 GEO 附件，见 [GEO 独立分发说明](Resources/GeoData/README.md)。生成的应用位于：
+The build script downloads and verifies pinned dependencies, prepares GEO data, builds the Release bundle, and applies local ad-hoc signing. (For private forks/mirrors, provide `GH_TOKEN` or local GEO assets; see [GEO Distribution Guide (zh-CN)](Resources/GeoData/README.md).) The resulting app bundle is at:
 
 ```text
 dist/LumaRoute.app
 ```
 
-如需构建后直接启动，可运行 `./script/build_and_run.sh`。该命令会先退出已运行的 LumaRoute；只构建时使用 `--build-only`。
+Run `./script/build_and_run.sh` without `--build-only` to quit any running instance and launch the newly built app.
 
-指定 Intel 架构构建和打包（使用独立的编译目录和应用包）：
+To build and package for Intel (`x86_64`) into an isolated build directory:
 
 ```sh
 LUMAROUTE_ARCH=x86_64 ./script/build_and_run.sh --build-only
 ./script/package_release.sh dist/x86_64/LumaRoute.app
 ```
 
-应用位于 `dist/x86_64/LumaRoute.app`，安装包位于 `dist/releases/<版本标签>/`。同一版本的校验文件包含两种架构已生成的 DMG 和 ZIP；在 Apple Silicon 上运行 Intel 产物需安装 Rosetta。
+### Install & Background Service
 
-### 安装到“应用程序”
+1. Quit any running version of LumaRoute.
+2. Move `dist/LumaRoute.app` to `/Applications/LumaRoute.app` and launch it from Applications.
+3. To enable System Proxy or TUN, click **Enable Network Features** (or toggle System Proxy / TUN directly) and confirm in the **macOS administrator authorization dialog**. Your password is never given to the app, and LumaRoute automatically syncs and connects to the privileged helper without Terminal commands or app restarts.
 
-1. 退出正在运行的旧版 LumaRoute。
-2. 在 Finder 中打开项目的 `dist` 文件夹，将 `LumaRoute.app` 拖到“应用程序”，安装路径为 `/Applications/LumaRoute.app`。
-3. 从“应用程序”启动 LumaRoute。
-4. 如需系统代理或 TUN，按下面的步骤安装后台服务。
-
-**先确定应用安装位置，再安装后台服务。** 不要直接修改已经安装的 `.app` 内部文件；重新构建后，使用新应用包整体替换。
-
-应用以普通应用身份启动，主窗口打开或最小化时保留 Dock 图标，关闭全部主窗口后隐藏；可从菜单栏重新打开控制台。更新时继续替换 `/Applications/LumaRoute.app`，无需额外创建 `LumaRoute` 文件夹。
-
-### 安装后台服务
-
-系统代理与 TUN 由独立的管理员后台服务管理：
-
-以下流程适用于 Build 19 及以后版本：
-
-1. 首次使用时，点击“启用网络功能”，或直接开启系统代理 / TUN。更新应用后如需要同步，点击自动出现的“完成更新”。
-2. 在 **macOS 管理员授权窗口**中完成授权，密码不会交给应用。
-3. 应用自动同步并连接后台服务，无需打开 Terminal、重启应用或手动“重新检查”。从网络开关进入授权时，完成后会继续应用刚才选择的开关状态。
-
-取消授权后可稍后重试。需要手动同步时，可用 **设置 → 网络 → 管理服务 → 重新同步服务**；当前接管会先暂停，完成后恢复原设置。旧版的 `.command` 安装脚本仍随包提供，作为兼容入口。
-
-安装器本身不会开启网络接管。后台服务仍绑定具体构建；替换或重新编译应用后可能需要一次授权同步，同一已授权版本正常重开不会重复安装。Build 21 起业务数据及密钥保存在本机 SQLite 数据库，不再访问钥匙串。详见 [Build 19 授权流程验收](docs/guides/service-setup.md)。
+**Choose the final installation path before installing the background service.** Do not edit files inside an installed `.app` bundle; replace the entire `.app` when updating.
 
 <details>
-  <summary>高级构建选项</summary>
+  <summary>Advanced Build Options</summary>
 
-指定另一份已安装的受支持 macOS SDK（27.0 / 27.2）：
+Pin a specific supported macOS SDK (`27.0` or `27.2`):
 
 ```sh
 LUMAROUTE_SDK="/path/to/MacOSX27.2.sdk" ./script/build_and_run.sh --build-only
 ```
 
-构建与验证脚本共同使用 `script/build_environment.sh`，默认选择当前完整 Xcode 的 macOS SDK（仅接受 27.0 / 27.2），将 `SDKROOT` 和 `--sdk` 固定为同一份 SDK，并检查最终可执行文件使用受支持的 SDK、最低版本为 14.0。其他 SDK 版本或缺少 SwiftUI 宏插件时直接报错，不退回旧 SDK，也不修改全局 Xcode 配置。
-
-如已准备好有效的 Developer ID 身份，可指定签名身份：
+Sign with your own Developer ID identity (selects signing identity only; does not perform notarization):
 
 ```sh
-LUMAROUTE_SIGNING_IDENTITY='Developer ID Application: 你的身份' \
+LUMAROUTE_SIGNING_IDENTITY='Developer ID Application: Your Identity' \
   ./script/build_and_run.sh --build-only
 ```
 
-该选项仅选择代码签名身份，**不代表已自动完成公证或具备分发条件**。
-
 </details>
 
-## 快速上手
+## Quick Start
 
-### 1. 导入订阅
+1. **Import Subscriptions**: Open **Subscriptions → Add Subscription** to import a URL, paste a `socks5://` / `socks5h://` node link, import a local file, or drag-and-drop a config file. Each subscription can specify its own `User-Agent` and download route (Direct / System Proxy / LumaRoute). Click **Enable** to activate a single profile, or use **Compose** to combine 2–16 sources under `Main Proxy`.
+2. **Select Nodes, Auto-Strategies, or Proxy Chains**: In **Proxies**, switch nodes, run latency tests, or change a group's strategy (Keep Subscription / Lowest Latency / Fallback). Create chained exits under **Proxies → Proxy Chains** (or inside the composition editor) and route to them via custom rules, app rules, rule subscriptions, or `Main Proxy`. See [Proxy Chains Guide (zh-CN)](docs/guides/proxy-chains.md).
+3. **Enable Traffic Takeover**: Toggle **System Proxy** and/or **TUN Mode** from Overview, Network Settings, or the menu bar. Default ports are **19790** (mixed proxy) and **19791** (localhost-only controller API), configurable in **Settings → General**. Closing the main window keeps LumaRoute active in the menu bar; quitting stops its managed core and restores network settings owned by LumaRoute.
+4. **Add Rule Subscriptions & Custom Rules**: In **Rules**, add optional [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules) sets or custom rules. By default, rule subscriptions supplement your subscription's original rules without overwriting the upstream file:
+   ```text
+   Custom Rules → Priority Rule Subscriptions → Upstream Rules → Supplemental Rule Subscriptions → Upstream Fallback
+   ```
+   See [Rule Subscriptions Guide (zh-CN)](docs/guides/rule-subscriptions.md) and [Quick & App Routing Guide (zh-CN)](docs/guides/routing-tools.md).
+5. **Inspect Connections, Logs & Backups**: Monitor or close live connections in **Connections**, filter/export redacted diagnostics in **Logs**, and manage backups, core/GEO updates, or app updates under **Settings → Updates & Backups**.
 
-在 **订阅 → 添加订阅** 中填写名称和链接；也可以导入文件，或把配置文件拖到订阅页导入。
+### Keyboard Shortcuts
 
-- 订阅链接保存在本机 SQLite 数据库中。
-- 添加订阅时可直接粘贴 SOCKS5 链接，应用会将其保存为本地节点。可与其他订阅组合，用作链路落地。普通备份会包含该节点的认证信息。
-- 默认使用 Clash Meta 兼容 User-Agent；可为每个订阅单独指定。
-- 已有订阅可在 **更多 → 订阅设置** 中修改或恢复默认 User-Agent。
-- 可在添加订阅或订阅设置中选择 **直连 / 系统代理 / LumaRoute 代理**，下载方式按订阅保存，手动和自动更新沿用。VPS 订阅直连超时时，可通过现有代理客户端的系统代理下载；使用 LumaRoute 下载需先启用可用配置。
-- 导入、更新会经过格式与内核校验；失败时显示原因并保留已有可用配置。
-
-导入成功后，点击该配置的 **启用**。
-
-### 2. 选择节点或自动策略
-
-打开 **代理**，展开策略组，选择节点并使用，或进行延迟测速。应用保留机场的分组名称、候选项与组间引用。
-
-在分组的策略设置中，可选择：
-
-| 策略 | 行为 |
+| Shortcut | Action |
 | --- | --- |
-| 保持订阅策略 | 沿用机场配置中的选择方式 |
-| 自动选择最低延迟 | 根据测速结果自动选择候选节点 |
-| 故障转移 | 按候选顺序选择可用节点 |
+| `⌘N` | Add Subscription |
+| `⌘⇧P` | Connect / Pause |
+| `⌘D` | Open Dashboard from Menu Bar |
+| `⌘T` | Run Latency Test from Menu Bar |
+| `⌘Q` | Quit LumaRoute |
 
-自动组手动选择节点后会进入固定状态；点击 **恢复自动** 可交回自动策略。
-
-打开 **代理 → 链式代理 → 新建链路**（或在多订阅组合编辑器内新建链路），选择自动故障转移、前置订阅或具体代理节点作前置，再选择一个代理节点作落地。保存后，可在自定义规则、应用分流或规则订阅中选择“链式 · 链路名称”。目标网站看到的是落地节点的出口 IP；在组合模式下 `主代理`（以及全局模式）也可直接选择该链路，单订阅全局模式可在 `GLOBAL` 中选择。
-
-链路按当前配置保存，订阅刷新后继续生效，原节点仍可单独使用。前置和落地来自不同订阅时，先创建并启用组合订阅。修改或移除被引用的节点后需重新选择；分流规则正在使用的链路须先修改对应规则，再停用、删除或改名。配置和验证说明见 [链式代理验收记录](docs/guides/proxy-chains.md)。
-
-### 3. 开启网络接管
-
-后台服务安装完成后，在概览、网络设置或菜单栏开启：
-
-- **系统代理**：供遵循 macOS 系统代理设置的应用使用。
-- **TUN 模式**：接管未使用系统代理的应用流量，可进一步配置路由与 DNS。
-
-默认混合代理端口为 **19790**，控制端口为 **19791**，控制接口仅监听本机。端口可在 **设置 → 通用** 中调整；多个代理工具同时运行时，请使用不同端口，并确定由哪个工具接管系统代理。
-
-关闭窗口后，LumaRoute 继续在菜单栏运行；退出应用会停止其管理的内核并恢复属于自己的网络设置。
-
-### 4. 添加规则订阅
-
-打开 **规则 → 规则订阅 → 添加规则订阅**，选择 [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules) 的规则集，再选择直连、拦截或当前机场的策略组。
-
-默认使用“补充机场规则”，执行顺序为：
-
-```text
-自定义规则 → 优先规则订阅 → 机场原规则 → 补充规则订阅 → 机场兜底
-```
-
-**机场已经匹配的分流优先保留，原始订阅文件不改写。** 若需要广告拦截等先于机场规则匹配，可主动选择“优先于机场规则”，界面会说明覆盖影响。
-
-- 每条规则订阅绑定当前机场配置，切换机场时分别管理。
-- 默认每 24 小时自动更新，可修改周期或关闭自动更新。
-- 应用运行且内核就绪时执行到期更新；退出、休眠期间不执行，恢复后补做。
-- 下载或加载失败保留旧规则；目标策略组失效时暂停对应规则订阅并提示。
-
-更多说明见 [规则订阅文档](docs/guides/rule-subscriptions.md)。
-
-### 5. 查看连接、日志与备份
-
-在 **连接** 页查看请求的进程、目标、代理链和命中规则，关闭选中连接或全部连接；在 **日志** 页搜索、暂停或导出诊断信息。
-
-在 **设置 → 更新与备份** 中创建本地备份、恢复配置，或维护内核与 GEO 数据。更新内核前需关闭系统代理与 TUN。
-
-在同一页面的 **LumaRoute → 检查更新**，或应用菜单的 **检查更新…** 中查询应用正式版。发现新版后可查看更新说明、下载适合本机架构的安装包，再按原安装位置替换应用。
-
-### 快捷键
-
-| 快捷键 | 操作 |
-| --- | --- |
-| `⌘N` | 添加订阅 |
-| `⌘⇧P` | 连接 / 暂停连接 |
-| `⌘D` | 从菜单栏打开控制台 |
-| `⌘T` | 从菜单栏发起延迟测速 |
-| `⌘Q` | 退出应用 |
-
-## 常见问题
+## FAQ
 
 <details>
-  <summary><strong>自己使用也需要购买签名证书吗？</strong></summary>
+  <summary><strong>Do I need a paid Apple Developer certificate to build and use LumaRoute locally?</strong></summary>
 
-不需要。默认构建使用免费的本地 ad-hoc 签名，用于本机运行和后台服务身份校验。向其他用户分发时的 Developer ID 签名与公证，需要另行准备。
+No. Local builds use free ad-hoc signing for running the app and verifying the privileged helper identity. A Developer ID certificate and notarization are only needed for public Gatekeeper-trusted distribution.
 
 </details>
 
 <details>
-  <summary><strong>为什么重新构建后需要更新后台服务？</strong></summary>
+  <summary><strong>Why does rebuilding require syncing the background service again?</strong></summary>
 
-本机服务保存 root-owned 应用快照，精确匹配构建身份，防止其他程序冒用权限。新构建的身份发生变化，所以需要通过“管理服务”重新安装同步。只移动未修改的应用包不会改变构建身份。
-
-</details>
-
-<details>
-  <summary><strong>订阅在其他客户端能导入，这里却失败怎么办？</strong></summary>
-
-先核对错误类型，再尝试在订阅设置中使用服务商要求的 User-Agent。默认标识兼容 Clash Meta，但不能保证所有服务商都返回相同格式。若提示策略组或节点不存在，需要检查服务商返回的完整配置；应用会保留上次可用版本。
-
-参见 [订阅兼容性说明](docs/guides/subscription-client-compatibility.md)。
+The background service keeps a root-owned snapshot of the app and verifies the exact build identity to prevent unauthorized processes from reusing root privileges. A new build produces a new identity, so you will be prompted to resync once via **Manage Service**. Moving an unmodified `.app` does not change its build identity.
 
 </details>
 
 <details>
-  <summary><strong>能和 Clash Verge 等代理工具同时运行吗？</strong></summary>
+  <summary><strong>Why did a subscription import succeed in another client but fail here?</strong></summary>
 
-可以保留多个应用，但端口不能冲突，系统代理和 TUN 的归属也需明确。其他软件可能重新设置代理或路由；LumaRoute 检测到自己的系统代理被覆盖后，会停止接管并保留外部修改。避免让多个工具同时持续接管网络。
+Check the error classification first, then configure the provider's expected `User-Agent` or download route in **More → Subscription Settings**. LumaRoute defaults to a Clash Meta-compatible `User-Agent` and always preserves your last working configuration on failure. See [Subscription Compatibility Guide (zh-CN)](docs/guides/subscription-client-compatibility.md).
 
 </details>
 
 <details>
-  <summary><strong>配置和凭据保存在哪里？</strong></summary>
+  <summary><strong>Can LumaRoute coexist with Clash Verge or other proxy apps?</strong></summary>
 
-应用数据目录为：
-
-```text
-~/Library/Application Support/LumaRoute
-```
-
-Build 21 起，应用业务数据统一保存在 `~/Library/Application Support/LumaRoute/lumaroute.sqlite`，目录权限为 `0700`、数据库为 `0600`。新库从空状态开始，不迁移旧 JSON、订阅文件或钥匙串记录，旧数据原样保留。普通备份使用 SQLite 格式，包含配置、规则缓存、策略和设置，完整订阅链接及控制密钥保留在本机数据库中，不随备份导出。恢复时选择包含 `lumaroute.sqlite` 的新版备份目录。配置文件也可能包含节点认证信息，因此备份应作为私有数据保管。
+Yes, provided ports do not conflict and only one tool actively manages System Proxy or TUN at a time. If LumaRoute detects that another application overwrote System Proxy settings it configured, it stops takeover and preserves the external change.
 
 </details>
 
-## 开发与验证
+<details>
+  <summary><strong>Where are configurations and credentials stored?</strong></summary>
+
+Application data lives in `~/Library/Application Support/LumaRoute/lumaroute.sqlite` (directory permissions `0700`, database `0600`). Note that file permissions do not encrypt the database contents. Regular SQLite backups include profiles, cached rules, strategies, and settings while excluding full subscription URLs and the controller secret; however, profile contents may still contain node credentials and should be treated as private data.
+
+</details>
+
+## Development & Verification
 
 ```sh
-# 先生成 Release 构建产物
+# Build Release bundle
 ./script/build_and_run.sh --build-only
 
-# 单元测试使用相同的 SDK 和完整 Xcode
+# Run Swift unit tests with the pinned Xcode SDK
 source script/build_environment.sh
 swift test --build-system native --sdk "$SDKROOT"
 
-# 原生回归检查
+# Run native CLI regression suite
 BUILD_DIR="$(swift build --build-system native --configuration release --sdk "$SDKROOT" --triple "$(uname -m)-apple-macosx14.0" --show-bin-path)"
 codesign --force --sign - "$BUILD_DIR/LumaRouteCLI"
 "$BUILD_DIR/LumaRouteCLI" verify
 ```
 
-连接表格的持续刷新需要额外运行 GUI 回归（需登录 macOS 图形会话，不需要辅助功能权限）：
+Isolated native macOS GUI regressions (requires a logged-in macOS GUI session; no Accessibility permissions required; never touches real core, helper, or system network):
 
 ```sh
+# Live connections table continuous refresh & page teardown regression
 python3 script/check_connection_table.py
-# 发布前增加持续刷新与真实 60 秒页面回收验证：
 python3 script/check_connection_table.py --modes container --soak-seconds 180
-# 若要指定已构建的架构产物：
-python3 script/check_connection_table.py --products .build/x86_64/x86_64-apple-macosx/release
-```
 
-该检查在隔离窗口中运行真实连接页和完整页面容器，使用合成连接与私有 SQLite，覆盖持续增删、清空、排序、筛选、原生行选择、右键分流、窄窗口滚动和页面重建。进程崩溃、超时、AppKit 表格重入警告或连接表格重新启用自动测高都会使检查失败；不会启动真实内核、后台服务或改动系统网络。报告与截图保存在命令输出的目录，可用 `--output` 指定位置。CI 在 Apple Silicon 构建后运行该 GUI 检查。
-
-日志页的打开、筛选与持续追加也有隔离 GUI 回归：
-
-```sh
+# Logs page navigation, filtering, and AppKit table re-entrancy regression (2,000 synthetic logs)
 python3 script/check_logs_page.py --output work/logs-page-gui
-# 只构建测试宿主，供 Instruments 录制：
-python3 script/check_logs_page.py --output work/logs-page-gui --prepare-only
 ```
 
-检查使用 2,000 条合成日志，覆盖页面回收后重建、筛选、选择详情、暂停／继续、自动滚动、清空、深浅主题和窗口缩放；AppKit 表格重入警告会使检查失败。输出包含每次打开与刷新耗时、行高和截图。性能对比应使用相同 SDK、构建参数、测试脚本与数据；耗时包含主线程更新和布局，不代表端到端显示延迟。
+Additional documentation (Simplified Chinese):
 
-架构构建使用独立的 `.build/arm64` 或 `.build/x86_64` 目录，查询其产物时增加相应的 `--scratch-path`。打包脚本第二个参数可指定独立输出目录，用于本地验证并保留已有 Release 附件。
-
-| 文档 | 内容 |
+| Document | Topic |
 | --- | --- |
-| [功能验收](docs/archive/functional-verification.md) | 受控内核集成、网络接管与恢复 |
-| [按钮与崩溃检查](docs/archive/button-audit-2026-10-14.md) | 界面操作、异常输入与失败恢复 |
-| [规则订阅](docs/guides/rule-subscriptions.md) | 合并顺序、更新与隔离验证 |
-| [订阅选项](docs/guides/subscription-options.md) | 独立 User-Agent 与错误提示 |
-| [批量测速修复](docs/archive/latency-crash-2026-10-14.md) | 崩溃复现与回归验证 |
-| [需求状态](docs/requirements.json) | 功能覆盖及尚待验收项目 |
+| [Service Authorization Guide](docs/guides/service-setup.md) | In-app administrator authorization and helper sync |
+| [Rule Subscriptions Guide](docs/guides/rule-subscriptions.md) | Precedence, auto-updates, and isolated validation |
+| [Subscription Options Guide](docs/guides/subscription-options.md) | Per-subscription `User-Agent` and error diagnostics |
+| [Functional Verification](docs/archive/functional-verification.md) | Controlled core integration, takeover, and recovery |
+| [Button & Crash Audit](docs/archive/button-audit-2026-10-14.md) | UI interactions, invalid inputs, and failure recovery |
+| [Batch Latency Crash Fix](docs/archive/latency-crash-2026-10-14.md) | Reproduction and regression verification |
+| [Requirements Status](docs/requirements.json) | Feature coverage and pending acceptance items |
 
 <details>
-  <summary>项目结构</summary>
+  <summary>Project Layout</summary>
 
 ```text
 Sources/
-├── LumaRoute/         # SwiftUI 界面、AppKit 菜单与应用状态
-├── LumaRouteCore/     # 配置、存储、内核生命周期与 API
-├── LumaRouteHelper/   # 管理员后台服务
-└── LumaRouteCLI/      # 回归和集成验证工具
-Tests/                # XCTest 源码
-docs/                 # 使用说明、验证记录与界面展示
-script/               # 构建、资源下载、服务安装与检查脚本
-design/               # 早期七页设计稿
-Resources/            # 图标、第三方许可及资源下载记录
+├── LumaRoute/         # SwiftUI views, AppKit menu bar, and app state
+├── LumaRouteCore/     # Config composition, SQLite storage, core lifecycle, and APIs
+├── LumaRouteHelper/   # Privileged background network service
+└── LumaRouteCLI/      # Native regression and integration verification suites
+Tests/                 # Swift XCTest & Python script test suites
+docs/
+├── guides/            # Feature and architecture guides
+├── releases/          # Version release notes
+├── images/            # App screenshots
+└── archive/           # Historical audits, benchmarks, and verification logs
+script/                # Build, packaging, resource pinning, and GUI/perf checks
+tools/node-source/     # Standalone offline node-source decoder (Go, GPL-3.0-only)
+Resources/             # Icons, third-party licenses, and pinned resource manifests
 ```
 
 </details>
 
-## 致谢与第三方许可
+## License & Third-Party Notices
 
-LumaRoute 的自有代码、文档与素材采用 [MIT License](LICENSE)。第三方组件与数据遵循各自许可，完整声明及源码获取说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+LumaRoute's own source code, documentation, and original assets are licensed under the [MIT License](LICENSE). Third-party components and data retain their respective licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for complete notices and corresponding source obligations.
 
-- [Mihomo](https://github.com/MetaCubeX/mihomo)：代理内核，见 [许可声明](Resources/Licenses/Mihomo-LICENSE)。
-- [Yams](https://github.com/jpsim/Yams)：YAML 解析。
-- [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)：可选的在线规则订阅来源。
-- [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)：预置 GEO 数据，见 [GEO 许可声明](Resources/Licenses/GeoData-NOTICE.md)。
+- **[Mihomo](https://github.com/MetaCubeX/mihomo)**: Proxy core (GPL-3.0), run as an isolated process; see [Mihomo-LICENSE](Resources/Licenses/Mihomo-LICENSE).
+- **[Yams](https://github.com/jpsim/Yams)**: YAML parsing (MIT).
+- **[Sparkle](https://github.com/sparkle-project/Sparkle)**: In-app updates.
+- **[Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)**: Optional online rule subscriptions.
+- **[meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat)**: Bundled GEO databases; see [GeoData-NOTICE.md](Resources/Licenses/GeoData-NOTICE.md).
 
-参与开发见 [贡献指南](CONTRIBUTING.md)，报告安全问题见 [安全政策](SECURITY.md)。
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [SECURITY.md](SECURITY.md) for security reporting.

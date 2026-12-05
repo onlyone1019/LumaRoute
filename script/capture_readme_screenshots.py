@@ -1,0 +1,87 @@
+"""Generate English and Simplified Chinese demo screenshots for README.md / README_ZH.md.
+
+Uses synthetic demo data and a private temporary SQLite store; never reads user
+data or starts a real proxy core or helper.
+"""
+from pathlib import Path
+import argparse, hashlib, plistlib, platform, shutil, subprocess, tempfile
+from build_environment import configure
+
+ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--products', type=Path)
+parser.add_argument('--locales', nargs='+', default=['en', 'zh-Hans'])
+args = parser.parse_args()
+
+sdk = configure()
+arch = platform.machine()
+products = (args.products or ROOT / f'.build/{arch}-apple-macosx/debug').resolve()
+if not (products / 'LumaRoute').exists():
+    subprocess.run(
+        ['swift', 'build', '--build-system', 'native', '--configuration', 'debug',
+         '--sdk', sdk, '--triple', f'{arch}-apple-macosx14.0'],
+        cwd=ROOT,
+        check=True,
+    )
+
+include = ROOT / '.build/checkouts/Yams/Sources/CYaml/include'
+if not include.exists():
+    include = ROOT / f'.build/{arch}/checkouts/Yams/Sources/CYaml/include'
+
+with tempfile.TemporaryDirectory(prefix='lumaroute-screenshots-') as tmp:
+    work = Path(tmp)
+    name = 'DemoScreenshots-' + hashlib.sha256(str(work).encode()).hexdigest()[:10]
+    app = work / f'{name}.app'
+    binary = app / 'Contents/MacOS' / name
+    resources = app / 'Contents/Resources'
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    resources.mkdir(parents=True, exist_ok=True)
+
+    source = ROOT / 'Sources/LumaRoute'
+    cmd = [
+        'xcrun', 'swiftc', '-O', '-whole-module-optimization', '-parse-as-library',
+        '-swift-version', '6', '-sdk', sdk, '-target', f'{arch}-apple-macosx14.0',
+        '-I', str(products / 'Modules'), '-I', str(include),
+        str(ROOT / 'script/capture_readme_screenshots.swift'),
+    ]
+    cmd += [
+        str(f) for folder in ['Views', 'Stores', 'Support', 'App']
+        for f in sorted((source / folder).glob('*.swift'))
+        if f.name not in ['LumaRouteApp.swift', 'AppUpdater.swift']
+    ]
+    cmd += [
+        str(f) for mod in ['LumaRouteCore', 'Yams', 'CYaml']
+        for f in sorted((products / f'{mod}.build').rglob('*.o'))
+    ]
+    cmd += ['-o', str(binary)]
+    subprocess.run(cmd, cwd=work, check=True)
+
+    shutil.copytree(products / 'LumaRoute_LumaRouteCore.bundle', resources / 'LumaRoute_LumaRouteCore.bundle')
+    shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/en.lproj', resources / 'en.lproj')
+    shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/zh-Hans.lproj', resources / 'zh-Hans.lproj')
+
+    (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(dict(
+        CFBundleIdentifier='app.lumaroute.demo-screenshots',
+        CFBundleExecutable=name,
+        CFBundleName='LumaRoute',
+        CFBundlePackageType='APPL',
+        CFBundleDevelopmentRegion='en',
+        CFBundleLocalizations=['en', 'zh-Hans'],
+        LSUIElement=True,
+        LSMinimumSystemVersion='14.0',
+        NSPrincipalClass='NSApplication',
+        NSHighResolutionCapable=True,
+    )))
+    subprocess.run(['codesign', '--force', '--sign', '-', str(app)], check=True)
+
+    for locale in args.locales:
+        out_dir = ROOT / ('docs/images/en' if locale == 'en' else 'docs/images')
+        out_dir.mkdir(parents=True, exist_ok=True)
+        stderr = work / f'stderr-{locale}.log'
+        subprocess.run(
+            ['open', '-W', '-n', '--arch', arch, str(app), '--stderr', str(stderr),
+             '--args', '-AppleLanguages', f'({locale})', '--output', str(out_dir), '--locale', locale],
+            check=True,
+            timeout=90,
+        )
+        print(f'Captured {locale} screenshots -> {out_dir.relative_to(ROOT)}')

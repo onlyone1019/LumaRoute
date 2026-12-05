@@ -91,19 +91,21 @@ https://github.com/user-attachments/assets/41a91fdd-2abd-4868-819b-d9f4857d7056
 
 同时提供“连接 → 右键创建分流”、“规则 → 应用分流”、“概览 → 网络诊断”和订阅更新变化详情。按应用分流需规则模式和具备进程识别权限的后台服务；应用使用辅助进程联网时，优先从实际连接创建规则。详见 [快捷分流与诊断验收记录](docs/guides/routing-tools.md)。
 
-**当前正式版：[0.1.32 · Build 62](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.32)** · macOS 14+ · Apple Silicon / Intel
+**当前正式版：[0.1.33 · Build 63](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.33)** · macOS 14+ · Apple Silicon / Intel
 
 **从 Build 21 及以后版本更新，保留现有 SQLite 业务数据；从 Build 20 或更早版本更新不自动迁移旧 JSON、订阅文件或钥匙串数据，需重新添加订阅，旧文件原样保留。**
 
 | 下载 | 安装方式 |
 | --- | --- |
-| [Apple Silicon · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.dmg) | M 系列 Mac；打开后安装到应用程序 |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.zip) | M 系列 Mac；解压后放入“应用程序” |
-| [Intel · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.dmg) | Intel Mac；解压后放入“应用程序” |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
-| [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/SHA256SUMS.txt) | 核对下载文件的完整性 |
+| [Apple Silicon · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-arm64.dmg) | M 系列 Mac；打开后安装到应用程序 |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-arm64.zip) | M 系列 Mac；解压后放入“应用程序” |
+| [Intel · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-x86_64.dmg) | Intel Mac；解压后放入“应用程序” |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
+| [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/SHA256SUMS.txt) | 核对下载文件的完整性 |
 
 更新旧版前先关闭系统代理与 TUN，再退出并在原安装位置替换应用。重新打开后会自动判断服务是否需要同步，点击“完成更新”并在 macOS 授权窗口确认即可。安装包包含内核、GEO 数据与后台服务资源，无需另外下载编译工具。
+
+0.1.33 新增原生中英双语本地化（默认跟随系统，缺省英文）与应用内语言切换，修复语言切换/一键重启双开问题与策略组展开闪烁，并更新中英文 README 与新版界面截图。
 
 0.1.32 自定义规则新增单层可折叠分组（文件夹）：支持整组三态启停、批量切换目标策略、组内独立策略与私有类型拖拽移入/移出，并联动应用分流徽标及连接/应用新建分流弹窗的分组选择。
 
@@ -129,7 +131,7 @@ https://github.com/user-attachments/assets/41a91fdd-2abd-4868-819b-d9f4857d7056
 
 0.1.8 已接入应用内更新：在原有“检查更新”入口下载新版，完成后选择“安装并重新启动”，应用会自动退出、替换并重新打开，保留订阅、规则、节点选择和外观设置。下载期间继续使用；安装时短暂暂停代理，重启后按更新前的状态恢复。后台服务绑定构建，重启后可能弹出管理员授权；取消后可通过原有“完成更新”入口重试。第一版仅手动检查更新，不自动下载或安装。0.1.7 及更早版本首次迁移仍需手动安装一次；已安装带 Sparkle 版本的用户可直接检查更新。发布流程见 [应用内更新说明](docs/guides/app-updates.md)。
 
-这是未公证的本地签名安装包，下载后可能被 macOS 阻止。确认来源后，可在“系统设置 → 隐私与安全性”按系统提示手动允许打开；系统仍不允许时，可使用下面的源码构建方式。完整说明见 [0.1.32 发布说明](docs/releases/v0.1.32.md)。
+这是未公证的本地签名安装包，下载后可能被 macOS 阻止。确认来源后，可在“系统设置 → 隐私与安全性”按系统提示手动允许打开；系统仍不允许时，可使用下面的源码构建方式。完整说明见 [0.1.33 发布说明](docs/releases/v0.1.33.md)。
 
 请按芯片架构选择安装包：M 系列使用 `arm64`，Intel 使用 `x86_64`。Intel 包在 Apple Silicon 上通过 Rosetta 验证，尚未完成 Intel 真机验收。
 

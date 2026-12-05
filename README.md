@@ -87,22 +87,23 @@ Screenshots below are captured from the running app using demo data (both Englis
 
 ## Download
 
-**Current Stable Release: [v0.1.32 · Build 62](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.32)** · macOS 14+ · Apple Silicon / Intel
+**Current Stable Release: [v0.1.33 · Build 63](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.33)** · macOS 14+ · Apple Silicon / Intel
 
 > **Upgrade note:** Upgrading from Build 21 or later preserves your existing SQLite database. Upgrading from Build 20 or earlier does not migrate legacy JSON, subscription files, or Keychain entries; re-add your subscriptions (old files remain untouched).
 
 | Artifact | Installation |
 | --- | --- |
-| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
-| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/LumaRoute-0.1.32-build.62-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
-| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.32/SHA256SUMS.txt) | Verify download integrity |
+| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
+| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/LumaRoute-0.1.33-build.63-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
+| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.33/SHA256SUMS.txt) | Verify download integrity |
 
 Before replacing an older version manually, turn off System Proxy and TUN, quit LumaRoute, and replace the app in its original location. On relaunch, LumaRoute detects whether the background helper needs to sync—click **Complete Update** and confirm in the macOS authorization dialog. Packages bundle the Mihomo core, GEO data, and helper resources with no extra build tools required.
 
 ### Recent Highlights
 
+- **0.1.33**: Added full bilingual macOS localization (English & Simplified Chinese) with in-app language switching in Settings → General, clean single-instance relaunch, proxy group expand/collapse flicker fix, responsive layout polish, and updated bilingual README & screenshots.
 - **0.1.32**: Added single-level collapsible custom rule groups (folders) with tri-state toggles, group-level batch target updates, independent per-rule targets, private-`UTType` drag-and-drop organization, group search, and group integration in App Routing and Create Rule sheets.
 - **0.1.31**: Identified LAN-shared client traffic as `局域网 (IP)` and skipped local PID scans; fixed Dark-to-System appearance sticking and optimized Settings dark-mode rendering; resolved core-switch rollback, atomic external backups, proxy filtering, and UI validation edge cases.
 - **0.1.30**: Polished macOS HIG consistency across action pull-down menus (`LumaActionMenu`), masked LAN passwords, unified Rules header actions & destructive confirmations, inspector close buttons, sheet alignment, and added an automated UI HIG gate (`script/check_ui_hig.py`) wired into pre-commit.
@@ -116,7 +117,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 - **0.1.22**: Added direct pasting of `socks5h://` and `socks5://` links as local nodes usable as chain landing exits.
 - **0.1.8**: Integrated Sparkle in-app updates (manual check, signature verification, automatic install & restart). See [In-App Updates Guide (zh-CN)](docs/guides/app-updates.md).
 
-> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. Intel (`x86_64`) builds are verified via Rosetta on Apple Silicon and have not yet undergone native Intel hardware verification. Full details in [v0.1.32 Release Notes (zh-CN)](docs/releases/v0.1.32.md).
+> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. Intel (`x86_64`) builds are verified via Rosetta on Apple Silicon and have not yet undergone native Intel hardware verification. Full details in [v0.1.33 Release Notes](docs/releases/v0.1.33.md).
 
 ## Build from Source
 

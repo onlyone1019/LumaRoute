@@ -32,7 +32,7 @@ final class PersistenceDecodingTests: XCTestCase {
         XCTAssertEqual(profile.name,"旧订阅 A"); XCTAssertTrue(profile.isRemote)
         XCTAssertEqual(profile.created,Date(timeIntervalSinceReferenceDate:0))
         XCTAssertEqual(database.profiles[1].created,Date(timeIntervalSince1970:0),"missing dates use a stable historical value")
-        XCTAssertEqual(profile.displaySource,"本地配置"); XCTAssertEqual(profile.updateHours,6); XCTAssertEqual(profile.nodeCount,0)
+        XCTAssertEqual(profile.displaySource,L10n.t("profile.source.local")); XCTAssertEqual(profile.updateHours,6); XCTAssertEqual(profile.nodeCount,0)
         XCTAssertNil(profile.userAgent); XCTAssertNil(profile.lastUpdated); XCTAssertNil(profile.lastError)
         XCTAssertEqual(profile.usage?.upload,12); XCTAssertEqual(profile.usage?.download,0); XCTAssertNil(profile.usage?.total)
         XCTAssertEqual(profile.lastChange?.addedNodes,["新增节点"]); XCTAssertEqual(profile.lastChange?.changedNodes,[])

@@ -3,32 +3,32 @@ import SwiftUI
 import LumaRouteCore
 
 struct SettingsGeneralTab:View {
-    @EnvironmentObject var store:AppStore
+    let live:NetworkSettings
+    let busy:Bool
     @Binding var draft:NetworkSettings
     let applyImmediate:(String, @escaping (inout NetworkSettings) -> Void) -> Void
-    private var live: NetworkSettings { store.database.settings }
     var body:some View {
         VStack(spacing:18) {
             SettingsGroup(title:"启动与外观") {
                 NativeRow(title:"登录时启动") {
                     Toggle("登录时启动",isOn:Binding(get:{live.autoLaunch},set:{ value in applyImmediate("正在保存启动设置…") { $0.autoLaunch = value } }))
-                        .labelsHidden().toggleStyle(.switch).disabled(store.busy)
+                        .labelsHidden().toggleStyle(.switch).disabled(busy)
                 }
                 RowDivider()
                 NativeRow(title:"启动后连接",detail:"恢复上次网络开关") {
                     Toggle("启动后连接",isOn:Binding(get:{live.connectOnLaunch},set:{ value in applyImmediate("正在保存启动设置…") { $0.connectOnLaunch = value } }))
-                        .labelsHidden().toggleStyle(.switch).disabled(store.busy)
+                        .labelsHidden().toggleStyle(.switch).disabled(busy)
                 }
                 RowDivider()
                 NativeRow(title:"外观") {
                     LumaPicker("外观",selection:Binding(get:{live.appearance},set:{ value in applyImmediate("正在切换外观…") { $0.appearance = value } }),value:["system":"跟随系统","light":"浅色","dark":"深色"][live.appearance] ?? live.appearance) {
                         Text("跟随系统").tag("system"); Text("浅色").tag("light"); Text("深色").tag("dark")
-                    }.frame(width:160).disabled(store.busy)
+                    }.frame(width:160).disabled(busy)
                 }
                 RowDivider()
                 NativeRow(title:"测试并发数") {
                     Stepper("\(live.testConcurrency)",value:Binding(get:{live.testConcurrency},set:{ value in applyImmediate("正在保存测速并发…") { $0.testConcurrency = value } }),in:1...16)
-                        .fixedSize().disabled(store.busy)
+                        .fixedSize().disabled(busy)
                 }
             }
             SettingsGroup(title:"测速与端口") {

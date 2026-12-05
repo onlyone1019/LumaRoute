@@ -19,7 +19,9 @@ struct LumaTextFieldStyle: TextFieldStyle {
             .padding(.leading,12).padding(.trailing,trailingPadding)
             .frame(height:LumaControl.height)
             .background(LumaPalette.tile,in:Capsule())
-            .overlay(Capsule().stroke(LumaPalette.accent,lineWidth:focused ? 2:0))
+            .overlay {
+                if focused { Capsule().stroke(LumaPalette.accent,lineWidth:2) }
+            }
             .opacity(enabled ? 1:0.45)
     }
 }

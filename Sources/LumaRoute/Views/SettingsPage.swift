@@ -32,7 +32,7 @@ struct SettingsPage:View {
     }
 
     private var hasPendingChanges: Bool {
-        mergedSettings() != store.database.settings
+        deferredChanged(from: store.database.settings, to: draft)
     }
 
     private func deferredChanged(from old: NetworkSettings, to new: NetworkSettings) -> Bool {
@@ -56,6 +56,7 @@ struct SettingsPage:View {
     }
 
     var body:some View {
+        let pending = hasPendingChanges
         VStack(spacing:16) {
             PageHeader(title:"设置") {
                 Picker("设置分类",selection:$store.settingsTab) { Text("通用").tag("通用"); Text("网络").tag("网络"); Text("更新与备份").tag("更新与备份") }.labelsHidden().pickerStyle(.segmented).fixedSize()
@@ -63,13 +64,13 @@ struct SettingsPage:View {
             ScrollView {
                 Group {
                     if store.settingsTab=="网络" { SettingsNetworkTab(draft:$draft) }
-                    else if store.settingsTab=="通用" { SettingsGeneralTab(draft:$draft,applyImmediate:applyImmediate) }
+                    else if store.settingsTab=="通用" { SettingsGeneralTab(live:store.database.settings,busy:store.busy,draft:$draft,applyImmediate:applyImmediate) }
                     else { SettingsMaintenanceTab(restoring:$restoring) }
                 }.padding(.bottom,8)
             }
             if store.settingsTab != "更新与备份" {
                 HStack(spacing:8) {
-                    Text(hasPendingChanges ? "有未应用的高级设置" : "设置已保存").font(.system(size:12)).foregroundStyle(hasPendingChanges ? .orange : .secondary)
+                    Text(pending ? "有未应用的高级设置" : "设置已保存").font(.system(size:12)).foregroundStyle(pending ? .orange : .secondary)
                     Spacer()
                     Button("恢复默认设置") { confirmingReset = true }.disabled(store.busy)
                     Button("应用设置") {
@@ -78,7 +79,7 @@ struct SettingsPage:View {
                             try await store.saveSettings(settings)
                             store.notice = "设置已应用"
                         }
-                    }.buttonStyle(.borderedProminent).disabled(store.busy || !hasPendingChanges)
+                    }.buttonStyle(.borderedProminent).disabled(store.busy || !pending)
                 }
             }
         }
@@ -92,8 +93,8 @@ struct SettingsPage:View {
         .onChange(of:store.database.settings) { _,settings in
             if deferredChanged(from:lastSynced,to:settings) {
                 draft = settings
+                lastSynced = settings
             }
-            lastSynced = settings
         }
         .alert("恢复默认设置？",isPresented:$confirmingReset) {
             Button("取消",role:.cancel) {}

@@ -6,7 +6,9 @@ import SwiftUI
 struct PageHostView: NSViewRepresentable {
     @EnvironmentObject var store: AppStore
     func makeNSView(context: Context) -> PageContainerView { PageContainerView() }
-    func updateNSView(_ view: PageContainerView,context: Context) { view.show(store.page,store:store) }
+    func updateNSView(_ view: PageContainerView,context: Context) {
+        view.show(store.page,store:store,appearance:store.database.settings.appearance)
+    }
 }
 
 @MainActor final class PageContainerView: NSView {
@@ -19,7 +21,15 @@ struct PageHostView: NSViewRepresentable {
     private(set) var logsState = LogsPageState()
     private(set) var connectionsState = ConnectionsPageState()
     deinit { evictionTask?.cancel() }
-    func show(_ page: AppPage,store: AppStore) {
+    private func resolvedAppearance(_ value: String) -> NSAppearance? {
+        switch value {
+        case "dark": return NSAppearance(named: .darkAqua)
+        case "light": return NSAppearance(named: .aqua)
+        default: return nil
+        }
+    }
+    func show(_ page: AppPage,store: AppStore,appearance: String) {
+        let targetAppearance = resolvedAppearance(appearance)
         if owner !== store {
             evictionTask?.cancel()
             subviews.forEach { $0.removeFromSuperview() }
@@ -27,7 +37,12 @@ struct PageHostView: NSViewRepresentable {
             logsState=LogsPageState(); connectionsState=ConnectionsPageState()
             current = nil; owner = store
         }
-        guard current != page else { return }
+        if current == page {
+            for hosted in pages.values where hosted.appearance?.name != targetAppearance?.name {
+                hosted.appearance = targetAppearance
+            }
+            return
+        }
         window?.makeFirstResponder(nil)
         if let current,let hosted=pages[current],current == .logs || current == .connections,
            let scroll=scrollView(in:hosted) {
@@ -47,6 +62,9 @@ struct PageHostView: NSViewRepresentable {
             hosted.sizingOptions = []
             hosted.autoresizingMask = [.width,.height]
             pages[page] = hosted
+        }
+        if hosted.appearance?.name != targetAppearance?.name {
+            hosted.appearance = targetAppearance
         }
         hosted.frame = bounds
         addSubview(hosted)

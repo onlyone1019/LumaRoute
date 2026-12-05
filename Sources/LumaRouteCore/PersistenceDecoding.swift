@@ -77,18 +77,19 @@ extension Profile {
 }
 
 extension CustomRule {
-    enum CodingKeys: String, CodingKey { case id, enabled, type, payload, target }
+    enum CodingKeys: String, CodingKey { case id, enabled, type, payload, target, groupID }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy:CodingKeys.self)
         self.init(payload:try values.decode(String.self,forKey:.payload),target:try values.decode(String.self,forKey:.target))
         id = try values.decode(UUID.self,forKey:.id)
         enabled = try values.decodeIfPresent(Bool.self,forKey:.enabled) ?? enabled
         type = try values.decodeIfPresent(String.self,forKey:.type) ?? type
+        groupID = try values.decodeIfPresent(UUID.self,forKey:.groupID)
     }
 }
 
 extension AppDatabase {
-    enum CodingKeys: String, CodingKey { case profiles, activeProfileID, settings, customRules, savedChoices, groupStrategies, ruleSubscriptions }
+    enum CodingKeys: String, CodingKey { case profiles, activeProfileID, settings, customRules, customRuleGroups, savedChoices, groupStrategies, ruleSubscriptions }
     public init(from decoder: Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy:CodingKeys.self)
@@ -96,6 +97,7 @@ extension AppDatabase {
         activeProfileID = try values.decodeIfPresent(UUID.self,forKey:.activeProfileID)
         settings = try values.decodeIfPresent(NetworkSettings.self,forKey:.settings) ?? settings
         customRules = try values.decodeIfPresent([CustomRule].self,forKey:.customRules) ?? customRules
+        customRuleGroups = try values.decodeIfPresent([CustomRuleGroup].self,forKey:.customRuleGroups) ?? customRuleGroups
         savedChoices = try values.decodeIfPresent([String:String].self,forKey:.savedChoices) ?? savedChoices
         groupStrategies = try values.decodeIfPresent([GroupStrategy].self,forKey:.groupStrategies)
         ruleSubscriptions = try values.decodeIfPresent([RuleSubscription].self,forKey:.ruleSubscriptions)
@@ -140,12 +142,13 @@ extension ProxyChain {
 }
 
 extension SubscriptionComposition {
-    enum CodingKeys: String, CodingKey { case profileIDs, customRules, providerDownloadRoutes }
+    enum CodingKeys: String, CodingKey { case profileIDs, customRules, customRuleGroups, providerDownloadRoutes }
     public init(from decoder: Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy:CodingKeys.self)
         profileIDs = try values.decodeIfPresent([UUID].self,forKey:.profileIDs) ?? profileIDs
         customRules = try values.decodeIfPresent([CustomRule].self,forKey:.customRules) ?? customRules
+        customRuleGroups = try values.decodeIfPresent([CustomRuleGroup].self,forKey:.customRuleGroups) ?? customRuleGroups
         providerDownloadRoutes = try values.decodeIfPresent([String:SubscriptionDownloadRoute].self,forKey:.providerDownloadRoutes)
     }
 }

@@ -145,6 +145,11 @@ final class PersistenceDecodingTests: XCTestCase {
         chain.upstream = "[A] node"; chain.upstreamProvider = "p1"; chain.landing = "[B] vps"; chain.landingProvider = "p2"
         chain.upstreamIdentity = "u1"; chain.landingIdentity = "l1"
         value.profiles[2].proxyChains = [chain]
+        let ruleGroup = CustomRuleGroup(name: "AI 工具", position: 0)
+        value.customRuleGroups = [ruleGroup]
+        value.customRules[0].groupID = ruleGroup.id
+        value.profiles[2].composition?.customRuleGroups = [ruleGroup]
+        try assertEncodingKeys(ruleGroup)
         try assertEncodingKeys(value); try assertEncodingKeys(value.settings)
         for profile in value.profiles { try assertEncodingKeys(profile) }
         try assertEncodingKeys(try XCTUnwrap(value.profiles[0].usage))

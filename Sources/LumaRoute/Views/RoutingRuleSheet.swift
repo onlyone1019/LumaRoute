@@ -20,6 +20,12 @@ struct RoutingRuleSheet: View {
         return trimmed
     }
     private var replaces: Bool { !normalizedPayload.isEmpty && store.currentCustomRules.contains { $0.id != rule.id && $0.type == rule.type && $0.payload == normalizedPayload } }
+    private var resolvedGroupID: UUID? {
+        guard let groupID = rule.groupID,
+              store.currentCustomRuleGroups.contains(where: { $0.id == groupID })
+        else { return nil }
+        return groupID
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text(isApplication ? "应用分流":"从连接创建分流").font(.title2.bold())
@@ -37,8 +43,27 @@ struct RoutingRuleSheet: View {
                 ForEach(store.routingTargets,id:\.name) { Text($0.label).tag($0.name) }
                 if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text("原目标已不存在："+rule.target).tag(rule.target) }
             }
+            if !store.currentCustomRuleGroups.isEmpty {
+                LumaPicker(
+                    "所属分组",
+                    selection: Binding<UUID?>(
+                        get: { resolvedGroupID },
+                        set: { rule.groupID = $0 }
+                    ),
+                    value: CustomRuleFolderLayout.groupName(for: rule, in: store.currentCustomRuleGroups) ?? "未分组",
+                    showsLabel: true
+                ) {
+                    Text("未分组").tag(Optional<UUID>.none)
+                    ForEach(store.currentCustomRuleGroups) { group in
+                        Text(group.name).tag(Optional<UUID>.some(group.id))
+                    }
+                }
+            }
             Toggle("启用规则",isOn:$rule.enabled).toggleStyle(.checkbox)
-            Text("保存后置于自定义规则首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。").font(.system(size:12)).foregroundStyle(.secondary)
+            Text(resolvedGroupID == nil
+                 ? "保存后置于自定义规则首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。"
+                 : "保存后置于所属分组首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。")
+                .font(.system(size:12)).foregroundStyle(.secondary)
             if replaces { Text("已存在相同匹配条件，保存将替换它。").foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
@@ -78,11 +103,8 @@ struct ApplicationRoutingView: View {
         let keyword = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty else { return allRules }
         return allRules.filter { rule in
-            let targetLabel = store.routingTargets.first(where: { $0.name == rule.target })?.label ?? rule.target
-            return rule.payload.localizedCaseInsensitiveContains(keyword)
-                || rule.target.localizedCaseInsensitiveContains(keyword)
-                || targetLabel.localizedCaseInsensitiveContains(keyword)
-                || rule.type.localizedCaseInsensitiveContains(keyword)
+            let groupName = CustomRuleFolderLayout.groupName(for: rule, in: store.currentCustomRuleGroups)
+            return RulePayloadHelper.matches(rule, search: keyword, routingTargets: store.routingTargets, groupName: groupName)
         }
     }
     var body: some View {
@@ -109,7 +131,21 @@ struct ApplicationRoutingView: View {
                                     if let index = updated.firstIndex(where:{$0.id == rule.id}) { updated[index].enabled = enabled }
                                     store.perform { try await store.applyRules(updated) }
                                 })).labelsHidden().toggleStyle(.checkbox)
-                                VStack(alignment:.leading,spacing:4) { Text(rule.payload).lineLimit(2); Text((rule.type == "PROCESS-PATH" ? "完整路径":"进程名称")+" → "+(store.routingTargets.first(where:{$0.name == rule.target})?.label ?? rule.target)).font(.system(size:12)).foregroundStyle(.secondary) }
+                                VStack(alignment:.leading,spacing:4) {
+                                    HStack(spacing:8) {
+                                        Text(rule.payload).lineLimit(2)
+                                        if let groupName = CustomRuleFolderLayout.groupName(for: rule, in: store.currentCustomRuleGroups) {
+                                            HStack(spacing:4) {
+                                                Image(systemName:"folder.fill").font(.system(size:10)).foregroundStyle(LumaPalette.accent)
+                                                Text(groupName).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
+                                            }
+                                            .padding(.horizontal,7).padding(.vertical,2)
+                                            .background(LumaPalette.tile,in:Capsule())
+                                            .fixedSize()
+                                        }
+                                    }
+                                    Text((rule.type == "PROCESS-PATH" ? "完整路径":"进程名称")+" → "+(store.routingTargets.first(where:{$0.name == rule.target})?.label ?? rule.target)).font(.system(size:12)).foregroundStyle(.secondary)
+                                }
                                 Spacer()
                                 Button("编辑") { editing = rule }
                                 Button(role:.destructive) { deleting = rule } label: {
@@ -131,8 +167,10 @@ struct ApplicationRoutingView: View {
             Button("删除",role:.destructive) {
                 guard let target = deleting else { return }
                 deleting = nil
-                let updated = store.currentCustomRules.filter { $0.id != target.id }
-                store.perform("正在删除应用分流…") { try await store.applyRules(updated) }
+                var entries = CustomRuleFolderLayout.entries(rules: store.currentCustomRules, groups: store.currentCustomRuleGroups)
+                CustomRuleFolderLayout.removeRule(id: target.id, in: &entries)
+                let flat = CustomRuleFolderLayout.flatten(entries)
+                store.perform("正在删除应用分流…") { try await store.applyRules(flat.rules, groups: flat.groups) }
             }
         } message: {
             if let target = deleting {

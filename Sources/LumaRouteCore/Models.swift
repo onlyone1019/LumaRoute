@@ -120,8 +120,9 @@ public struct CustomRule: Codable, Identifiable, Equatable, Sendable {
     public var type: String
     public var payload: String
     public var target: String
-    public init(type: String = "DOMAIN-SUFFIX", payload: String = "", target: String = "DIRECT", enabled: Bool = true) {
-        id = UUID(); self.type = type; self.payload = payload; self.target = target; self.enabled = enabled
+    public var groupID: UUID?
+    public init(type: String = "DOMAIN-SUFFIX", payload: String = "", target: String = "DIRECT", enabled: Bool = true, groupID: UUID? = nil) {
+        id = UUID(); self.type = type; self.payload = payload; self.target = target; self.enabled = enabled; self.groupID = groupID
     }
     public var yamlRule: String { "\(type),\(payload),\(target)" + (type.hasPrefix("IP-CIDR") || type == "GEOIP" ? ",no-resolve" : "") }
     public func validate() throws {
@@ -144,6 +145,7 @@ public struct AppDatabase: Codable, Sendable {
     public var activeProfileID: UUID?
     public var settings = NetworkSettings()
     public var customRules: [CustomRule] = []
+    public var customRuleGroups: [CustomRuleGroup] = []
     public var savedChoices: [String: String] = [:]
     public var groupStrategies: [GroupStrategy]?
     public var ruleSubscriptions: [RuleSubscription]?

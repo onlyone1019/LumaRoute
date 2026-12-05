@@ -145,6 +145,10 @@ final class AppStore: ObservableObject {
     var isComposition: Bool { activeProfile?.composition != nil }
     var canRefreshSubscriptions: Bool { (isComposition && coreReady) || database.profiles.contains(where:\.isRemote) }
     var currentCustomRules: [CustomRule] { activeProfile?.composition?.customRules ?? database.customRules }
+    var currentCustomRuleGroups: [CustomRuleGroup] {
+        if let composition = activeProfile?.composition { return composition.customRuleGroups }
+        return database.customRuleGroups
+    }
     var subscriptionProfiles: [Profile] { database.profiles.filter { $0.composition == nil } }
     func includesActiveProfile(_ id: UUID) -> Bool {
         database.activeProfileID == id || activeProfile?.composition?.profileIDs.contains(id) == true
@@ -1168,8 +1172,9 @@ final class AppStore: ObservableObject {
         // Keep traffic/log streams, node measurements and provider metadata alive.
         if page == .rules,let fresh = try? await api.rules() { liveRules = fresh; lastRuleRefresh = Date() }
     }
-    func applyRules(_ rules: [CustomRule]) async throws {
+    func applyRules(_ rules: [CustomRule], groups: [CustomRuleGroup]? = nil) async throws {
         for rule in rules where rule.enabled { try rule.validate() }
+        if let groups { try CustomRuleGroup.validateAll(groups) }
         let previous = database
         var applied = false
         do {
@@ -1177,7 +1182,11 @@ final class AppStore: ObservableObject {
             applied = true
             if let index = database.profiles.firstIndex(where:{$0.id == database.activeProfileID}),database.profiles[index].composition != nil {
                 database.profiles[index].composition?.customRules = rules
-            } else { database.customRules = rules }
+                if let groups { database.profiles[index].composition?.customRuleGroups = groups }
+            } else {
+                database.customRules = rules
+                if let groups { database.customRuleGroups = groups }
+            }
             try await store.saveAsync(database)
         }
         catch {

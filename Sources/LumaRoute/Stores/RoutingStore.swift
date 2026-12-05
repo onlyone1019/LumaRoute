@@ -91,7 +91,12 @@ extension AppStore {
     func saveRoutingRule(_ rule: CustomRule,profileID: UUID?) async throws {
         guard database.activeProfileID == profileID,activeProfile != nil else { throw LumaError.message("当前配置已改变，请重新打开分流编辑器") }
         guard routingTargets.contains(where:{$0.name == rule.target}) else { throw LumaError.message("目标策略已不存在，请重新选择") }
-        try await applyRules(RoutingTools.saving(rule,in:currentCustomRules))
+        var normalized = rule
+        if let groupID = normalized.groupID, !currentCustomRuleGroups.contains(where: { $0.id == groupID }) {
+            normalized.groupID = nil
+        }
+        let saved = try RoutingTools.saving(normalized,in:currentCustomRules,groups:currentCustomRuleGroups)
+        try await applyRules(saved.rules,groups:saved.groups)
         notice = "分流规则已应用；新连接生效，已有连接保持原出口"
     }
 }

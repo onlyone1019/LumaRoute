@@ -5,6 +5,7 @@ import Foundation
 public struct SubscriptionComposition: Codable, Equatable, Sendable {
     public var profileIDs: [UUID] = []
     public var customRules: [CustomRule] = []
+    public var customRuleGroups: [CustomRuleGroup] = []
     public var providerDownloadRoutes: [String:SubscriptionDownloadRoute]? = nil
     public static let mainGroup = "主代理"
     public static let fallbackGroup = "自动故障转移"

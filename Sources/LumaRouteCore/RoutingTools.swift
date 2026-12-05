@@ -33,8 +33,60 @@ public enum RoutingTools {
         return "来源未识别"
     }
     /// Insert at highest custom priority so a broad earlier rule cannot hide this action.
+    /// Grouped rules join the top of their target group without disturbing that group's position.
     public static func saving(_ rule: CustomRule,in rules: [CustomRule]) throws -> [CustomRule] {
         try rule.validate()
-        return [rule]+rules.filter { $0.id != rule.id && !($0.type == rule.type && $0.payload == rule.payload) }
+        let matchesTarget: (CustomRule) -> Bool = { $0.id == rule.id || ($0.type == rule.type && $0.payload == rule.payload) }
+        let priorSameGroupIndex: Int? = {
+            guard let groupID = rule.groupID else { return nil }
+            return rules.firstIndex(where: { $0.groupID == groupID })
+        }()
+        var filtered = rules.filter { !matchesTarget($0) }
+        if let groupID = rule.groupID {
+            if let groupStart = filtered.firstIndex(where: { $0.groupID == groupID }) {
+                filtered.insert(rule, at: groupStart)
+                return filtered
+            }
+            if let priorSameGroupIndex {
+                let removedBefore = rules.prefix(priorSameGroupIndex).filter(matchesTarget).count
+                let insertion = min(max(0, priorSameGroupIndex - removedBefore), filtered.count)
+                filtered.insert(rule, at: insertion)
+                return filtered
+            }
+        }
+        return [rule] + filtered
+    }
+
+    /// Group-aware save that preserves empty and single-rule group positions via `CustomRuleFolderLayout`.
+    public static func saving(_ rule: CustomRule,in rules: [CustomRule],groups: [CustomRuleGroup]) throws -> (rules: [CustomRule], groups: [CustomRuleGroup]) {
+        try rule.validate()
+        guard !groups.isEmpty else {
+            var standalone = rule
+            standalone.groupID = nil
+            return (try saving(standalone, in: rules), groups)
+        }
+        var entries = CustomRuleFolderLayout.entries(rules: rules, groups: groups)
+        let isDuplicate: (CustomRule) -> Bool = { $0.id == rule.id || ($0.type == rule.type && $0.payload == rule.payload) }
+        entries.removeAll { entry in
+            if case .rule(let existing) = entry { return isDuplicate(existing) }
+            return false
+        }
+        for idx in entries.indices {
+            if case .group(let group, var children) = entries[idx] {
+                children.removeAll(where: isDuplicate)
+                entries[idx] = .group(group, children)
+            }
+        }
+        if let groupID = rule.groupID,
+           let idx = entries.firstIndex(where: { $0.id == groupID }),
+           case .group(let group, var children) = entries[idx] {
+            children.insert(rule, at: 0)
+            entries[idx] = .group(group, children)
+        } else {
+            var standalone = rule
+            standalone.groupID = nil
+            entries.insert(.rule(standalone), at: 0)
+        }
+        return CustomRuleFolderLayout.flatten(entries)
     }
 }

@@ -11,10 +11,12 @@ public final class LocalStore: Sendable {
         var activeProfileID: UUID?
         var hasStrategies: Bool
         var hasRuleSubscriptions: Bool
-        enum CodingKeys: String, CodingKey { case settings, activeProfileID, hasStrategies, hasRuleSubscriptions }
-        init(settings: NetworkSettings,activeProfileID: UUID? = nil,hasStrategies: Bool,hasRuleSubscriptions: Bool) {
+        var customRuleGroups: [CustomRuleGroup]
+        enum CodingKeys: String, CodingKey { case settings, activeProfileID, hasStrategies, hasRuleSubscriptions, customRuleGroups }
+        init(settings: NetworkSettings,activeProfileID: UUID? = nil,hasStrategies: Bool,hasRuleSubscriptions: Bool,customRuleGroups: [CustomRuleGroup] = []) {
             self.settings = settings; self.activeProfileID = activeProfileID
             self.hasStrategies = hasStrategies; self.hasRuleSubscriptions = hasRuleSubscriptions
+            self.customRuleGroups = customRuleGroups
         }
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy:CodingKeys.self)
@@ -22,6 +24,7 @@ public final class LocalStore: Sendable {
             activeProfileID = try values.decodeIfPresent(UUID.self,forKey:.activeProfileID)
             hasStrategies = try values.decodeIfPresent(Bool.self,forKey:.hasStrategies) ?? false
             hasRuleSubscriptions = try values.decodeIfPresent(Bool.self,forKey:.hasRuleSubscriptions) ?? false
+            customRuleGroups = try values.decodeIfPresent([CustomRuleGroup].self,forKey:.customRuleGroups) ?? []
         }
     }
     public init(root: URL,secrets: SecretStore? = nil,readOnly: Bool = false) throws {
@@ -49,6 +52,7 @@ public final class LocalStore: Sendable {
             database.settings = state.settings; database.activeProfileID = state.activeProfileID
             database.profiles = try records(Profile.self,table:"profiles")
             database.customRules = try records(CustomRule.self,table:"custom_rules")
+            database.customRuleGroups = state.customRuleGroups
             if state.hasStrategies { database.groupStrategies = try records(GroupStrategy.self,table:"group_strategies") }
             if state.hasRuleSubscriptions { database.ruleSubscriptions = try records(RuleSubscription.self,table:"rule_subscriptions") }
             for row in try sqlite.rows("SELECT name,node FROM choices") {
@@ -76,7 +80,7 @@ public final class LocalStore: Sendable {
         for key in existing { try sqlite.execute("DELETE FROM \(table) WHERE id=?",[.text(key)]) }
     }
     private func writeDatabase(_ database: AppDatabase) throws {
-        let state = State(settings:database.settings,activeProfileID:database.activeProfileID,hasStrategies:database.groupStrategies != nil,hasRuleSubscriptions:database.ruleSubscriptions != nil)
+        let state = State(settings:database.settings,activeProfileID:database.activeProfileID,hasStrategies:database.groupStrategies != nil,hasRuleSubscriptions:database.ruleSubscriptions != nil,customRuleGroups:database.customRuleGroups)
         try sqlite.execute("INSERT INTO app_state(id,payload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE payload<>excluded.payload",[.blob(try encoded(state))])
         try replaceRecords(database.profiles,table:"profiles",id:{$0.id.uuidString})
         try replaceRecords(database.customRules,table:"custom_rules",id:{$0.id.uuidString})
@@ -349,8 +353,12 @@ public final class LocalStore: Sendable {
             contents[profile.id] = content
         }
         if let active = database.activeProfileID,!database.profiles.contains(where:{$0.id == active}) { throw LumaError.message("备份中的活动订阅不存在") }
+        try CustomRuleGroup.validateAll(database.customRuleGroups)
         for profile in database.profiles {
-            if let composition = profile.composition { try composition.validate(profiles:database.profiles) }
+            if let composition = profile.composition {
+                try composition.validate(profiles:database.profiles)
+                try CustomRuleGroup.validateAll(composition.customRuleGroups)
+            }
         }
         for item in database.ruleSubscriptions ?? [] {
             try item.validate()

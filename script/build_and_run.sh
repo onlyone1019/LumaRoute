@@ -87,6 +87,14 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>UTExportedTypeDeclarations</key>
+<array>
+  <dict>
+    <key>UTTypeIdentifier</key><string>app.lumaroute.custom-rule-id</string>
+    <key>UTTypeDescription</key><string>LumaRoute Custom Rule</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+  </dict>
+</array>
 </dict></plist>
 PLIST
 python3 - "$APP_BUNDLE/Contents/Info.plist" "$ROOT_DIR/Resources/Core/release.json" "$ROOT_DIR/Resources/Sparkle/public-key.txt" "$ARCH" <<'PY'

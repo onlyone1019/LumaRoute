@@ -122,6 +122,7 @@ struct LumaPicker<Selection: Hashable, Options: View>: View {
 }
 
 struct RuleOrderButtons: View {
+    var itemLabel: String = "规则"
     var canMoveUp: Bool
     var canMoveDown: Bool
     var moveUp: () -> Void
@@ -130,9 +131,9 @@ struct RuleOrderButtons: View {
     var body: some View {
         HStack(spacing:2) {
             Button(action:moveUp) { Image(systemName:"chevron.up").frame(width:26,height:LumaControl.height) }
-                .disabled(!canMoveUp).help("上移规则").accessibilityLabel("上移规则")
+                .disabled(!canMoveUp).help("上移\(itemLabel)").accessibilityLabel("上移\(itemLabel)")
             Button(action:moveDown) { Image(systemName:"chevron.down").frame(width:26,height:LumaControl.height) }
-                .disabled(!canMoveDown).help("下移规则").accessibilityLabel("下移规则")
+                .disabled(!canMoveDown).help("下移\(itemLabel)").accessibilityLabel("下移\(itemLabel)")
         }.buttonStyle(.borderless)
     }
 }

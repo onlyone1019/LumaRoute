@@ -12,7 +12,8 @@ struct LumaRouteApp: App {
             RootView().environmentObject(store)
                 .background(MainWindowAccessor { delegate.registerMainWindow($0) })
                 .frame(minWidth:880,minHeight:620)
-                .preferredColorScheme(store.database.settings.appearance == "light" ? .light : store.database.settings.appearance == "dark" ? .dark:nil)
+                .onAppear { applyAppearance(store.database.settings.appearance) }
+                .onChange(of:store.database.settings.appearance) { _,value in applyAppearance(value) }
                 .task {
                     if store.appUpdateCheck == nil {
                         let updater = AppUpdater(store:store)
@@ -46,6 +47,17 @@ struct LumaRouteApp: App {
                 Button(store.connected ? "暂停连接":"连接") { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(store.busy || !store.coreReady || (!store.connected && store.activeProfile == nil))
                 ForEach(LumaRouteCore.RouteMode.allCases) { mode in Button(mode.label+"模式") { store.setMode(mode) } }
             }
+        }
+    }
+
+    private func applyAppearance(_ value: String) {
+        let target: NSAppearance? = switch value {
+        case "light": NSAppearance(named: .aqua)
+        case "dark": NSAppearance(named: .darkAqua)
+        default: nil
+        }
+        if NSApplication.shared.appearance?.name != target?.name {
+            NSApplication.shared.appearance = target
         }
     }
 }

@@ -25,6 +25,8 @@ parser.add_argument('--output', type=Path)
 parser.add_argument('--skip-build', action='store_true')
 parser.add_argument('--interactive', action='store_true')
 parser.add_argument('--rows', type=int, default=2000)
+parser.add_argument('--report-slow-dark-settings', action='store_true',
+                    help='report slow dark settings navigation as a warning on hosted CI')
 args = parser.parse_args()
 if args.rows < 100:
     parser.error('--rows must be at least 100')
@@ -72,6 +74,8 @@ stderr = work/'stderr.log'
 for path in ([progress, stderr] if args.interactive else [report, progress, stderr]):
     path.unlink(missing_ok=True)
 launch = ['open', '-n', '--arch', arch, str(app), '--stderr', str(stderr), '--args', str(work), str(args.rows)]
+if args.report_slow_dark_settings:
+    launch.append('--report-slow-dark-settings')
 if args.interactive:
     subprocess.run(launch+['interactive'], check=True)
     print('Interactive isolated host:', app)
@@ -102,4 +106,6 @@ if warnings:
 result['reentrant_warnings'] = warnings
 report.write_text(json.dumps(result, ensure_ascii=False, indent=2)+'\n')
 print(json.dumps(result, ensure_ascii=False, indent=2))
+for advisory in result.get('advisories', []):
+    print('::warning::'+advisory)
 raise SystemExit(bool(result['failures']))

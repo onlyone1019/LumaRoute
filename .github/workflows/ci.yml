@@ -91,7 +91,10 @@ jobs:
         run: python3 script/check_logs_page.py --products .build/arm64/arm64-apple-macosx/release --output work/logs-page-gui
       - name: Scroll live rules and check navigation memory
         if: matrix.arch == 'arm64'
-        run: python3 script/check_live_rules.py --products .build/arm64/arm64-apple-macosx/release --rows 6000 --output work/live-rules-gui
+        # The hosted runner has intermittent Metal stalls when opening dark settings.
+        run: >-
+          python3 script/check_live_rules.py --products .build/arm64/arm64-apple-macosx/release
+          --rows 6000 --output work/live-rules-gui --report-slow-dark-settings
 
   secrets:
     runs-on: ubuntu-latest

@@ -33,9 +33,9 @@ LumaRoute is built natively with **SwiftUI + AppKit**, powered by an isolated **
 
 ## Video Walkthrough
 
-A 90-second walkthrough covering LumaRoute's native macOS UI, menu bar residency, multi-subscription composition, proxy chains, quick routing, and LAN QR sharing (recorded with demo data; Mandarin narration with subtitles):
+A 100-second walkthrough covering LumaRoute's native macOS UI, menu bar residency, multi-subscription composition, proxy chains, custom rule folders, quick routing, and LAN QR sharing (recorded with demo data; English narration with subtitles):
 
-https://github.com/user-attachments/assets/41a91fdd-2abd-4868-819b-d9f4857d7056
+https://github.com/user-attachments/assets/f9bd776f-babb-499d-baac-8aabd4fc7983
 
 ## Features
 

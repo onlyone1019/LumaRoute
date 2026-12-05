@@ -33,9 +33,9 @@ LumaRoute 使用 **SwiftUI + AppKit** 构建桌面界面，由独立的 **[Mihom
 
 ## 视频介绍
 
-90 秒速览 LumaRoute 原生界面、菜单栏常驻、多订阅组合、链式代理、快捷分流与局域网扫码共享（使用演示数据录制，建议开启声音观看）：
+约 95 秒速览 LumaRoute 原生界面、菜单栏常驻、多订阅组合、链式代理、规则分组、快捷分流与局域网扫码共享（v0.1.33 演示数据录制，建议开启声音观看）：
 
-https://github.com/user-attachments/assets/41a91fdd-2abd-4868-819b-d9f4857d7056
+https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 
 ## 功能一览
 

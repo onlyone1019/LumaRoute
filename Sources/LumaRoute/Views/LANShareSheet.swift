@@ -38,7 +38,7 @@ struct LANShareSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("扫码导入").font(.title2.bold())
                 Text("手机代理客户端扫码即可添加节点")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
             }
 
             if let link {
@@ -68,7 +68,7 @@ struct LANShareSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
             } else {
-                Text("未检测到可用局域网地址或凭据未填写完整。").font(.callout).foregroundStyle(.orange)
+                Text("未检测到可用局域网地址或凭据未填写完整。").font(.system(size: 13)).foregroundStyle(.orange)
             }
 
             SettingsGroup {
@@ -93,7 +93,7 @@ struct LANShareSheet: View {
             }
 
             if useLocalDomain && localHostname != nil {
-                Text(".local 域名在常用 Wi-Fi 间自动更新 IP；无法解析时切为「当前 IP」")
+                Text(lanIP != nil ? ".local 域名在常用 Wi-Fi 间自动更新 IP；无法解析时切为「当前 IP」" : ".local 域名在常用 Wi-Fi 间自动更新 IP")
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if needsApply {
@@ -115,14 +115,15 @@ struct LANShareSheet: View {
         .frame(width: 460)
     }
 
+    private static let ciContext = CIContext()
+
     private static func makeQRImage(from text: String) -> NSImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage else { return nil }
         let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        guard let cgImage = ciContext.createCGImage(scaled, from: scaled.extent) else { return nil }
         return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
     }
 }

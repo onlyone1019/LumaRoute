@@ -43,7 +43,7 @@ struct LumaRouteApp: App {
                 Button("添加订阅…") { store.page = .subscriptions; store.addingSubscription = true; openWindow(id:"main") }.keyboardShortcut("n")
             }
             CommandMenu("代理") {
-                Button(store.connected ? "暂停连接":"连接") { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(!store.connected && store.activeProfile == nil)
+                Button(store.connected ? "暂停连接":"连接") { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(store.busy || !store.coreReady || (!store.connected && store.activeProfile == nil))
                 ForEach(LumaRouteCore.RouteMode.allCases) { mode in Button(mode.label+"模式") { store.setMode(mode) } }
             }
         }

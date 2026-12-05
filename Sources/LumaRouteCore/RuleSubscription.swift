@@ -90,12 +90,20 @@ public enum RuleSubscriptionDownload {
         catch is CancellationError { throw CancellationError() }
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
         catch is URLError {
+            var fetched: (Data, URLResponse)?
             if let port = localProxyPort,(1024...65535).contains(port),
-               let proxy = URL(string:"http://127.0.0.1:\(port)"),
-               let proxied = try? await SubscriptionTransport.fetch(url,userAgent:VersionInfo.current.userAgent,proxy:proxy) {
+               let proxy = URL(string:"http://127.0.0.1:\(port)") {
+                do { fetched = try await SubscriptionTransport.fetch(url,userAgent:VersionInfo.current.userAgent,proxy:proxy) }
+                catch is CancellationError { throw CancellationError() }
+                catch let error as URLError where error.code == .cancelled { throw CancellationError() }
+                catch { fetched = nil }
+            }
+            if let proxied = fetched {
                 (data,response) = proxied
             } else {
                 do { (data,response) = try await SubscriptionTransport.fetch(url,userAgent:VersionInfo.current.userAgent,proxy:nil) }
+                catch is CancellationError { throw CancellationError() }
+                catch let error as URLError where error.code == .cancelled { throw CancellationError() }
                 catch { throw LumaError.message("规则集连接失败，请检查网络或开启代理后重试；旧规则已保留") }
             }
         }

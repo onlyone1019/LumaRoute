@@ -5,9 +5,9 @@ struct ProxyNodeFilter {
     var search = ""
     var region: ProxyRegion? = nil
     var source = "全部来源"
-    func includes(_ node: ProxyNode, profile: String?) -> Bool {
-        (search.isEmpty || node.name.localizedCaseInsensitiveContains(search)) &&
-        (source == "全部来源" || (node.providerName ?? profile ?? "配置") == source) &&
+    func includes(_ node: ProxyNode, profile: String?, ignoreSearch: Bool = false) -> Bool {
+        (ignoreSearch || search.isEmpty || node.name.localizedCaseInsensitiveContains(search)) &&
+        (source == "全部来源" || (profile ?? node.providerName ?? "配置") == source) &&
         (region == nil || region!.matches(node.name))
     }
 }
@@ -18,14 +18,27 @@ struct ProxiesPage: View {
     @State private var tab = "groups"
     var visibleGroups: [ProxyNode] {
         store.groups.filter { group in
-            (filter.search.isEmpty && filter.region == nil && filter.source == "全部来源") ||
-            (!filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)) ||
-            (group.all ?? []).contains { name in store.proxies[name].map { filter.includes($0,profile:store.proxySourceName(for:$0)) } ?? false }
+            if filter.search.isEmpty && filter.region == nil && filter.source == "全部来源" { return true }
+            let groupMatchesSearch = !filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)
+            if groupMatchesSearch && filter.region == nil && filter.source == "全部来源" { return true }
+            return (group.all ?? []).contains { name in
+                store.proxies[name].map { filter.includes($0,profile:store.proxySourceName(for:$0),ignoreSearch:groupMatchesSearch) } ?? false
+            }
         }
     }
     var testCandidates: [ProxyNode] {
-        let names = Set(visibleGroups.flatMap { $0.all ?? [] })
-        return names.compactMap { store.proxies[$0] }.filter { !$0.isGroup && filter.includes($0,profile:store.proxySourceName(for:$0)) }.sorted { $0.name < $1.name }
+        var seen: Set<String> = []
+        var result: [ProxyNode] = []
+        for group in visibleGroups {
+            let groupMatchesSearch = !filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)
+            for name in group.all ?? [] where seen.insert(name).inserted {
+                if let node = store.proxies[name], !node.isGroup,
+                   filter.includes(node,profile:store.proxySourceName(for:node),ignoreSearch:groupMatchesSearch) {
+                    result.append(node)
+                }
+            }
+        }
+        return result.sorted { $0.name < $1.name }
     }
     private var allLeafNodes: [ProxyNode] {
         if store.isComposition {
@@ -44,7 +57,7 @@ struct ProxiesPage: View {
             PageHeader(title:"代理",subtitle:store.isComposition ? "组合模式 · \(store.groups.first.map { store.selectionChain(for:$0) } ?? store.activeNode)" : store.database.settings.mode == .global ? "全局模式 · 在 GLOBAL 中选择节点" : "\(store.groups.count) 个策略组 · 单击节点即可切换") {
                 Picker("代理页面",selection:$tab) { Text("策略组").tag("groups"); Text("链式代理").tag("chains") }.labelsHidden().pickerStyle(.segmented).fixedSize()
                 if tab == "groups" {
-                    Button("测试全部") { store.testNodes(testCandidates) }.buttonStyle(.borderedProminent).disabled(!store.coreReady || testCandidates.isEmpty)
+                    Button("测试全部") { store.testNodes(testCandidates) }.buttonStyle(.borderedProminent).disabled(!store.coreReady || store.testRunning || testCandidates.isEmpty)
                 }
             }
             if tab == "chains" { ProxyChainsView() }
@@ -93,11 +106,11 @@ struct ProxiesPage: View {
                 }
                 HStack {
                     if !store.isComposition {
-                        Text("单击节点即可切换；选择其他策略组时保留代理链关系").font(.caption).foregroundStyle(.secondary)
+                        Text("单击节点即可切换；选择其他策略组时保留代理链关系").font(.system(size:12)).foregroundStyle(.secondary)
                     }
                     Spacer()
                     if store.testTotal > 0 {
-                        Text("\(store.testRunning ? "测试" : store.testProgress == store.testTotal ? "已完成" : "已停止") \(store.testProgress)/\(store.testTotal)").font(.caption).monospacedDigit()
+                        Text("\(store.testRunning ? "测试" : store.testProgress == store.testTotal ? "已完成" : "已停止") \(store.testProgress)/\(store.testTotal)").font(.system(size:12)).monospacedDigit()
                         if store.testRunning { Button("停止") { store.cancelTests() } }
                     }
                 }

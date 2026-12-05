@@ -53,10 +53,18 @@ struct SettingsNetworkTab:View {
     @State private var shareFormat: LANShareLinkFormat = .shadowrocket
     @State private var showingShareQR = false
     @State private var showLANPassword = false
+    @State private var confirmingUninstallService = false
     private var live: NetworkSettings { store.database.settings }
     private var activeShareHost: String? {
         if useLocalDomain { return localHostname ?? lanAddresses.first }
         return lanAddresses.first ?? localHostname
+    }
+    private var hasValidLANPort: Bool { (1...65535).contains(draft.mixedPort) }
+    private var canShareLAN: Bool {
+        activeShareHost != nil
+            && hasValidLANPort
+            && !draft.lanUsername.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !draft.lanPassword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     private var lanSettingsNeedApply: Bool {
         draft.allowLAN != live.allowLAN
@@ -77,7 +85,10 @@ struct SettingsNetworkTab:View {
                 username: draft.lanUsername,
                 password: draft.lanPassword,
                 remarks: "LumaRoute"
-              ) else { return }
+              ) else {
+            store.notice = "当前地址、端口或凭据格式不支持生成\(format.shortLabel)链接"
+            return
+        }
         copyText(link, notice: "已复制\(format.shortLabel)节点链接（\(host):\(draft.mixedPort)）")
     }
     var body:some View {
@@ -105,7 +116,7 @@ struct SettingsNetworkTab:View {
                         if store.helper.supportsPrivilegedService && store.helper.localInstallation == nil {
                             Button("打开授权设置") { store.helper.openApproval() }
                         }
-                        Button("卸载服务",role:.destructive) { store.uninstallService() }
+                        Button("卸载服务",role:.destructive) { confirmingUninstallService = true }.disabled(store.busy || store.serviceInstalling)
                     }
                 }
             }
@@ -125,23 +136,23 @@ struct SettingsNetworkTab:View {
                         compact:true
                     ) {
                         LumaActionMenu(title:"复制链接") {
-                            Button("小火箭") { copyShareLink(.shadowrocket) }
-                            Button("通用 SOCKS5") { copyShareLink(.socks5) }
-                            Button("Surge") { copyShareLink(.surge) }
-                            Button("HTTP") { copyShareLink(.http) }
+                            Button("小火箭") { copyShareLink(.shadowrocket) }.disabled(!canShareLAN)
+                            Button("通用 SOCKS5") { copyShareLink(.socks5) }.disabled(!canShareLAN)
+                            Button("Surge") { copyShareLink(.surge) }.disabled(!canShareLAN)
+                            Button("HTTP") { copyShareLink(.http) }.disabled(!canShareLAN)
                             Divider()
-                            if let host = activeShareHost {
+                            if let host = activeShareHost, hasValidLANPort {
                                 let endpoint = "\(host):\(draft.mixedPort)"
                                 Button("复制地址") { copyText(endpoint, notice: "已复制地址：\(endpoint)") }
                             }
                             Button("刷新地址") { refreshLANEndpoints(); store.notice = "已刷新局域网地址" }
-                        }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                        }
                         Button {
                             refreshLANEndpoints()
                             showingShareQR = true
                         } label: {
                             Label("扫码导入",systemImage:"qrcode")
-                        }.disabled(activeShareHost == nil || draft.lanPassword.isEmpty)
+                        }.disabled(!canShareLAN)
                     }
                     if lanSettingsNeedApply {
                         Text("修改后请点击底部「应用设置」生效")
@@ -228,6 +239,12 @@ struct SettingsNetworkTab:View {
                 onCopy: copyText
             )
         }
+        .alert("卸载后台服务？", isPresented: $confirmingUninstallService) {
+            Button("取消", role: .cancel) {}
+            Button("卸载服务", role: .destructive) { store.uninstallService() }
+        } message: {
+            Text("卸载后会停止当前系统代理与 TUN 接管，后续再次启用需要重新授权。")
+        }
     }
     private func copyText(_ text: String, notice: String) {
         NSPasteboard.general.clearContents()
@@ -253,7 +270,7 @@ struct SettingsMaintenanceTab:View {
                 }
                 RowDivider()
                 NativeRow(title:"Mihomo",detail:store.coreVersion) {
-                    Button("检查更新") { store.perform("正在检查内核更新…") { try await store.checkCoreUpdate() } }
+                    Button("检查更新") { store.perform("正在检查内核更新…") { try await store.checkCoreUpdate() } }.disabled(store.busy)
                 }
                 if let release = store.availableCore {
                     RowDivider()
@@ -291,9 +308,9 @@ struct SettingsMaintenanceTab:View {
                 guard let action = pendingCoreAction else { return }
                 pendingCoreAction = nil
                 if action == .update {
-                    store.perform("正在更新内核并恢复连接…") { try await store.updateCore(autoPause:true) }
+                    store.perform("正在更新内核并恢复连接…") { try await store.updateCore() }
                 } else {
-                    store.perform("正在回退内核并恢复连接…") { try await store.rollbackCore(autoPause:true) }
+                    store.perform("正在回退内核并恢复连接…") { try await store.rollbackCore() }
                 }
             }
         } message: {

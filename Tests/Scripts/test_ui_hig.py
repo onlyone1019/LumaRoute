@@ -84,8 +84,53 @@ class UIHIGGateTests(unittest.TestCase):
         errors = hig.check_file_bytes('Sources/LumaRoute/Views/Demo.swift', bad)
         self.assertEqual(len(errors), 1)
         self.assertIn('Text(verbatim:', errors[0])
+        bad_bare = 'struct Demo: View { var body: some View { Text("端口：\\(mixedPort)") } }\n'.encode('utf-8')
+        self.assertEqual(len(hig.check_file_bytes('Sources/LumaRoute/Views/Demo.swift', bad_bare)), 1)
         ok = b'struct Demo: View { var body: some View { Text(verbatim: "\\(host):\\(port)") } }\n'
         self.assertEqual(hig.check_file_bytes('Sources/LumaRoute/Views/Demo.swift', ok), [])
+
+    def test_accepts_default_action_before_bordered_prominent(self):
+        ok = (
+            'struct DemoSheet: View {\n'
+            '    var body: some View {\n'
+            '        Button("保存") {}\n'
+            '            .keyboardShortcut(.defaultAction)\n'
+            '            .buttonStyle(.borderedProminent)\n'
+            '    }\n'
+            '}\n'
+        ).encode('utf-8')
+        self.assertEqual(hig.check_file_bytes('Sources/LumaRoute/Views/DemoSheet.swift', ok), [])
+
+    def test_rejects_mixed_fixed_and_auto_luma_picker_widths(self):
+        bad = (
+            'struct DemoSheet: View {\n'
+            '    var body: some View {\n'
+            '        SettingsGroup {\n'
+            '            NativeRow(title: "A") {\n'
+            '                LumaPicker("A", selection: $a, value: "A") { Text("A") }.frame(width: 200)\n'
+            '            }\n'
+            '            NativeRow(title: "B") {\n'
+            '                LumaPicker("B", selection: $b, value: "B") { Text("B") }\n'
+            '            }\n'
+            '        }\n'
+            '    }\n'
+            '}\n'
+        ).encode('utf-8')
+        errors = hig.check_file_bytes('Sources/LumaRoute/Views/DemoSheet.swift', bad)
+        self.assertEqual(len(errors), 1)
+        self.assertIn('auto', errors[0])
+
+    def test_handles_multiline_strings_and_interpolated_quotes_in_comment_stripping(self):
+        sample = (
+            'struct Demo: View {\n'
+            '    let note = """\n'
+            '    // not a comment inside multiline string\n'
+            '    """\n'
+            '    let label = "prefix \\(flag ? "a // b" : "c") suffix" // trailing comment\n'
+            '    var body: some View { Text(verbatim: "\\(label)") }\n'
+            '}\n'
+        ).encode('utf-8')
+        self.assertEqual(hig.check_file_bytes('Sources/LumaRoute/Views/Demo.swift', sample), [])
 
 
 if __name__ == '__main__':

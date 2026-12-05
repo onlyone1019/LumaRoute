@@ -20,7 +20,7 @@ SHEET_PADDING_26_RE = re.compile(r'\.padding\(\s*26\s*\)')
 PROMINENT_BUTTON_RE = re.compile(r'\.buttonStyle\(\s*\.borderedProminent\s*\)')
 DEFAULT_ACTION_RE = re.compile(r'\.keyboardShortcut\(\s*\.defaultAction\s*\)')
 LOCALIZED_PORT_TEXT_RE = re.compile(
-    r'\bText\(\s*"[^"\n]*:\\\([^)\n]*(?:port|Port)[^)\n]*\)'
+    r'\bText\(\s*"[^"\n]*\\\([^)\n]*(?:port|Port)[^)\n]*\)'
 )
 
 
@@ -34,7 +34,8 @@ def _strip_comments_preserve_lines(text):
     out = []
     i = 0
     n = len(text)
-    in_string = False
+    # Stack entries: ('str', is_multiline) or ('interp', paren_depth)
+    stack = []
     block_depth = 0
     while i < n:
         ch = text[i]
@@ -52,18 +53,33 @@ def _strip_comments_preserve_lines(text):
                 out.append('\n' if ch == '\n' else ' ')
                 i += 1
             continue
-        if in_string:
+        if stack and stack[-1][0] == 'str':
+            is_multiline = stack[-1][1]
+            if is_multiline and text[i:i + 3] == '"""':
+                out.append('"""')
+                stack.pop()
+                i += 3
+                continue
+            if ch == '\\' and nxt == '(':
+                out.append('\\(')
+                stack.append(['interp', 1])
+                i += 2
+                continue
             out.append(ch)
             if ch == '\\' and i + 1 < n:
                 out.append(text[i + 1])
                 i += 2
                 continue
-            if ch == '"':
-                in_string = False
+            if not is_multiline and ch == '"':
+                stack.pop()
             i += 1
             continue
-        if ch == '"':
-            in_string = True
+        if text[i:i + 3] == '"""':
+            stack.append(('str', True))
+            out.append('"""')
+            i += 3
+        elif ch == '"':
+            stack.append(('str', False))
             out.append(ch)
             i += 1
         elif ch == '/' and nxt == '/':
@@ -75,6 +91,13 @@ def _strip_comments_preserve_lines(text):
             out.append('  ')
             i += 2
         else:
+            if stack and stack[-1][0] == 'interp':
+                if ch == '(':
+                    stack[-1][1] += 1
+                elif ch == ')':
+                    stack[-1][1] -= 1
+                    if stack[-1][1] == 0:
+                        stack.pop()
             out.append(ch)
             i += 1
     return ''.join(out)
@@ -153,9 +176,8 @@ def _find_luma_picker_widths(block_text, block_start, full_text):
         if stop != -1:
             tail = tail[:stop]
         width_match = FRAME_WIDTH_RE.search(tail)
-        if width_match:
-            line = _line_number(full_text, block_start + match.start())
-            results.append((line, width_match.group(1)))
+        line = _line_number(full_text, block_start + match.start())
+        results.append((line, width_match.group(1) if width_match else 'auto'))
     return results
 
 
@@ -219,7 +241,7 @@ def check_file_bytes(rel_path, content_bytes):
         widths = _find_luma_picker_widths(group_text, span[0], cleaned)
         unique_widths = sorted({w for _, w in widths})
         if len(unique_widths) > 1:
-            detail = ', '.join(f'L{ln}={w}pt' for ln, w in widths)
+            detail = ', '.join(f'L{ln}={w if w == "auto" else w + "pt"}' for ln, w in widths)
             group_line = _line_number(cleaned, match.start())
             errors.append(
                 f'{normalized}:{group_line}: LumaPicker widths inside the same SettingsGroup must align ({detail})'
@@ -240,7 +262,7 @@ def check_file_bytes(rel_path, content_bytes):
         sheet_start_line = _line_number(cleaned, span[0])
         for idx, raw_line in enumerate(lines):
             if PROMINENT_BUTTON_RE.search(raw_line):
-                window = '\n'.join(lines[idx:min(len(lines), idx + 3)])
+                window = '\n'.join(lines[max(0, idx - 2):min(len(lines), idx + 3)])
                 if not DEFAULT_ACTION_RE.search(window):
                     errors.append(
                         f'{normalized}:{sheet_start_line + idx}: prominent sheet action button must include .keyboardShortcut(.defaultAction)'

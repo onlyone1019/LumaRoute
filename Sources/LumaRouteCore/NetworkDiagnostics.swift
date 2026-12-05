@@ -30,8 +30,8 @@ public struct DiagnosticSummary: Equatable, Sendable {
 
 public enum NetworkDiagnostics {
     public static func summarize(_ checks: [DiagnosticCheck]) -> DiagnosticSummary {
-        let byTitle = Dictionary(uniqueKeysWithValues: checks.map { ($0.title, $0) })
-        if byTitle["代理内核"]?.state == .failed || byTitle["代理监听配置"]?.state == .failed {
+        let byTitle = Dictionary(checks.map { ($0.title, $0) }, uniquingKeysWith: { _, latest in latest })
+        if checks.isEmpty || byTitle["代理内核"] == nil || byTitle["代理内核"]?.state == .failed || byTitle["代理监听配置"]?.state == .failed {
             return DiagnosticSummary(
                 state: .failed,
                 title: "代理内核或端口状态异常",

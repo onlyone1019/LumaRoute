@@ -9,8 +9,10 @@ struct ChainReference: Identifiable, Equatable {
 extension AppStore {
     func chainReferences(for groupName: String, profileID: UUID?) -> [ChainReference] {
         guard let profileID else { return [] }
+        let targetProfile = database.profiles.first { $0.id == profileID }
+        let rules = targetProfile?.composition?.customRules ?? database.customRules
         var refs: [ChainReference] = []
-        for rule in currentCustomRules where rule.enabled && rule.target == groupName {
+        for rule in rules where rule.enabled && rule.target == groupName {
             let typeLabel = CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type
             refs.append(ChainReference(id: "rule-\(rule.id.uuidString)", summary: "自定义规则 · \(typeLabel) \(rule.payload)"))
         }

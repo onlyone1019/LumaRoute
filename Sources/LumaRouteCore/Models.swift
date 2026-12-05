@@ -201,6 +201,11 @@ public struct LiveConnection: Codable, Identifiable, Equatable, Sendable {
     public var processName: String {
         if let name = metadata.process,!name.isEmpty { return name }
         if let path = metadata.processPath,!path.isEmpty { return URL(fileURLWithPath:path).lastPathComponent }
+        if metadata.processSource == ConnectionProcesses.lanDeviceSource,
+           let sourceIP = metadata.sourceIP {
+            let ip = LocalNetworkAddress.normalizedIP(sourceIP)
+            if !ip.isEmpty { return "局域网 (\(ip))" }
+        }
         return "未知进程"
     }
     public var policyName: String { chains?.last ?? "未知" }

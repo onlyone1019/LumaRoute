@@ -78,20 +78,25 @@ struct SubscriptionOptionsSheet:View {
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
             Text(profile.isRemote ? "订阅设置" : "编辑配置").font(.title2.bold())
-            VStack(alignment:.leading,spacing:6) {
-                Text("名称").font(.callout.weight(.medium))
-                TextField("配置名称",text:$name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("配置名称")
+            SettingsGroup {
+                NativeRow(title:"名称",compact:true) {
+                    TextField("配置名称",text:$name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("配置名称").frame(width:260)
+                }
+                if profile.isRemote {
+                    RowDivider()
+                    NativeRow(title:"自动更新",compact:true) {
+                        LumaPicker("自动更新",selection:$updateHours,value:intervalLabel(updateHours)) {
+                            ForEach(intervalOptions,id:\.self) { Text(intervalLabel($0)).tag($0) }
+                        }.frame(width:200)
+                    }
+                    RowDivider()
+                    NativeRow(title:"订阅链接",detail:profile.displaySource,compact:true) {
+                        TextField("粘贴新链接，留空保留原链接",text:$replacementAddress)
+                            .textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("新订阅链接").frame(width:260)
+                    }
+                }
             }
             if profile.isRemote {
-                LumaPicker("自动更新",selection:$updateHours,value:intervalLabel(updateHours),showsLabel:true) {
-                    ForEach(intervalOptions,id:\.self) { Text(intervalLabel($0)).tag($0) }
-                }
-                VStack(alignment:.leading,spacing:6) {
-                    Text("订阅链接").font(.callout.weight(.medium))
-                    TextField("粘贴新链接，留空保留原链接",text:$replacementAddress)
-                        .textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("新订阅链接")
-                    Text(profile.displaySource).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
-                }
                 DisclosureGroup("高级选项（下载方式与 User-Agent）",isExpanded:$showAdvanced) {
                     VStack(alignment:.leading,spacing:14) {
                         SubscriptionDownloadRouteField(value:$downloadRoute)
@@ -153,7 +158,7 @@ struct SubscriptionUserAgentField:View {
 struct SubscriptionFailureMessage:View {
     let message:String
     var body:some View {
-        Text(message).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+        Text(message).font(.system(size:13)).foregroundStyle(.red).textSelection(.enabled)
             .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
     }
 }

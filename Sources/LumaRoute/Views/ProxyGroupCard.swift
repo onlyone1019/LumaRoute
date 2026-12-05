@@ -11,7 +11,10 @@ struct ProxyGroupCard: View {
     @State private var sortByDelay = false
     @State private var editingStrategy = false
     var nodes: [ProxyNode] {
-        let items = (group.all ?? []).compactMap { store.proxies[$0] }.filter { filter.includes($0,profile:store.proxySourceName(for:$0)) || (!filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)) }
+        let groupMatchesSearch = !filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)
+        let items = (group.all ?? []).compactMap { store.proxies[$0] }.filter {
+            filter.includes($0,profile:store.proxySourceName(for:$0),ignoreSearch:groupMatchesSearch)
+        }
         return sortByDelay ? items.sorted { ($0.delay ?? Int.max,$0.name) < ($1.delay ?? Int.max,$1.name) } : items
     }
     var kind: String {
@@ -45,6 +48,7 @@ struct ProxyGroupCard: View {
         .onChange(of:store.isComposition) { _,composition in if composition { expanded = true } }
         .onChange(of:filter.search) { if !filter.search.isEmpty { expanded = true } }
         .onChange(of:filter.region) { if filter.region != nil { expanded = true } }
+        .onChange(of:filter.source) { if filter.source != "全部来源" { expanded = true } }
         .sheet(isPresented:$editingStrategy) {
             if let profileID = store.database.activeProfileID {
                 GroupStrategySheet(group:group,draft:store.strategy(for:group.name) ?? GroupStrategy(profileID:profileID,group:group.name)).environmentObject(store)
@@ -77,7 +81,7 @@ struct ProxyGroupCard: View {
                 iconButton("slider.horizontal.3",help:"设置 \(group.name) 的自动选择或故障转移策略",label:"策略设置 \(group.name)") { editingStrategy = true }
                     .disabled(store.activeProfile == nil || store.busy)
             }
-            if ["URLTest","Fallback"].contains(group.type),group.fixed?.isEmpty == false { Button("恢复自动") { store.resumeAuto(group:group.name) } }
+            if ["URLTest","Fallback"].contains(group.type),group.fixed?.isEmpty == false { Button("恢复自动") { store.resumeAuto(group:group.name) }.disabled(!store.coreReady || store.busy) }
         }.padding(.trailing,16)
     }
     private func iconButton(_ symbol:String,help:String,label:String,action:@escaping ()->Void)->some View {
@@ -100,6 +104,7 @@ struct ProxyGroupCard: View {
                         statusText:status(node,current:node.name == group.now),
                         failed:store.nodeErrors[node.name] != nil,
                         canSelect:canSelect,
+                        canTest:store.coreReady && !store.testRunning,
                         onSelect:{ store.select(group:group.name,node:node.name) },
                         onTest:{ store.testNodes([node]) }
                     )
@@ -121,6 +126,7 @@ private struct ProxyNodeChip: View {
     let statusText: String
     let failed: Bool
     let canSelect: Bool
+    let canTest: Bool
     let onSelect: () -> Void
     let onTest: () -> Void
     @State private var hovering = false
@@ -147,7 +153,7 @@ private struct ProxyNodeChip: View {
         .help(node.name)
         .contextMenu {
             Button("使用此节点",action:onSelect).disabled(!canSelect)
-            if !node.isGroup { Button("测试延迟",action:onTest) }
+            if !node.isGroup { Button("测试延迟",action:onTest).disabled(!canTest) }
         }
         .accessibilityAddTraits(current ? [.isSelected]:[])
     }

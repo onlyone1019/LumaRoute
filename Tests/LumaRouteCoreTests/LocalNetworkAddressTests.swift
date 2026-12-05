@@ -64,4 +64,38 @@ final class LocalNetworkAddressTests: XCTestCase {
         ))
         XCTAssertEqual(surge, "LumaRoute = socks5, My-MacBook.local, 19790, lumaroute, secretpassword12")
     }
+
+    func testNormalizesIPAndDetectsLocalAddresses() {
+        XCTAssertEqual(LocalNetworkAddress.normalizedIP(" ::FFFF:192.168.1.88 "), "192.168.1.88")
+        XCTAssertEqual(LocalNetworkAddress.normalizedIP("::ffff:c0a8:0158"), "192.168.1.88")
+        XCTAssertEqual(LocalNetworkAddress.normalizedIP("0:0:0:0:0:0:0:1"), "::1")
+        XCTAssertEqual(LocalNetworkAddress.normalizedIP("2001:0db8::1"), "2001:db8::1")
+        XCTAssertEqual(LocalNetworkAddress.normalizedIP("fe80::1%en0"), "fe80::1")
+        XCTAssertEqual(LocalNetworkAddress.normalizedIP("   "), "")
+        let local: Set<String> = ["192.168.1.24", "198.18.0.1", "fe80::2", "2001:db8::1"]
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("0.0.0.0", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("::", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("127.0.0.1", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("127.0.0.2", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("::1", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("0:0:0:0:0:0:0:1", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("::ffff:127.0.0.1", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("192.168.1.24", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("198.18.0.1", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("fe80::2%en0", localAddresses: local))
+        XCTAssertTrue(LocalNetworkAddress.isLocalIP("2001:0db8::1", localAddresses: local))
+        XCTAssertFalse(LocalNetworkAddress.isLocalIP("192.168.1.88", localAddresses: local))
+        XCTAssertFalse(LocalNetworkAddress.isLocalIP("::ffff:192.168.1.88", localAddresses: local))
+        XCTAssertFalse(LocalNetworkAddress.isLocalIP("::ffff:c0a8:0158", localAddresses: local))
+        XCTAssertFalse(LocalNetworkAddress.isLocalIP("fe80::99%en0", localAddresses: local))
+    }
+
+    func testShareLinkRejectsUnsafeCredentialCharacters() {
+        XCTAssertNil(LocalNetworkAddress.shareLink(format: .shadowrocket, host: "192.168.1.24", port: 19790, username: "user", password: "bad:pass"))
+        XCTAssertNil(LocalNetworkAddress.shareLink(format: .shadowrocket, host: "192.168.1.24", port: 19790, username: "user", password: "bad@pass"))
+        XCTAssertNil(LocalNetworkAddress.shareLink(format: .surge, host: "192.168.1.24", port: 19790, username: "user", password: "bad,pass"))
+        XCTAssertNil(LocalNetworkAddress.shareLink(format: .socks5, host: "192.168.1.24", port: 19790, username: "user", password: "bad\npass"))
+        XCTAssertNotNil(LocalNetworkAddress.shareLink(format: .socks5, host: "192.168.1.24", port: 19790, username: "user", password: "ok:pass@1"))
+    }
 }

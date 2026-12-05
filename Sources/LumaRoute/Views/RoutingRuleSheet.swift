@@ -11,7 +11,15 @@ struct RoutingRuleSheet: View {
     @State private var failure: String?
     private var isApplication: Bool { rule.type.hasPrefix("PROCESS-") }
     init(rule: CustomRule,profileID: UUID?) { _rule = State(initialValue:rule); _profileID = State(initialValue:profileID) }
-    private var replaces: Bool { store.currentCustomRules.contains { $0.id != rule.id && $0.type == rule.type && $0.payload == rule.payload } }
+    private var normalizedPayload: String {
+        let trimmed = rule.payload.trimmingCharacters(in:.whitespacesAndNewlines)
+        if ["DOMAIN","DOMAIN-SUFFIX"].contains(rule.type),
+           let normalized = try? CompositionRouting.normalizedDomain(trimmed) {
+            return normalized
+        }
+        return trimmed
+    }
+    private var replaces: Bool { !normalizedPayload.isEmpty && store.currentCustomRules.contains { $0.id != rule.id && $0.type == rule.type && $0.payload == normalizedPayload } }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text(isApplication ? "应用分流":"从连接创建分流").font(.title2.bold())
@@ -24,13 +32,13 @@ struct RoutingRuleSheet: View {
                 TextField(isApplication ? "可执行文件路径或进程名称":"域名或 IP 网段",text:$rule.payload).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("分流匹配内容")
                 if isApplication { Button("选择应用…") { importing = true } }
             }
-            if isApplication { Text("选择应用会填入主进程路径。浏览器等应用可能使用辅助进程，请从实际连接创建对应规则，或填写辅助进程名称。").font(.caption).foregroundStyle(.secondary) }
+            if isApplication { Text("选择应用会填入主进程路径。浏览器等应用可能使用辅助进程，请从实际连接创建对应规则，或填写辅助进程名称。").font(.system(size:12)).foregroundStyle(.secondary) }
             LumaPicker("目标出口",selection:$rule.target,value:store.routingTargets.first { $0.name == rule.target }?.label ?? "原目标已不存在："+rule.target,showsLabel:true) {
                 ForEach(store.routingTargets,id:\.name) { Text($0.label).tag($0.name) }
                 if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text("原目标已不存在："+rule.target).tag(rule.target) }
             }
             Toggle("启用规则",isOn:$rule.enabled).toggleStyle(.checkbox)
-            Text("保存后置于自定义规则首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。").font(.caption).foregroundStyle(.secondary)
+            Text("保存后置于自定义规则首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。").font(.system(size:12)).foregroundStyle(.secondary)
             if replaces { Text("已存在相同匹配条件，保存将替换它。").foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
@@ -46,7 +54,7 @@ struct RoutingRuleSheet: View {
                             try await store.saveRoutingRule(proposed,profileID:profileID); dismiss()
                         } catch { failure = Redactor.clean(error.localizedDescription) }
                     }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(store.activeProfile == nil || rule.payload.isEmpty)
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(store.activeProfile == nil || normalizedPayload.isEmpty)
             }
         }.padding(24).frame(width:620).disabled(store.busy)
          .fileImporter(isPresented:$importing,allowedContentTypes:[.applicationBundle]) { result in
@@ -79,10 +87,10 @@ struct ApplicationRoutingView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text("按实际联网进程匹配。流量需先进入 LumaRoute，应用规则与其他自定义规则按统一顺序生效。").font(.caption).foregroundStyle(.secondary)
+            Text("按实际联网进程匹配。流量需先进入 LumaRoute，应用规则与其他自定义规则按统一顺序生效。").font(.system(size:12)).foregroundStyle(.secondary)
             if !store.helperActive {
                 HStack {
-                    Text("本机进程识别需要已授权的后台服务；普通用户态内核可能无法匹配应用。").font(.caption).foregroundStyle(.orange)
+                    Text("本机进程识别需要已授权的后台服务；普通用户态内核可能无法匹配应用。").font(.system(size:12)).foregroundStyle(.orange)
                     Button("前往网络设置") { store.settingsTab = "网络"; store.page = .settings }
                 }
             }
@@ -101,7 +109,7 @@ struct ApplicationRoutingView: View {
                                     if let index = updated.firstIndex(where:{$0.id == rule.id}) { updated[index].enabled = enabled }
                                     store.perform { try await store.applyRules(updated) }
                                 })).labelsHidden().toggleStyle(.checkbox)
-                                VStack(alignment:.leading,spacing:4) { Text(rule.payload).lineLimit(2); Text((rule.type == "PROCESS-PATH" ? "完整路径":"进程名称")+" → "+(store.routingTargets.first(where:{$0.name == rule.target})?.label ?? rule.target)).font(.caption).foregroundStyle(.secondary) }
+                                VStack(alignment:.leading,spacing:4) { Text(rule.payload).lineLimit(2); Text((rule.type == "PROCESS-PATH" ? "完整路径":"进程名称")+" → "+(store.routingTargets.first(where:{$0.name == rule.target})?.label ?? rule.target)).font(.system(size:12)).foregroundStyle(.secondary) }
                                 Spacer()
                                 Button("编辑") { editing = rule }
                                 Button(role:.destructive) { deleting = rule } label: {

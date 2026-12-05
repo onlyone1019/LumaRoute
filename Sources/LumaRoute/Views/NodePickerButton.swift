@@ -79,7 +79,7 @@ struct NodePickerButton: View {
                 SearchField(placeholder: "搜索节点或来源", text: $search)
                 if filtered.isEmpty {
                     Text(options.isEmpty ? "暂无可选节点" : "没有匹配的节点")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 96)
                 } else {
                     ScrollView {

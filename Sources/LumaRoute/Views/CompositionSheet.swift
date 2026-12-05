@@ -8,7 +8,9 @@ struct CompositionSheet: View {
     @State private var profile: Profile
     @State private var draft: SubscriptionComposition
     @State private var activate: Bool
-    @State private var failure: String?
+    @State private var nodeSourcesFailure: String?
+    @State private var outletsFailure: String?
+    @State private var actionFailure: String?
     @State private var draftID = UUID()
     @State private var nodeSources: [SingleGroupNodeSource] = []
     @State private var importingSource: SingleGroupNodeSource?
@@ -18,6 +20,7 @@ struct CompositionSheet: View {
     @State private var outlets: [String:String] = [:]
     @State private var loadingOutlets = false
     @State private var outletsLoadTrigger = 0
+    private var displayedFailure: String? { actionFailure ?? outletsFailure ?? nodeSourcesFailure }
     private var members: [Profile] { store.subscriptionProfiles.filter { draft.profileIDs.contains($0.id) } }
     private var outletsTaskKey: String {
         let ids = draft.profileIDs.map(\.uuidString).joined(separator: ",")
@@ -91,13 +94,15 @@ struct CompositionSheet: View {
                     initialChainOptions
                 }.padding(.trailing,4)
             }
-            if let failure { Text(failure).font(.callout).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
+            if let failure = displayedFailure { Text(failure).font(.system(size:13)).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
                 Toggle("保存后启用",isOn:$activate).toggleStyle(.checkbox).disabled(profile.id == store.database.activeProfileID)
                 Spacer()
                 Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(activate ? "保存并启用":"保存组合") {
-                    var proposed = profile; proposed.composition = draft
+                    var proposed = profile
+                    proposed.name = proposed.name.trimmingCharacters(in:.whitespacesAndNewlines)
+                    proposed.composition = draft
                     if var chain {
                         chain.name = chain.name.trimmingCharacters(in:.whitespacesAndNewlines)
                         if chain.upstreamMode != .manual {
@@ -109,21 +114,22 @@ struct CompositionSheet: View {
                         proposed.proxyChains = (profile.proxyChains ?? [])+[chain]
                     }
                     store.perform {
-                        do { try await store.saveComposition(proposed,activate:activate,nodeSourceDraftID:draftID); dismiss() }
-                        catch { failure = Redactor.clean(error.localizedDescription) }
+                        do { actionFailure = nil; try await store.saveComposition(proposed,activate:activate,nodeSourceDraftID:draftID); dismiss() }
+                        catch { actionFailure = Redactor.clean(error.localizedDescription) }
                     }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(members.count < 2 || !chainValid)
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(profile.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || members.count < 2 || !chainValid)
             }
         }.padding(24).frame(width:790,height:650).disabled(store.busy)
             .task(id:draft.profileIDs.map(\.uuidString).joined()) {
                 outlets = [:]
+                nodeSourcesFailure = nil
                 do {
                     nodeSources = try await store.configurationLoader.nodeSources(for:draft,profiles:store.database.profiles,store:store.store,owner:profile.id)
                         .filter { $0.isFile || $0.needsDownloadRoute }
-                } catch { failure = Redactor.clean(error.localizedDescription) }
+                } catch { nodeSourcesFailure = Redactor.clean(error.localizedDescription) }
             }
             .task(id:outletsTaskKey) {
-                guard chain != nil, members.count >= 2 else { return }
+                guard chain != nil, members.count >= 2 else { outletsFailure = nil; return }
                 loadingOutlets = true
                 defer { loadingOutlets = false }
                 var candidate = profile; candidate.composition = draft
@@ -137,13 +143,13 @@ struct CompositionSheet: View {
                     )
                     guard !Task.isCancelled else { return }
                     outlets = loaded
-                    failure = loaded.isEmpty ? "当前组合没有可用节点" : nil
+                    outletsFailure = loaded.isEmpty ? "当前组合没有可用节点" : nil
                 } catch is CancellationError {
                     return
                 } catch {
                     if !Task.isCancelled {
                         outlets = [:]
-                        failure = Redactor.clean(error.localizedDescription)
+                        outletsFailure = Redactor.clean(error.localizedDescription)
                     }
                 }
             }
@@ -157,8 +163,8 @@ struct CompositionSheet: View {
                         try await store.configurationLoader.stageNodeSource(url,draftID:draftID,sourceID:source.id)
                         importedFiles.insert(source.id)
                         outlets = [:]
-                        failure = nil
-                    } catch { failure = Redactor.clean(error.localizedDescription) }
+                        actionFailure = nil
+                    } catch { actionFailure = Redactor.clean(error.localizedDescription) }
                 }
             }
             .onDisappear {
@@ -204,7 +210,7 @@ struct CompositionSheet: View {
                 HStack {
                     Text("链式代理").font(.system(size:14,weight:.semibold))
                     Spacer()
-                    if chain != nil { Button("移除草稿") { chain = nil } }
+                    if chain != nil { Button("移除草稿") { chain = nil; outletsFailure = nil } }
                     else { Button("添加链路") { chain = ProxyChain() }.disabled(members.count < 2) }
                 }
                 if let chain {
@@ -247,10 +253,14 @@ struct CompositionSheet: View {
     }
 
     private func chainPicker(_ title: String,selection: Binding<String>) -> some View {
-        NodePickerButton(
+        let current = selection.wrappedValue
+        let value: String = if current.isEmpty { "选择具体节点" }
+        else if outlets[current] == nil { "已失效：\(current)" }
+        else { current }
+        return NodePickerButton(
             title: title,
-            value: selection.wrappedValue.isEmpty ? "选择具体节点" : selection.wrappedValue,
-            selectedName: selection.wrappedValue,
+            value: value,
+            selectedName: current,
             options: outletPickerOptions
         ) { name in
             selection.wrappedValue = name

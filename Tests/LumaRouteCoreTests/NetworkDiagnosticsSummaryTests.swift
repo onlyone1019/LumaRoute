@@ -43,4 +43,16 @@ final class NetworkDiagnosticsSummaryTests: XCTestCase {
         XCTAssertEqual(summary.state, .warning)
         XCTAssertEqual(summary.action, .openNetworkSettings)
     }
+
+    func testEmptyOrDuplicateChecksDoNotCrashOrMisreportHealthy() {
+        let empty = NetworkDiagnostics.summarize([])
+        XCTAssertEqual(empty.state, .failed)
+        XCTAssertEqual(empty.action, .openNetworkSettings)
+
+        let duplicates = NetworkDiagnostics.summarize([
+            DiagnosticCheck("代理内核", .passed, "old"),
+            DiagnosticCheck("代理内核", .failed, "new")
+        ])
+        XCTAssertEqual(duplicates.state, .failed)
+    }
 }

@@ -293,8 +293,15 @@ public final class LocalStore: Sendable {
                     }
                 }
             }
-            if destinationDirectory != nil {
-                try FileManager.default.copyItem(at:staging,to:destination)
+            if let destinationDirectory {
+                let externalStaging = destinationDirectory.appendingPathComponent(".pending-LumaRoute-\(UUID().uuidString)")
+                do {
+                    try FileManager.default.copyItem(at:staging,to:externalStaging)
+                    try FileManager.default.moveItem(at:externalStaging,to:destination)
+                } catch {
+                    try? FileManager.default.removeItem(at:externalStaging)
+                    throw error
+                }
                 try? FileManager.default.removeItem(at:staging)
             } else {
                 try FileManager.default.moveItem(at:staging,to:destination)

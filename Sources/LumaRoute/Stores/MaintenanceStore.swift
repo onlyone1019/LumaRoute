@@ -3,47 +3,51 @@ import Foundation
 import LumaRouteCore
 
 extension AppStore {
-    func updateCore(autoPause: Bool = true) async throws {
+    func updateCore() async throws {
         guard let release = availableCore else { throw LumaError.message("请先检查内核更新") }
         let artifact = try await coreUpdates.stage(release)
-        try await switchCorePreservingTakeover(to: artifact, autoPause: autoPause, actionName: "更新内核")
+        try await switchCorePreservingTakeover(to: artifact)
         notice = "内核已更新，可回退到上次版本"
     }
 
-    func rollbackCore(autoPause: Bool = true) async throws {
+    func rollbackCore() async throws {
         let selection = try coreUpdates.selection()
         guard selection.canRollback else { throw LumaError.message("没有可回退的内核版本") }
-        try await switchCorePreservingTakeover(to: selection.previous, autoPause: autoPause, actionName: "回退内核")
+        try await switchCorePreservingTakeover(to: selection.previous)
         notice = "内核已回退"
     }
 
-    private func switchCorePreservingTakeover(to artifact: CoreArtifact?, autoPause: Bool, actionName: String) async throws {
+    private func switchCorePreservingTakeover(to artifact: CoreArtifact?) async throws {
         let hadSystemProxy = database.settings.systemProxy
         let hadTUN = database.settings.tun
         let shouldRestore = connected
         if shouldRestore {
-            guard autoPause else { throw LumaError.message("请先暂停系统代理和 TUN 后\(actionName)") }
             var paused = database.settings
             paused.systemProxy = false
             paused.tun = false
             try await applyConfiguration(settings: paused)
         }
+        func restoredSettings() -> NetworkSettings {
+            var restored = database.settings
+            restored.systemProxy = hadSystemProxy
+            restored.tun = hadTUN
+            return restored
+        }
         do {
             try await switchCore(to: artifact)
             if shouldRestore {
-                var restored = database.settings
-                restored.systemProxy = hadSystemProxy
-                restored.tun = hadTUN
-                try await applyConfiguration(settings: restored)
+                try await applyConfiguration(settings: restoredSettings())
                 try await store.saveSettingsAsync(database.settings)
             }
         } catch {
             if shouldRestore {
-                var restored = database.settings
-                restored.systemProxy = hadSystemProxy
-                restored.tun = hadTUN
-                _ = try? await applyConfiguration(settings: restored)
-                try? await store.saveSettingsAsync(database.settings)
+                do {
+                    try await applyConfiguration(settings: restoredSettings())
+                    try? await store.saveSettingsAsync(database.settings)
+                } catch {
+                    database.settings.systemProxy = hadSystemProxy
+                    database.settings.tun = hadTUN
+                }
             }
             throw error
         }

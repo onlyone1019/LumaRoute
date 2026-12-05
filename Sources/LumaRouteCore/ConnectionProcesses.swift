@@ -4,29 +4,51 @@ import Darwin
 /// Fills missing kernel metadata by matching the current user's live socket endpoints.
 /// Multiple process paths owning the same endpoint remain unknown.
 public enum ConnectionProcesses {
+    public static let lanDeviceSource = "局域网设备"
     private struct Endpoint: Hashable { var network: String; var address: String; var port: Int; var destinationPort: Int }
     public static func enrich(_ connections: [LiveConnection],mixedPort: Int) async -> [LiveConnection] {
         await Task.detached(priority:.utility) { resolve(connections,mixedPort:mixedPort) }.value
     }
-    private static func resolve(_ connections: [LiveConnection],mixedPort: Int) -> [LiveConnection] {
+    static func resolve(_ connections: [LiveConnection],mixedPort: Int,localAddresses: Set<String>? = nil) -> [LiveConnection] {
+        func hasProcessInfo(_ connection: LiveConnection) -> Bool {
+            connection.metadata.process?.isEmpty == false || connection.metadata.processPath?.isEmpty == false
+        }
+        let needsLANCheck = connections.contains { !hasProcessInfo($0) && $0.metadata.sourceIP?.isEmpty == false }
+        let hostAddresses = needsLANCheck ? (localAddresses ?? LocalNetworkAddress.localIPAddresses()) : []
+        func isRemoteLANClient(_ connection: LiveConnection) -> Bool {
+            guard !hostAddresses.isEmpty,
+                  !hasProcessInfo(connection),
+                  let sourceIP = connection.metadata.sourceIP, !sourceIP.isEmpty else { return false }
+            return !LocalNetworkAddress.isLocalIP(sourceIP, localAddresses: hostAddresses)
+        }
         func endpoint(_ connection: LiveConnection) -> Endpoint? {
             guard connection.metadata.processPath?.isEmpty != false,
+                  connection.metadata.processSource != lanDeviceSource,
                   let network = connection.metadata.network?.lowercased(),["tcp","udp"].contains(network),
-                  let address = connection.metadata.sourceIP,let text = connection.metadata.sourcePort,let port = Int(text) else { return nil }
+                  let rawAddress = connection.metadata.sourceIP,let text = connection.metadata.sourcePort,let port = Int(text) else { return nil }
+            let address = LocalNetworkAddress.normalizedIP(rawAddress)
+            guard !address.isEmpty else { return nil }
             let direct = connection.metadata.type?.lowercased() == "tun"
             return Endpoint(network:network,address:address,port:port,destinationPort:direct ? Int(connection.metadata.destinationPort ?? "") ?? 0:mixedPort)
         }
-        let requested = Set(connections.compactMap(endpoint))
-        guard !requested.isEmpty else { return connections }
+        let tagged = connections.map { original -> LiveConnection in
+            var connection = original
+            if isRemoteLANClient(original) {
+                connection.metadata.processSource = lanDeviceSource
+            }
+            return connection
+        }
+        let requested = Set(tagged.compactMap(endpoint))
+        guard !requested.isEmpty else { return tagged }
         let count = proc_listallpids(nil,0)
-        guard count > 0,count < 100_000 else { return connections }
+        guard count > 0,count < 100_000 else { return tagged }
         var pids = [pid_t](repeating:0,count:Int(count)+128)
         let found = pids.withUnsafeMutableBytes { proc_listallpids($0.baseAddress,Int32($0.count)) }
-        guard found > 0 else { return connections }
+        guard found > 0 else { return tagged }
         var owners: [Endpoint:Set<String>] = [:]
         let deadline = Date().addingTimeInterval(1)
         for pid in pids.prefix(min(Int(found),pids.count)) where pid > 0 {
-            if Date() > deadline { return connections }
+            if Date() > deadline { return tagged }
             var bsd = proc_bsdinfo()
             guard proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&bsd,Int32(MemoryLayout<proc_bsdinfo>.size)) == MemoryLayout<proc_bsdinfo>.size,
                   bsd.pbi_uid == getuid() else { continue }
@@ -67,7 +89,7 @@ public enum ConnectionProcesses {
                   after.pbi_start_tvsec == bsd.pbi_start_tvsec,after.pbi_start_tvusec == bsd.pbi_start_tvusec else { continue }
             for match in matches { owners[match,default:[]].insert(CString.decodeUTF8(path)) }
         }
-        return connections.map { original in
+        return tagged.map { original in
             var connection = original
             if let key = endpoint(original),let paths = owners[key],paths.count == 1,let path = paths.first {
                 connection.metadata.processPath = path

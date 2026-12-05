@@ -92,7 +92,7 @@ import CoreFoundation
                     SettingsNavigationProbe.mark(activity == .beforeWaiting ? "runloop-idle" : "runloop-wake")
                 }
             }) {
-            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes)
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, CFRunLoopMode.commonModes)
         }''')
     fixture = replace_once(fixture, '''                let start=ContinuousClock.now
                 store.page=page;await settle()

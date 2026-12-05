@@ -41,18 +41,18 @@ final class LiveConnectionTests:XCTestCase {
             "download":10,"upload":20
         ])
         let resolved = ConnectionProcesses.resolve([lanIPv4,lanMapped,localUnknown],mixedPort:19790,localAddresses:["192.168.1.24"])
-        XCTAssertEqual(resolved[0].processName,"局域网 (192.168.1.88)")
+        XCTAssertEqual(resolved[0].processName,L10n.f("connection.lan_device", "192.168.1.88"))
         XCTAssertEqual(resolved[0].metadata.processSource,"局域网设备")
         XCTAssertNil(resolved[0].metadata.process)
         XCTAssertNil(resolved[0].metadata.processPath)
-        XCTAssertTrue(resolved[0].matches("局域网"))
+        XCTAssertTrue(resolved[0].matches(L10n.f("connection.lan_device", "192.168.1.88")))
         XCTAssertTrue(resolved[0].matches("192.168.1.88"))
         XCTAssertThrowsError(try RoutingTools.applicationRule(for:resolved[0]))
 
-        XCTAssertEqual(resolved[1].processName,"局域网 (192.168.1.99)")
+        XCTAssertEqual(resolved[1].processName,L10n.f("connection.lan_device", "192.168.1.99"))
         XCTAssertEqual(resolved[1].metadata.processSource,"局域网设备")
 
-        XCTAssertEqual(resolved[2].processName,"未知进程")
+        XCTAssertEqual(resolved[2].processName,L10n.t("connection.unknown_process"))
         XCTAssertNil(resolved[2].metadata.processSource)
 
         let lanIPv6 = try decode([
@@ -76,22 +76,22 @@ final class LiveConnectionTests:XCTestCase {
             "download":10,"upload":20
         ])
         let edgeResolved = ConnectionProcesses.resolve([lanIPv6,existingProcess,localTun,missingSource],mixedPort:19790,localAddresses:["192.168.1.24","198.18.0.1"])
-        XCTAssertEqual(edgeResolved[0].processName,"局域网 (fe80::99)")
+        XCTAssertEqual(edgeResolved[0].processName,L10n.f("connection.lan_device", "fe80::99"))
         XCTAssertEqual(edgeResolved[0].metadata.processSource,"局域网设备")
         XCTAssertEqual(edgeResolved[1].processName,"curl")
         XCTAssertNil(edgeResolved[1].metadata.processSource)
-        XCTAssertEqual(edgeResolved[2].processName,"未知进程")
+        XCTAssertEqual(edgeResolved[2].processName,L10n.t("connection.unknown_process"))
         XCTAssertNil(edgeResolved[2].metadata.processSource)
-        XCTAssertEqual(edgeResolved[3].processName,"未知进程")
+        XCTAssertEqual(edgeResolved[3].processName,L10n.t("connection.unknown_process"))
         XCTAssertNil(edgeResolved[3].metadata.processSource)
 
         // When local interface lookup fails (empty set), conservatively keep unknown instead of misclassifying local traffic.
         let fallbackResolved = ConnectionProcesses.resolve([lanIPv4],mixedPort:19790,localAddresses:[])
-        XCTAssertEqual(fallbackResolved[0].processName,"未知进程")
+        XCTAssertEqual(fallbackResolved[0].processName,L10n.t("connection.unknown_process"))
         XCTAssertNil(fallbackResolved[0].metadata.processSource)
 
         // Pure LAN batch hits early-exit path without scanning local PIDs.
         let pureLAN = ConnectionProcesses.resolve([lanIPv4,lanIPv6],mixedPort:19790,localAddresses:["192.168.1.24"])
-        XCTAssertEqual(pureLAN.map(\.processName),["局域网 (192.168.1.88)","局域网 (fe80::99)"])
+        XCTAssertEqual(pureLAN.map(\.processName),["192.168.1.88","fe80::99"].map { L10n.f("connection.lan_device", $0) })
     }
 }

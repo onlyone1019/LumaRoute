@@ -280,7 +280,7 @@ import LumaRouteCore
         close(blocked)
         try await Task.sleep(for:.seconds(9.1))
         await retry.refresh()
-        expect(!retry.coreReady && retry.error?.contains("内核恢复失败") == true,"startup retries stop after three failures")
+        expect(!retry.coreReady && retry.error == L10n.t("app.error.core_recovery_failed"),"startup retries stop after three failures")
         await retry.resumeAfterNetworkChange()
         expect(retry.coreReady,"new network event permits another bounded recovery")
         await retry.shutdown()

@@ -27,7 +27,7 @@ enum RoutingToolsSuite {
         let a = Profile(name:"A",isRemote:true),b = Profile(name:"B",isRemote:true)
         var combo = Profile(name:"组合",isRemote:false),composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]; combo.composition = composition
         try check(RoutingTools.subscription(for:connection(chains:["[B] shared",SubscriptionComposition.mainGroup]),profiles:[a,b,combo],activeID:combo.id) == "B","组合主代理出口能够识别真实节点所属订阅")
-        try check(RoutingTools.subscription(for:connection(chains:["DIRECT"]),profiles:[a],activeID:a.id) == "直连","直连不误显示为代理订阅")
+        try check(RoutingTools.subscription(for:connection(chains:["DIRECT"]),profiles:[a],activeID:a.id) == L10n.t("policy.direct"),"直连不误显示为代理订阅")
         let old = "proxies: [{name: keep, type: http, server: 127.0.0.1, port: 18771, password: old-secret}, {name: gone, type: direct}]\nproxy-groups: [{name: before, type: select, proxies: [keep]}]\nrules: ['MATCH,DIRECT']"
         let next = "proxies: [{name: keep, type: http, server: 127.0.0.1, port: 18773, password: new-secret}, {name: added, type: direct}]\nproxy-groups: [{name: after, type: select, proxies: [keep]}]\nrules: ['MATCH,DIRECT']"
         let delta = try SubscriptionChange.compare(old:old,new:next,selectedNodes:["gone"])

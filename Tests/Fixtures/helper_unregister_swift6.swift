@@ -3,6 +3,7 @@ import ServiceManagement
 
 enum FixtureError: Error { case unregister, stop }
 enum LumaError: Error { case message(String) }
+enum L10n { static func t(_ key: String) -> String { key } }
 struct HelperRequest { let action: String }
 @MainActor final class NSWorkspace {
     static let shared = NSWorkspace()

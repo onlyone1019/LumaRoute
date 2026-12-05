@@ -111,24 +111,24 @@ import LumaRouteCore
         guard let group=root.items.first(where:{$0.submenu?.title=="g0"})?.submenu,
               let unopened=root.items.first(where:{$0.submenu?.title=="g1"})?.submenu else{check(false,"group menu exists");return}
         check(group.numberOfItems==0 && unopened.numberOfItems==0,"opening root does not build node submenus")
-        check(root.items.first(where:{$0.title=="延迟测速"})?.keyEquivalent=="t","global latency shortcut remains eager")
+        check(root.items.first(where:{$0.title==L10n.t("menubar.latency_test")})?.keyEquivalent=="t","global latency shortcut remains eager")
         controller.menuWillOpen(root);check(controller.testTimerRunning,"menu open starts refresh timer")
         controller.menuNeedsUpdate(group);controller.menuWillOpen(group)
         check(group.items.contains(where:{$0.toolTip=="n0" && $0.state == .on}),"lazy submenu reflects selected node")
-        check(group.items.contains(where:{$0.title=="自动选择"}),"automatic strategy action remains available")
+        check(group.items.contains(where:{$0.title==L10n.t("menubar.auto_select")}),"automatic strategy action remains available")
         let firstItems=group.items.map(ObjectIdentifier.init)
         store.proxies["g0"]?.now="n1";store.testRunning=true;store.testTotal=1000;store.testProgress=7
         Probe.menuUpdates=0
         store.nodeErrors["n1"]="fixture timeout";controller.testTick()
         check(Probe.menuUpdates>=1000,"periodic refresh counts the open group's node updates")
         check(group.items.map(ObjectIdentifier.init)==firstItems,"live menu refresh preserves item identity and scroll state")
-        check(group.items.contains(where:{$0.toolTip=="n1 · 超时" && $0.state == .on}),"open submenu updates selected node and latency error")
-        check(group.items.first?.title=="正在测速 (7/1000)" && group.items.first?.isEnabled==false,"submenu benchmark progress remains live")
+        check(group.items.contains(where:{$0.toolTip=="n1 · \(L10n.t("status.timeout"))" && $0.state == .on}),"open submenu updates selected node and latency error")
+        check(group.items.first?.title==L10n.f("menubar.testing_progress", 7, 1000) && group.items.first?.isEnabled==false,"submenu benchmark progress remains live")
         controller.menuDidClose(group);store.proxies["g0"]?.now="n2";Probe.menuUpdates=0;controller.testTick()
         check(Probe.menuUpdates<100,"closed node submenus are not traversed by periodic state refresh")
         controller.menuNeedsUpdate(group);check(group.items.contains(where:{$0.toolTip=="n2" && $0.state == .on}),"reopened submenu catches up with current selection")
         store.busy=true;controller.testTick()
-        let config=root.items.first(where:{$0.submenu?.title=="配置"})?.submenu
+        let config=root.items.first(where:{$0.submenu?.title==L10n.t("menubar.config")})?.submenu
         check(config?.items.first(where:{$0.keyEquivalent=="r"})?.isEnabled==false,"eager configuration shortcut stays disabled while busy")
         let oldRoot=root.items.map(ObjectIdentifier.init)
         store.proxies["g0"]?.all=["n0","n2"];controller.menuNeedsUpdate(root)

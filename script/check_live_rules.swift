@@ -75,7 +75,8 @@ import LumaRouteCore
             store.page = .rules;await settle()
             guard let table=find(NSTableView.self,in:host) else { throw CocoaError(.coderInvalidValue) }
             check(table.numberOfRows==ruleCount,"all rules are available, round \(round)")
-            check(table.tableColumns.map(\.title)==["类型","匹配内容","目标策略"],"three original column titles retained")
+            let expectedTitles = ["rules.col.type", "rules.col.payload", "rules.col.target"].map(L10n.t)
+            check(table.tableColumns.map(\.title)==expectedTitles,"three localized column titles retained")
             check(!table.usesAutomaticRowHeights,"automatic row measurement disabled before scrolling")
             if round == 0 { try await snapshot("rules-top") }
             let start=ContinuousClock.now

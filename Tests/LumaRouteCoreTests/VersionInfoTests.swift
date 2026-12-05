@@ -36,7 +36,8 @@ final class VersionInfoTests: XCTestCase {
         let missing = VersionInfo(bundle:try bundle())
         XCTAssertNil(missing.application); XCTAssertNil(missing.core)
         XCTAssertEqual(missing.subscriptionUserAgent,"clash.meta/unknown LumaRoute/unknown")
-        XCTAssertTrue(missing.diagnostics(logs:[],coreStatus:"尚未运行").hasPrefix("LumaRoute 开发版本\nMihomo 尚未运行\n"))
+        let developmentBuild = L10n.t("settings.maintenance.dev_build")
+        XCTAssertTrue(missing.diagnostics(logs:[],coreStatus:"尚未运行").hasPrefix("LumaRoute \(developmentBuild)\nMihomo 尚未运行\n"))
         for value in ["", "1.2", "v1.2.3\r\nInjected: value", "尚未运行", "v1.2.3-beta"] {
             var bad = metadata; bad["CFBundleShortVersionString"] = value; bad["LumaRouteCoreVersion"] = value
             let info = VersionInfo(bundle:try bundle(bad))

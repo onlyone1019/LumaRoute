@@ -120,7 +120,8 @@ import LumaRouteCore
         guard var table=find(NSTableView.self,in:host) else { throw CocoaError(.coderInvalidValue) }
         check(table.numberOfRows==80,"initial populated page renders all rows")
         check(table.tableColumns.count==5,"five native columns retained")
-        check(table.tableColumns.map { $0.headerCell.stringValue }==["进程","目标","策略","下载","上传"],"column names retained")
+        let columnKeys = ["connections.col.process", "connections.col.target", "connections.filter.policy", "traffic.download", "traffic.upload"]
+        check(table.tableColumns.map { $0.headerCell.stringValue }==columnKeys.map(L10n.t),"column names retained")
         try await snapshot("initial")
         check(table.rowView(atRow:0,makeIfNecessary:false) != nil,"initial visible row materialized")
         check(table.view(atColumn:0,row:0,makeIfNecessary:false) != nil,"initial visible cell materialized")
@@ -228,8 +229,9 @@ import LumaRouteCore
         let point=table.convert(NSPoint(x:table.rect(ofColumn:0).midX,y:table.rect(ofRow:0).midY),to:nil)
         if let event=NSEvent.mouseEvent(with:.rightMouseDown,location:point,modifierFlags:[],timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1),
            let menu=table.menu(for:event) {
-            check(menu.items.map(\.title)==["此域名以后走","此应用以后走"],"right-click routing menus retained")
-            if let option=menu.items.first?.submenu?.items.first(where:{$0.title=="拒绝连接"}),let action=option.action {
+            let menuKeys = ["connections.menu.route_domain", "connections.menu.route_app"]
+            check(menu.items.map(\.title)==menuKeys.map(L10n.t),"right-click routing menus retained")
+            if let option=menu.items.first?.submenu?.items.first(where:{$0.title==L10n.t("policy.reject")}),let action=option.action {
                 NSApp.sendAction(action,to:option.target,from:option)
                 check(state.routingRule?.payload=="gamma.example.test" && state.routingRule?.target=="REJECT","native routing action uses the clicked connection and selected target")
                 state.routingRule=nil

@@ -17,22 +17,22 @@ struct SubscriptionsPage:View {
     }
     var body:some View {
         VStack(spacing:16) {
-            PageHeader(title:"订阅",subtitle:"\(store.database.profiles.count) 个配置 · \(store.activeProfile?.composition == nil ? "单订阅模式":"组合模式")") {
-                Button("组合订阅") { creatingComposition = true }.disabled(store.busy)
-                Button("更新全部") { store.perform("正在更新全部订阅…") { try await store.updateAll() } }.disabled(store.busy)
-                Button { store.addingSubscription=true } label:{ Label("添加订阅",systemImage:"plus") }.buttonStyle(.borderedProminent)
+            PageHeader(title:L10n.t("nav.subscriptions"),subtitle:L10n.f("subs.header.subtitle", store.database.profiles.count, store.activeProfile?.composition == nil ? L10n.t("subs.mode.single") : L10n.t("subs.mode.composition"))) {
+                Button(L10n.t("subs.compose")) { creatingComposition = true }.disabled(store.busy)
+                Button(L10n.t("subs.update_all")) { store.perform(L10n.t("busy.updating_all_subscriptions")) { try await store.updateAll() } }.disabled(store.busy)
+                Button { store.addingSubscription=true } label:{ Label(L10n.t("overview.add_subscription"),systemImage:"plus") }.buttonStyle(.borderedProminent)
             }
             HStack(spacing:12) {
-                SearchField(placeholder:"搜索订阅",text:$search)
-                Picker("配置来源",selection:$source) { Text("全部").tag("all"); Text("远程订阅").tag("remote"); Text("本地配置").tag("local"); Text("组合配置").tag("composition") }.labelsHidden().pickerStyle(.segmented).fixedSize()
-                Button("导入文件") { importing=true }
+                SearchField(placeholder:L10n.t("subs.search_placeholder"),text:$search)
+                Picker(L10n.t("subs.filter.source"),selection:$source) { Text(L10n.t("subs.filter.all")).tag("all"); Text(L10n.t("subs.filter.remote")).tag("remote"); Text(L10n.t("subs.filter.local")).tag("local"); Text(L10n.t("subs.filter.composition")).tag("composition") }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                Button(L10n.t("subs.import_file")) { importing=true }
             }
-            if store.database.profiles.isEmpty { EmptyMessage(icon:"doc.badge.plus",title:"添加你的第一个订阅",detail:"粘贴订阅链接，或导入本地配置文件。") }
+            if store.database.profiles.isEmpty { EmptyMessage(icon:"doc.badge.plus",title:L10n.t("overview.add_first_subscription_prompt"),detail:L10n.t("subs.empty.detail")) }
             else {
                 ScrollView {
                     VStack(spacing:12) {
                         ForEach(profiles) { profile in ProfileRow(profile:profile) }
-                        if profiles.isEmpty { EmptyMessage(icon:"magnifyingglass",title:"没有匹配的配置",detail:"试试其他名称或配置来源。") }
+                        if profiles.isEmpty { EmptyMessage(icon:"magnifyingglass",title:L10n.t("subs.empty.no_match"),detail:L10n.t("subs.empty.no_match_detail")) }
                     }
                 }
             }
@@ -55,10 +55,10 @@ struct SubscriptionsPage:View {
         HStack(spacing:12) {
             Image(systemName:"arrow.triangle.2.circlepath").font(.system(size:16)).foregroundStyle(.secondary)
             VStack(alignment:.leading,spacing:2) {
-                Text(store.isComposition ? "组合节点源按配置自动更新":!store.database.profiles.contains(where:{$0.isRemote}) ? "本地配置无需自动更新":store.refreshTask?.isCancelled == false ? "自动更新已开启":"自动更新尚未启动").font(.system(size:13,weight:.medium))
-                Text("订阅更新失败时保留上次可用配置 · 也可以把配置文件拖到此页导入").font(.system(size:12)).foregroundStyle(.secondary)
+                Text(store.isComposition ? L10n.t("subs.footer.composition_auto") : !store.database.profiles.contains(where:{$0.isRemote}) ? L10n.t("subs.footer.local_no_auto") : store.refreshTask?.isCancelled == false ? L10n.t("subs.footer.auto_on") : L10n.t("subs.footer.auto_off")).font(.system(size:13,weight:.medium))
+                Text(L10n.t("subs.footer.hint")).font(.system(size:12)).foregroundStyle(.secondary)
             }
-            Spacer(); Button("管理备份") { store.settingsTab = "更新与备份"; store.page = .settings }
+            Spacer(); Button(L10n.t("subs.footer.manage_backups")) { store.settingsTab = "更新与备份"; store.page = .settings }
         }
     }
     /// Shown only while a file is dragged over the page, instead of a permanent dashed box.
@@ -66,7 +66,7 @@ struct SubscriptionsPage:View {
         let shape = RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous)
         return shape.fill(LumaPalette.accent.opacity(0.08))
             .overlay(shape.stroke(LumaPalette.accent,style:StrokeStyle(lineWidth:2,dash:[7,5])))
-            .overlay(VStack(spacing:8) { Image(systemName:"arrow.down.doc").font(.system(size:30,weight:.medium)); Text("松开以导入配置文件").font(.system(size:15,weight:.semibold)) }.foregroundStyle(LumaPalette.accent))
+            .overlay(VStack(spacing:8) { Image(systemName:"arrow.down.doc").font(.system(size:30,weight:.medium)); Text(L10n.t("subs.drop_hint")).font(.system(size:15,weight:.semibold)) }.foregroundStyle(LumaPalette.accent))
             .allowsHitTesting(false)
     }
 }

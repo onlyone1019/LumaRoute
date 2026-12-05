@@ -22,10 +22,10 @@ public struct MihomoAPI: Sendable {
     }
     public func data(_ segments: [String], method: String = "GET", query: [URLQueryItem] = [], body: Any? = nil, timeout: TimeInterval = 12) async throws -> Data {
         let (data, response) = try await session.data(for: request(segments, method: method, query: query, body: body, timeout: timeout))
-        guard let response = response as? HTTPURLResponse else { throw LumaError.message("内核返回了无效响应") }
+        guard let response = response as? HTTPURLResponse else { throw LumaError.message(L10n.t("error.api.invalid_response")) }
         guard (200...299).contains(response.statusCode) else {
             let message = String(data: data, encoding: .utf8).map(Redactor.clean) ?? ""
-            throw LumaError.message("内核请求失败（\(response.statusCode)）：\(message)")
+            throw LumaError.message(L10n.f("error.api.request_failed", response.statusCode, message))
         }
         return data
     }
@@ -42,7 +42,7 @@ public struct MihomoAPI: Sendable {
     public func rules() async throws -> [LiveRule] { try await decode(RulesResponse.self, ["rules"]).rules }
     public func version(timeout: TimeInterval = 12) async throws -> String {
         let object = try JSONSerialization.jsonObject(with: await data(["version"],timeout:timeout)) as? [String: Any]
-        return object?["version"] as? String ?? "未知"
+        return object?["version"] as? String ?? L10n.t("common.unknown")
     }
     public func select(group: String, node: String) async throws { _ = try await data(["proxies",group], method: "PUT", body: ["name":node]) }
     public func clearFixed(group: String) async throws { _ = try await data(["proxies",group], method: "DELETE") }
@@ -58,12 +58,12 @@ public struct MihomoAPI: Sendable {
         let path = provider.map { ["providers","proxies",$0,node.name,"healthcheck"] } ?? ["proxies",node.name,"delay"]
         let result = try await data(path, query:[URLQueryItem(name:"url",value:testURL), URLQueryItem(name:"timeout",value:String(timeout))], timeout:TimeInterval(timeout)/1000+3)
         let object = try JSONSerialization.jsonObject(with: result) as? [String: Any]
-        guard let delay = object?["delay"] as? Int, delay > 0 else { throw LumaError.message("节点测试超时或不可用") }
+        guard let delay = object?["delay"] as? Int, delay > 0 else { throw LumaError.message(L10n.t("error.api.node_timeout")) }
         return delay
     }
     public func stream(_ endpoint: String, query: [URLQueryItem] = [], receive: @escaping @Sendable (Data) async -> Void) async throws {
         let (bytes, response) = try await session.bytes(for: request([endpoint], query:query, timeout:3600))
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200 else { throw LumaError.message("内核状态流连接失败") }
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200 else { throw LumaError.message(L10n.t("error.api.stream_failed")) }
         for try await line in bytes.lines {
             try Task.checkCancellation()
             guard !line.isEmpty, let data = line.data(using:.utf8) else { continue }

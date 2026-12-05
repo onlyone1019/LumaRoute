@@ -14,18 +14,18 @@ extension AppStore {
         var refs: [ChainReference] = []
         for rule in rules where rule.enabled && rule.target == groupName {
             let typeLabel = CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type
-            refs.append(ChainReference(id: "rule-\(rule.id.uuidString)", summary: "自定义规则 · \(typeLabel) \(rule.payload)"))
+            refs.append(ChainReference(id: "rule-\(rule.id.uuidString)", summary: L10n.f("store.chain.ref_rule", typeLabel, rule.payload)))
         }
         for sub in (database.ruleSubscriptions ?? []) where sub.enabled && sub.profileID == profileID && sub.target == groupName {
             let title = (try? RuleCatalogEntry.entry(sub.catalogID).title) ?? sub.catalogID
-            refs.append(ChainReference(id: "sub-\(sub.id.uuidString)", summary: "规则订阅 · \(title)"))
+            refs.append(ChainReference(id: "sub-\(sub.id.uuidString)", summary: L10n.f("store.chain.ref_sub", title)))
         }
         return refs
     }
 
     func saveProxyChains(_ chains: [ProxyChain], profileID: UUID, disableReferencingRules: Bool = false) async throws {
         guard database.activeProfileID == profileID,let index = database.profiles.firstIndex(where:{$0.id == profileID}) else {
-            throw LumaError.message("当前配置已改变，请重新打开链路编辑器")
+            throw LumaError.message(L10n.t("store.chain.profile_changed"))
         }
         let previous = database
         let removed = Set((previous.profiles[index].proxyChains ?? []).filter(\.enabled).map(\.groupName)).subtracting(chains.filter(\.enabled).map(\.groupName))
@@ -34,8 +34,8 @@ extension AppStore {
         if !referencingSummaries.isEmpty {
             guard disableReferencingRules else {
                 let preview = referencingSummaries.prefix(3).map(\.summary).joined(separator: "、")
-                let suffix = referencingSummaries.count > 3 ? " 等共 \(referencingSummaries.count) 条" : ""
-                throw LumaError.message("此链路仍被分流规则使用（\(preview)\(suffix)），请先修改对应规则，再停用、删除或改名")
+                let suffix = referencingSummaries.count > 3 ? L10n.f("store.chain.ref_more", referencingSummaries.count) : ""
+                throw LumaError.message(L10n.f("store.chain.in_use", preview, suffix))
             }
             if next.profiles[index].composition != nil {
                 if var rules = next.profiles[index].composition?.customRules {
@@ -69,9 +69,9 @@ extension AppStore {
             database = next
             await refresh()
             if disableReferencingRules && !referencingSummaries.isEmpty {
-                notice = applied.warning ?? "已停用 \(referencingSummaries.count) 条关联分流规则并更新链式代理"
+                notice = applied.warning ?? L10n.f("store.chain.saved_disabled_refs", referencingSummaries.count)
             } else {
-                notice = applied.warning ?? "链式代理已保存，可在分流规则中选择链路出口"
+                notice = applied.warning ?? L10n.t("store.chain.saved")
             }
         } catch {
             database = previous
@@ -81,22 +81,22 @@ extension AppStore {
     }
 
     var routingTargets: [(name:String,label:String)] {
-        var result = [(name:"DIRECT",label:"直连"),(name:"REJECT",label:"拒绝连接")]
-        for group in groups where group.name != "GLOBAL" && !result.contains(where:{$0.name == group.name}) { result.append((group.name,group.name)) }
+        var result = [(name:"DIRECT",label:L10n.t("policy.direct")),(name:"REJECT",label:L10n.t("policy.reject"))]
+        for group in groups where group.name != "GLOBAL" && !result.contains(where:{$0.name == group.name}) { result.append((group.name,L10n.displayGroupName(group.name))) }
         for chain in activeProfile?.proxyChains ?? [] where chain.enabled && !result.contains(where:{$0.name == chain.groupName}) {
-            result.append((chain.groupName,chain.groupName))
+            result.append((chain.groupName,L10n.displayGroupName(chain.groupName)))
         }
         return result
     }
     func saveRoutingRule(_ rule: CustomRule,profileID: UUID?) async throws {
-        guard database.activeProfileID == profileID,activeProfile != nil else { throw LumaError.message("当前配置已改变，请重新打开分流编辑器") }
-        guard routingTargets.contains(where:{$0.name == rule.target}) else { throw LumaError.message("目标策略已不存在，请重新选择") }
+        guard database.activeProfileID == profileID,activeProfile != nil else { throw LumaError.message(L10n.t("store.routing.profile_changed")) }
+        guard routingTargets.contains(where:{$0.name == rule.target}) else { throw LumaError.message(L10n.t("store.routing.target_missing")) }
         var normalized = rule
         if let groupID = normalized.groupID, !currentCustomRuleGroups.contains(where: { $0.id == groupID }) {
             normalized.groupID = nil
         }
         let saved = try RoutingTools.saving(normalized,in:currentCustomRules,groups:currentCustomRuleGroups)
         try await applyRules(saved.rules,groups:saved.groups)
-        notice = "分流规则已应用；新连接生效，已有连接保持原出口"
+        notice = L10n.t("store.routing.applied")
     }
 }

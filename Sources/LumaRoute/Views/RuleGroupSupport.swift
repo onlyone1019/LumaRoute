@@ -31,16 +31,16 @@ enum RuleGroupCollapseStore {
 enum RulePayloadHelper {
     static func placeholder(for type: String) -> String {
         switch type {
-        case "DOMAIN": return "例如 example.com"
-        case "DOMAIN-SUFFIX": return "例如 google.com（含子域名）"
-        case "DOMAIN-KEYWORD": return "例如 openai"
-        case "IP-CIDR": return "例如 192.168.1.0/24"
-        case "IP-CIDR6": return "例如 2001:db8::/32"
-        case "GEOIP": return "例如 CN 或 LAN"
-        case "GEOSITE": return "例如 cn 或 google"
-        case "PROCESS-NAME": return "例如 curl 或 Telegram"
-        case "PROCESS-PATH": return "例如 /Applications/App.app/Contents/MacOS/App"
-        default: return "匹配内容"
+        case "DOMAIN": return L10n.t("rule_placeholder.domain")
+        case "DOMAIN-SUFFIX": return L10n.t("rule_placeholder.domain_suffix")
+        case "DOMAIN-KEYWORD": return L10n.t("rule_placeholder.domain_keyword")
+        case "IP-CIDR": return L10n.t("rule_placeholder.ip_cidr")
+        case "IP-CIDR6": return L10n.t("rule_placeholder.ip_cidr6")
+        case "GEOIP": return L10n.t("rule_placeholder.geoip")
+        case "GEOSITE": return L10n.t("rule_placeholder.geosite")
+        case "PROCESS-NAME": return L10n.t("rule_placeholder.process_name")
+        case "PROCESS-PATH": return L10n.t("rule_placeholder.process_path")
+        default: return L10n.t("rules.col.payload")
         }
     }
 
@@ -93,6 +93,6 @@ struct RuleGroupCheckbox: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
-        .accessibilityLabel(state == .all ? "停用分组内全部规则" : "启用分组内全部规则")
+        .accessibilityLabel(state == .all ? L10n.t("rule_folder.disable_all") : L10n.t("rule_folder.enable_all"))
     }
 }

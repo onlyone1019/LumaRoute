@@ -9,6 +9,17 @@ import LumaRouteCore
 enum AppPage: String, CaseIterable, Identifiable {
     case overview = "概览", subscriptions = "订阅", proxies = "代理", connections = "连接", rules = "规则", logs = "日志", settings = "设置"
     var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .overview: return L10n.t("nav.overview")
+        case .subscriptions: return L10n.t("nav.subscriptions")
+        case .proxies: return L10n.t("nav.proxies")
+        case .connections: return L10n.t("nav.connections")
+        case .rules: return L10n.t("nav.rules")
+        case .logs: return L10n.t("nav.logs")
+        case .settings: return L10n.t("nav.settings")
+        }
+    }
     var icon: String {
         switch self { case .overview:return "gauge.with.dots.needle.50percent"; case .subscriptions:return "tray.full"; case .proxies:return "network"; case .connections:return "arrow.left.arrow.right"; case .rules:return "arrow.triangle.branch"; case .logs:return "doc.plaintext"; case .settings:return "gearshape" }
     }
@@ -36,7 +47,7 @@ final class AppStore: ObservableObject {
     @Published var addingSubscription = false
     @Published var showingDiagnostics = false
     @Published var coreReady = false
-    @Published var coreVersion = "尚未运行"
+    @Published var coreVersion = L10n.t("status.not_running")
     var proxies:[String:ProxyNode] {
         get { runtime.proxies }
         set { if runtime.proxies != newValue { runtime.proxies = newValue; menuStateDidChange.send() } }
@@ -60,7 +71,7 @@ final class AppStore: ObservableObject {
     @Published var busy = false {
         didSet { if !busy && refreshPending { requestRefresh() } }
     }
-    @Published var serviceLabel = "未安装"
+    @Published var serviceLabel = L10n.t("helper.status.not_installed")
     @Published var serviceRunning = false
     @Published var serviceInstalling = false
     var testProgress:Int { get { runtime.testProgress } set { runtime.testProgress = newValue } }
@@ -84,6 +95,7 @@ final class AppStore: ObservableObject {
     @Published var checkingAppUpdate = false
     @Published var appUpdateMessage: String?
     var appUpdateCheck: (() -> Void)?
+    var relaunchApp: (() -> Void)?
     var appUpdateTargetBuild: Int?
     var applicationVersion: AppVersion? { VersionInfo.current.application }
     private var subscriptionVersionInfo: VersionInfo {
@@ -94,7 +106,7 @@ final class AppStore: ObservableObject {
     @Published var canRollbackGeo = false
     @Published var serviceSetup: NetworkServiceSetup = .ready
     private var pendingServiceSettings: NetworkSettings?
-    var serviceSetupButton: String { serviceSetup == .update ? "完成更新":"启用网络功能" }
+    var serviceSetupButton: String { serviceSetup == .update ? L10n.t("banner.service.update_button") : L10n.t("banner.service.enable_title") }
     var coreUpdates: CoreUpdates!
     var store: LocalStore!
     var runner: CoreRunner!
@@ -168,14 +180,14 @@ final class AppStore: ObservableObject {
             names.append(name)
             next = proxies[name]?.isGroup == true ? proxies[name]?.now : nil
         }
-        return names.isEmpty ? "按组策略选择" : names.joined(separator:" → ")
+        return names.isEmpty ? L10n.t("app.selection.by_group") : names.map(L10n.displayGroupName).joined(separator:" → ")
     }
     var connected: Bool { coreReady && (database.settings.tun || database.settings.systemProxy) }
     var activeNode: String {
-        guard coreReady else { return "未选择" }
+        guard coreReady else { return L10n.t("status.not_selected") }
         if database.settings.mode == .direct { return "DIRECT" }
-        if database.settings.mode == .global,!isComposition { return proxies["GLOBAL"]?.now ?? "未选择" }
-        return proxies[SubscriptionComposition.mainGroup]?.now ?? proxies["默认代理"]?.now ?? groups.first?.now ?? "未选择"
+        if database.settings.mode == .global,!isComposition { return proxies["GLOBAL"]?.now ?? L10n.t("status.not_selected") }
+        return proxies[SubscriptionComposition.mainGroup]?.now ?? proxies["默认代理"]?.now ?? groups.first?.now ?? L10n.t("status.not_selected")
     }
 
     func bootstrap() async {
@@ -210,12 +222,12 @@ final class AppStore: ObservableObject {
                 // The new build needs its own approval. Cancel leaves the existing
                 // service banner available for a manual retry, without changing preferences.
                 do { try await authorizeService(networkReady:helper.localInstallation?.healthOnly != true) }
-                catch is CancellationError {} catch { report(error,source:"更新后台服务") }
+                catch is CancellationError {} catch { report(error,source:L10n.t("log.source.update_service")) }
                 return
             }
             if serviceSetup == .update ||
                 (serviceSetup != .ready && (database.settings.tun || database.settings.systemProxy)) {
-                notice = serviceSetup == .update ? "点击“完成更新”，授权后即可继续使用":"点击“启用网络功能”，授权后即可使用系统代理和 TUN"
+                notice = serviceSetup == .update ? L10n.t("app.notice.finish_update") : L10n.t("app.notice.enable_network")
                 return
             }
             try await applyConfiguration(settings:database.settings)
@@ -229,7 +241,7 @@ final class AppStore: ObservableObject {
                helper.networkSetup == .ready || !(database.settings.tun || database.settings.systemProxy) {
                 recovery.schedule(.startup,now:Date())
             }
-            report(error,source:"启动")
+            report(error,source:L10n.t("log.source.startup"))
         }
     }
     private func startRuntimeObservation() {
@@ -288,10 +300,10 @@ final class AppStore: ObservableObject {
         enqueueLogs(text.lines.map { line in
             let value = line.text
             let level = value.contains("level=error") ? "error":value.contains("level=warning") ? "warning":"info"
-            return LogEntry(level:level,source:"内核",message:line)
+            return LogEntry(level:level,source:L10n.t("log.source.core"),message:line)
         })
     }
-    func report(_ caught: Error,source: String = "应用") {
+    func report(_ caught: Error,source: String = L10n.t("log.source.app")) {
         let text = Redactor.clean(caught.localizedDescription)
         error = text; appendLog(level:"error",source:source,message:text)
     }
@@ -373,9 +385,9 @@ final class AppStore: ObservableObject {
         let needsHelper = proposed.tun || proposed.systemProxy || helperActive || serviceBackend
         if needsHelper {
             try helper.requireSupportedSigning()
-            guard helper.status == .enabled else { throw LumaError.message("请在设置 → 网络中安装并授权后台服务后开启 TUN 或系统代理") }
+            guard helper.status == .enabled else { throw LumaError.message(L10n.t("app.error.install_service_for_network")) }
             try await requireExtendedHelperIfNeeded(isComposition:compositionProfile,rules:customRules,ruleSubscriptions:ruleSnapshots)
-            if !helperActive, !(await runner.stop()) { throw LumaError.message("本机内核尚未退出，请稍后重新检查") }
+            if !helperActive, !(await runner.stop()) { throw LumaError.message(L10n.t("app.error.local_core_not_stopped")) }
             let version = try coreUpdates.activationVersion()
             let result = try await helper.send(HelperRequest(action:helperActive ? "apply":"start",source:content,rules:customRules,settings:proposed,secret:secret,strategies:groupStrategies,coreVersion:version,selections:selections,ruleSubscriptions:ruleSnapshots))
             helperActive = true; serviceRunning = result.running
@@ -411,18 +423,18 @@ final class AppStore: ObservableObject {
         return result
     }
     func setMode(_ mode: RouteMode) {
-        perform("正在切换代理模式…") {
+        perform(L10n.t("busy.switching_mode")) {
             let previous = self.database
             do {
                 try await self.api.patch(["mode":mode.rawValue])
                 self.database.settings.mode = mode
                 try await self.store.saveSettingsAsync(self.database.settings)
-                self.appendLog(source:"代理",message:"已切换为\(mode.label)模式")
+                self.appendLog(source:L10n.t("log.source.proxy"),message:L10n.f("app.log.mode_switched", mode.label))
             } catch { self.database = previous; try? await self.api.patch(["mode":previous.settings.mode.rawValue]); throw error }
         }
     }
     func setNetwork(tun: Bool? = nil,systemProxy: Bool? = nil) {
-        perform("正在更新网络接管…") {
+        perform(L10n.t("busy.updating_takeover")) {
             var settings = self.database.settings
             if let tun { settings.tun = tun }
             if let systemProxy { settings.systemProxy = systemProxy }
@@ -455,7 +467,7 @@ final class AppStore: ObservableObject {
                 database = previous
             } catch {
                 coreReady = false; recovery.reason = .interrupted
-                throw LumaError.message("系统代理设置保存失败，回退未完成，请重新检查后台服务："+Redactor.clean(error.localizedDescription))
+                throw LumaError.message(L10n.f("app.error.system_proxy_rollback", Redactor.clean(error.localizedDescription)))
             }
             throw original
         }
@@ -464,7 +476,7 @@ final class AppStore: ObservableObject {
     }
     func toggleConnection() {
         if connected { setNetwork(tun:false,systemProxy:false) }
-        else if activeProfile == nil { page = .subscriptions; notice = "请先导入并启用一个订阅配置后再连接" }
+        else if activeProfile == nil { page = .subscriptions; notice = L10n.t("app.notice.import_profile_first") }
         else { setNetwork(systemProxy:true) }
     }
     func setMainWindowVisible(_ visible: Bool) {
@@ -536,7 +548,7 @@ final class AppStore: ObservableObject {
                 }
             } else if let runner,versionError != nil { confirmedStopped = !(await runner.running) }
             guard canPublishRefresh(revision:revision) else { return }
-            if confirmedStopped { throw LumaError.message("后台内核已退出") }
+            if confirmedStopped { throw LumaError.message(L10n.t("app.error.helper_core_stopped")) }
             if let versionError {
                 healthFailures += 1
                 // Bound uncertain controller failures to three 2s heartbeats.
@@ -600,17 +612,17 @@ final class AppStore: ObservableObject {
         coreReady = false
         recovery.schedule(.interrupted,now:Date())
         trafficTask?.cancel(); logTask?.cancel()
-        appendLog(level:"error",source:"内核",message:"内核连接中断，正在检查网络恢复状态："+Redactor.clean(error.localizedDescription))
+        appendLog(level:"error",source:L10n.t("log.source.core"),message:L10n.f("app.log.core_interrupted", Redactor.clean(error.localizedDescription)))
         if helperActive {
             do { _ = try await helper.send(HelperRequest(action:"stop")); helperActive = false; serviceRunning = false }
-            catch { appendLog(level:"error",source:"网络恢复",message:"后台服务恢复尚未确认，将重试："+Redactor.clean(error.localizedDescription)) }
+            catch { appendLog(level:"error",source:L10n.t("log.source.network_recovery"),message:L10n.f("app.log.helper_recovery_pending", Redactor.clean(error.localizedDescription))) }
         }
         database.settings.tun = false; database.settings.systemProxy = false
         try? await store.saveSettingsAsync(database.settings)
         if ownershipLost {
-            notice = helperActive ? "接管冲突，正在确认网络设置恢复":"其他软件已接管网络，LumaRoute 接管已停止"
+            notice = helperActive ? L10n.t("app.notice.conflict_restoring") : L10n.t("app.notice.conflict_stopped")
         } else {
-            notice = helperActive ? "内核中断，正在确认网络设置恢复":"内核中断，网络接管已停止，正在恢复本机内核"
+            notice = helperActive ? L10n.t("app.notice.core_interrupted_restoring") : L10n.t("app.notice.core_interrupted_recovering")
         }
     }
 
@@ -632,7 +644,7 @@ final class AppStore: ObservableObject {
         observedServiceState = current
         if let deadline = serviceInstallationDeadline,Date() >= deadline {
             serviceInstalling = false; serviceInstallationDeadline = nil
-            notice = "尚未检测到安装完成；可在终端继续安装，完成后仍会自动刷新"
+            notice = L10n.t("app.notice.install_pending")
         }
     }
     private func refreshInstalledService() async {
@@ -646,7 +658,7 @@ final class AppStore: ObservableObject {
             // in HelperClient. Disconnecting on every retry asks the helper to
             // stop this user's core and races the next status/start request.
             let status = try await helper.send(HelperRequest(action:"status"))
-            guard status.serviceUID == 0,status.protocolVersion == 1 else { throw LumaError.message("后台服务身份或协议不符") }
+            guard status.serviceUID == 0,status.protocolVersion == 1 else { throw LumaError.message(L10n.t("app.error.helper_protocol_mismatch")) }
             try Task.checkCancellation()
             guard !shuttingDown else { return }
             if status.networkOwnershipLost == true { throw NetworkOwnershipError.lost }
@@ -673,8 +685,8 @@ final class AppStore: ObservableObject {
             if error == serviceFailureMessage { error = nil }
             serviceFailureMessage = nil
             serviceRefreshAttempts = 0
-            notice = warning ?? "已准备就绪，可以继续使用"
-            appendLog(source:"后台服务",message:"安装完成，已自动重连内核并刷新节点；网络开关保持原状态")
+            notice = warning ?? L10n.t("app.notice.service_ready")
+            appendLog(source:L10n.t("log.source.service"),message:L10n.t("app.log.service_installed"))
             serviceLogger.info("Automatic service refresh completed: proxies=\(self.proxies.count) groups=\(self.groups.count)")
         } catch is CancellationError {
             pendingServiceRefresh = false
@@ -684,14 +696,14 @@ final class AppStore: ObservableObject {
             await handleRuntimeInterruption(error)
         } catch {
             coreReady = false; serviceRunning = false
-            appendLog(level:"warning",source:"后台服务",message:"安装后重连暂未完成："+Redactor.clean(error.localizedDescription))
+            appendLog(level:"warning",source:L10n.t("log.source.service"),message:L10n.f("app.log.service_reconnect_pending", Redactor.clean(error.localizedDescription)))
             if serviceRefreshAttempts < 3 {
                 pendingServiceRefresh = true
                 nextServiceRefresh = Date().addingTimeInterval(Double(serviceRefreshAttempts*3))
             } else {
                 serviceInstalling = false; serviceInstallationDeadline = nil
                 serviceFailureMessage = Redactor.clean(error.localizedDescription)
-                report(error,source:"后台服务")
+                report(error,source:L10n.t("log.source.service"))
             }
         }
     }
@@ -711,13 +723,13 @@ final class AppStore: ObservableObject {
             let applied = try await applyConfiguration(settings:settings)
             try await store.saveSettingsAsync(database.settings)
             recovery.complete()
-            notice = applied.warning ?? (starting ? "启动已恢复，已应用原连接设置":"本机内核已恢复；网络接管保持关闭")
-            appendLog(source:"恢复",message:starting ? "启动重试成功，已保留原连接设置":"内核已恢复，可手动重新连接")
+            notice = applied.warning ?? (starting ? L10n.t("app.notice.startup_recovered") : L10n.t("app.notice.core_recovered"))
+            appendLog(source:L10n.t("log.source.recovery"),message:starting ? L10n.t("app.log.startup_recovered") : L10n.t("app.log.core_recovered"))
         } catch {
             coreReady = false
             let exhausted = recovery.recordFailure(now:Date())
-            appendLog(level:"error",source:"恢复",message:Redactor.clean(error.localizedDescription))
-            if exhausted { self.error = "内核恢复失败，请检查日志、端口和后台服务后点击重新检查" }
+            appendLog(level:"error",source:L10n.t("log.source.recovery"),message:Redactor.clean(error.localizedDescription))
+            if exhausted { self.error = L10n.t("app.error.core_recovery_failed") }
         }
     }
     func prepareForSleep() {
@@ -736,18 +748,18 @@ final class AppStore: ObservableObject {
         if helper.localInstallation != nil {
             do {
                 let response = try await helper.send(HelperRequest(action:"status"))
-                guard response.serviceUID == 0,response.protocolVersion == 1 else { throw LumaError.message("后台服务身份或协议不符") }
+                guard response.serviceUID == 0,response.protocolVersion == 1 else { throw LumaError.message(L10n.t("app.error.helper_protocol_mismatch")) }
                 if response.networkOwnershipLost == true { throw NetworkOwnershipError.lost }
-                notice = "本机后台服务检查通过 · 无需开发者证书"
-                appendLog(source:"后台服务",message:"本机服务健康检查通过（UID 0，协议 1）")
-            } catch { report(error,source:"后台服务") }
+                notice = L10n.t("app.notice.local_service_ok")
+                appendLog(source:L10n.t("log.source.service"),message:L10n.t("app.log.local_service_ok"))
+            } catch { report(error,source:L10n.t("log.source.service")) }
         }
     }
     func resumeAfterNetworkChange() async {
         guard !shuttingDown,runner != nil else { return }
         sleeping = false; recovery.allowImmediateRetry()
         await refresh()
-        if coreReady { restartStreams(); appendLog(source:"网络",message:"已重新检查网络与内核连接") }
+        if coreReady { restartStreams(); appendLog(source:L10n.t("log.source.network"),message:L10n.t("app.log.rechecked")) }
     }
     func restartStreams() {
         trafficTask?.cancel(); logTask?.cancel()
@@ -774,7 +786,7 @@ final class AppStore: ObservableObject {
                             if self.trafficHistory.count > 60 { self.trafficHistory.removeFirst() }
                         } else if endpoint == "logs",let object = try? JSONSerialization.jsonObject(with:data) as? [String:String],let text = object["payload"] {
                             self.logStreamAvailable = true
-                            self.appendLog(level:object["type"] ?? "info",source:"内核",message:text)
+                            self.appendLog(level:object["type"] ?? "info",source:L10n.t("log.source.core"),message:text)
                         }
                     }
                 }
@@ -783,7 +795,7 @@ final class AppStore: ObservableObject {
             guard current() else { return }
             if endpoint == "logs" { logStreamAvailable = false }
             if !disconnected {
-                appendLog(level:"warning",source:endpoint == "traffic" ? "流量":"日志",message:"状态流已断开，正在自动重连")
+                appendLog(level:"warning",source:endpoint == "traffic" ? L10n.t("log.source.traffic") : L10n.t("log.source.logs"),message:L10n.t("app.log.stream_reconnecting"))
                 disconnected = true
             }
             if ProcessInfo.processInfo.systemUptime-began >= 10 { delay = 1; disconnected = false }
@@ -802,7 +814,7 @@ final class AppStore: ObservableObject {
     func importRemote(name: String,url: String,userAgent: String = "",downloadRoute: SubscriptionDownloadRoute = .direct) async throws {
         let agent = try SubscriptionFetcher.normalizedUserAgent(userAgent)
         let download = try await SubscriptionFetcher.fetch(url,userAgent:agent,versionInfo:subscriptionVersionInfo,route:downloadRoute,localProxyPort:coreReady ? database.settings.mixedPort:nil)
-        var profile = Profile(name:name.isEmpty ? URL(string:url)?.host ?? "新订阅":name,isRemote:true,displaySource:SubscriptionFetcher.displayURL(URL(string:url)!))
+        var profile = Profile(name:name.isEmpty ? URL(string:url)?.host ?? L10n.t("app.profile.default_name") : name,isRemote:true,displaySource:SubscriptionFetcher.displayURL(URL(string:url)!))
         profile.userAgent = agent
         profile.downloadRoute = downloadRoute
         profile.usage = download.usage
@@ -836,7 +848,7 @@ final class AppStore: ObservableObject {
             next.settings = database.settings
             try await store.commitAsync(next,profiles:[profile.id:content],subscriptionAddresses:address.map { [profile.id:$0] } ?? [:])
             database = next
-            appendLog(source:profile.name,message:"订阅导入成功")
+            appendLog(source:profile.name,message:L10n.t("app.log.sub_imported"))
         } catch {
             database = previous
             if applied { _ = try? await applyConfiguration() }
@@ -863,7 +875,7 @@ final class AppStore: ObservableObject {
             next.savedChoices = database.savedChoices
             try await store.commitAsync(next,profiles:[:],nodeSources:applied.nodeSources); database = next
             if let warning = applied.warning { notice = warning }
-            appendLog(source:"订阅",message:"已启用 \(profile.name)")
+            appendLog(source:L10n.t("log.source.subscription"),message:L10n.f("app.log.profile_enabled", profile.name))
         } catch { database = previous; _ = try? await applyConfiguration(); throw error }
     }
     // Only automatic downloads release the operation lock. Manual operations
@@ -891,7 +903,7 @@ final class AppStore: ObservableObject {
         let addressKey = "subscription-\(profile.id.uuidString)"
         var fetchedAddress: String?
         do {
-            guard let url = try await store.secrets.readAsync(addressKey) else { throw LumaError.message("此订阅的链接未保存在本机数据库，请在订阅设置中填写链接") }
+            guard let url = try await store.secrets.readAsync(addressKey) else { throw LumaError.message(L10n.t("app.error.missing_sub_url")) }
             fetchedAddress = url
             let download = try await SubscriptionFetcher.fetch(url,userAgent:profile.userAgent,versionInfo:subscriptionVersionInfo,route:profile.downloadRoute,localProxyPort:coreReady ? database.settings.mixedPort:nil)
             if background { try await waitForSubscriptionCommit(); busy = true; ownsLock = true }
@@ -952,8 +964,8 @@ final class AppStore: ObservableObject {
             try await store.commitAsync(next,profiles:contents,nodeSources:application.nodeSources)
             database = next
             if let warning = application.warning { notice = warning }
-            let unchanged = compositionID == nil ? "订阅内容未变化，已刷新用量和更新时间":"订阅内容未变化，已检查 HTTP 节点源并刷新用量"
-            appendLog(source:profile.name,message:changed ? "订阅更新成功":unchanged)
+            let unchanged = compositionID == nil ? L10n.t("app.log.sub_unchanged") : L10n.t("app.log.sub_unchanged_comp")
+            appendLog(source:profile.name,message:changed ? L10n.t("app.log.sub_updated") : unchanged)
         } catch is CancellationError { throw CancellationError() }
         catch {
             if let previous {
@@ -967,7 +979,7 @@ final class AppStore: ObservableObject {
                 database.profiles[index].lastError = Redactor.clean(error.localizedDescription)
                 try? await store.saveAsync(database)
             }
-            appendLog(level:"warning",source:profile.name,message:"更新失败，已保留上次可用配置")
+            appendLog(level:"warning",source:profile.name,message:L10n.t("app.log.sub_update_failed_kept"))
             throw error
         }
     }
@@ -977,7 +989,7 @@ final class AppStore: ObservableObject {
         if isComposition {
             do { try await refreshCompositionSources(.all) } catch { failed += 1 }
         }
-        if failed > 0 { throw LumaError.message("\(failed) 个订阅更新失败，已保留原配置") }
+        if failed > 0 { throw LumaError.message(L10n.f("app.error.subs_update_failed", failed)) }
     }
     func updateDueSubscriptions() async {
         guard !busy else { return }
@@ -1035,7 +1047,7 @@ final class AppStore: ObservableObject {
         guard needsExtended else { return }
         let status = try await helper.send(HelperRequest(action:"status"))
         guard status.supportsExtendedRouting == true else {
-            throw LumaError.message("当前后台授权服务版本较旧，不支持新版组合分流、GEO 规则或链式规则订阅，请先前往设置更新并重新授权后台服务")
+            throw LumaError.message(L10n.t("app.error.helper_outdated"))
         }
     }
     func strategy(for group: String) -> GroupStrategy? {
@@ -1044,7 +1056,7 @@ final class AppStore: ObservableObject {
     }
     func saveStrategy(_ strategy: GroupStrategy) async throws {
         try strategy.validate()
-        guard strategy.profileID == database.activeProfileID else { throw LumaError.message("订阅已切换，请重新打开策略设置") }
+        guard strategy.profileID == database.activeProfileID else { throw LumaError.message(L10n.t("app.error.sub_switched_strategy")) }
         let previous = database
         var next = (database.groupStrategies ?? []).filter { $0.profileID != strategy.profileID || $0.group != strategy.group }
         if strategy.mode != .subscription { next.append(strategy) }
@@ -1055,7 +1067,7 @@ final class AppStore: ObservableObject {
             database.savedChoices.removeValue(forKey:strategy.group)
             try await store.saveAsync(database)
             await refresh()
-            appendLog(source:"策略",message:"\(strategy.group)：\(strategy.mode.label)")
+            appendLog(source:L10n.t("log.source.strategy"),message:"\(strategy.group)：\(strategy.mode.label)")
         } catch {
             database = previous
             _ = try? await applyConfiguration(strategies:(previous.groupStrategies ?? []).filter { $0.profileID == strategy.profileID })
@@ -1120,7 +1132,7 @@ final class AppStore: ObservableObject {
             try await applyConfiguration(source:source,rules:rules,configuration:state)
             return
         }
-        guard state.activeProfileID == database.activeProfileID else { throw LumaError.message("当前配置已切换，请重新保存规则") }
+        guard state.activeProfileID == database.activeProfileID else { throw LumaError.message(L10n.t("app.error.profile_switched_rules")) }
         let revision = configurationRevision
         let content: String?
         if let source { content = source } else { content = try await activeSource(configuration:state) }
@@ -1137,7 +1149,7 @@ final class AppStore: ObservableObject {
                 let result = try await helper.send(HelperRequest(action:"apply-routing",source:content,rules:effectiveRules,settings:state.settings,secret:secret,strategies:strategies,coreVersion:coreUpdates.activationVersion(),ruleSubscriptions:snapshots))
                 serviceRunning = result.running
                 if !result.running {
-                    await handleRuntimeInterruption(LumaError.message("后台服务内核未保持运行状态"))
+                    await handleRuntimeInterruption(LumaError.message(L10n.t("app.error.helper_core_not_running")))
                 }
             } catch {
                 if error is HelperTransportError {
@@ -1234,7 +1246,7 @@ final class AppStore: ObservableObject {
         }
         if (settings.tun || settings.systemProxy),helper.networkSetup != .ready {
             try await authorizeService(networkReady:true)
-            guard helper.networkSetup == .ready,coreReady else { throw LumaError.message("授权尚未完成，请完成授权后再应用设置") }
+            guard helper.networkSetup == .ready,coreReady else { throw LumaError.message(L10n.t("app.error.auth_incomplete")) }
         }
         if coreReady && helperActive && settings.isSystemProxyOnlyChange(from:previous.settings) {
             try await saveSystemProxy(settings.systemProxy)
@@ -1260,7 +1272,7 @@ final class AppStore: ObservableObject {
     private func authorizeService(networkReady: Bool) async throws {
         guard !serviceInstalling else { return }
         serviceInstalling = true
-        notice = "请在 macOS 授权窗口中确认，完成后会自动连接"
+        notice = L10n.t("app.notice.confirm_macos_auth")
         let stoppedHelper = helperActive && helper.networkSetup == .ready
         do {
             if stoppedHelper {
@@ -1275,23 +1287,23 @@ final class AppStore: ObservableObject {
             if helper.status == .enabled {
                 serviceRefreshAttempts = 0; pendingServiceRefresh = true; nextServiceRefresh = .distantPast
                 await refreshInstalledService()
-            } else { notice = "请在系统设置中允许后台服务，完成后会自动连接" }
+            } else { notice = L10n.t("app.notice.allow_in_system_settings") }
         } catch {
             serviceInstalling = false; serviceInstallationDeadline = nil
             pendingServiceSettings = nil
             serviceSetup = helper.networkSetup
             if stoppedHelper,helper.networkSetup == .ready { _ = try? await applyConfiguration() }
-            if error is CancellationError { notice = "已取消授权，可稍后再试" }
+            if error is CancellationError { notice = L10n.t("app.notice.auth_cancelled") }
             throw error
         }
     }
     func checkAppUpdate() async {
-        guard let appUpdateCheck else { appUpdateMessage = "更新器尚未就绪，请稍后重试"; return }
+        guard let appUpdateCheck else { appUpdateMessage = L10n.t("app.updater.not_ready"); return }
         appUpdateCheck()
     }
     func checkCoreUpdate() async throws {
         availableCore = try await CoreRelease.latest()
-        notice = availableCore?.version == coreVersion ? "当前已是最新稳定版":"已找到官方稳定版"
+        notice = availableCore?.version == coreVersion ? L10n.t("app.notice.core_up_to_date") : L10n.t("app.notice.core_update_found")
     }
     func updateGeoData(rollback: Bool = false) async throws {
         trafficTask?.cancel(); logTask?.cancel(); cancelTests()
@@ -1303,8 +1315,8 @@ final class AppStore: ObservableObject {
             try await runner.updateGeoData(rollback:rollback)
             canRollbackGeo = try GeoDataUpdates(home:store.root.appendingPathComponent("runtime")).canRollback
         }
-        notice = rollback ? "规则数据库已回退，已保留许可明确的服务分类":"规则数据库已更新并保留许可明确的服务分类，旧版本已备份"
-        appendLog(source:"维护",message:notice!)
+        notice = rollback ? L10n.t("app.notice.geo_rolled_back") : L10n.t("app.notice.geo_updated")
+        appendLog(source:L10n.t("log.source.maintenance"),message:notice!)
     }
     func switchCore(to artifact: CoreArtifact?) async throws {
         let previous = runner!
@@ -1343,11 +1355,11 @@ final class AppStore: ObservableObject {
             do {
                 try await applyConfiguration(selectionSnapshot:selections)
                 let version = try await api.version()
-                if let artifact,version != artifact.release.version { throw LumaError.message("新内核版本与官方发布信息不一致") }
+                if let artifact,version != artifact.release.version { throw LumaError.message(L10n.t("app.error.core_version_mismatch")) }
                 try coreUpdates.finishSwitch()
                 coreVersion = version
                 canRollbackCore = try coreUpdates.selection().canRollback
-                appendLog(source:"更新",message:"内核切换完成：\(coreVersion)")
+                appendLog(source:L10n.t("log.source.update"),message:L10n.f("app.log.core_switched", coreVersion))
             } catch {
                 let original = error
                 _ = try? await helper.send(HelperRequest(action:"stop"))
@@ -1368,7 +1380,7 @@ final class AppStore: ObservableObject {
             try await candidate.start(yaml:yaml,settings:database.settings)
             try await GroupSelection.restore(selections,api:api)
             let version = try await api.version()
-            if let artifact,version != artifact.release.version { throw LumaError.message("新内核版本与官方发布信息不一致") }
+            if let artifact,version != artifact.release.version { throw LumaError.message(L10n.t("app.error.core_version_mismatch")) }
             try coreUpdates.finishSwitch()
             runner = candidate; coreVersion = version
             if isComposition {
@@ -1379,7 +1391,7 @@ final class AppStore: ObservableObject {
             canRollbackCore = try coreUpdates.selection().canRollback
             restartStreams()
             await refresh()
-            appendLog(source:"更新",message:"内核切换完成：\(version)")
+            appendLog(source:L10n.t("log.source.update"),message:L10n.f("app.log.core_switched", version))
         } catch {
             await candidate.stop()
             try? coreUpdates.cancelSwitch()
@@ -1412,7 +1424,7 @@ final class AppStore: ObservableObject {
     func prepareAppUpdateRestart() async throws {
         guard let target = appUpdateTargetBuild else { return }
         guard !busy,!recovery.isRunning,!serviceInstalling,updatingProfiles.isEmpty,updatingRuleSubscriptions.isEmpty else {
-            throw LumaError.message("当前操作尚未结束，请稍后在更新窗口中重试安装")
+            throw LumaError.message(L10n.t("app.error.update_busy"))
         }
         busy = true
         let handoff = AppUpdateHandoff(targetBuild:target,settings:database.settings)
@@ -1421,7 +1433,7 @@ final class AppStore: ObservableObject {
             // the lock and finish. A periodic heartbeat must not cancel an update.
             let deadline = Date().addingTimeInterval(15)
             while refreshing {
-                guard Date() < deadline else { throw LumaError.message("网络状态刷新尚未结束，请稍后重试安装") }
+                guard Date() < deadline else { throw LumaError.message(L10n.t("app.error.update_refresh_busy")) }
                 try await Task.sleep(nanoseconds:50_000_000)
             }
             try handoff.save(in:store.root)
@@ -1430,7 +1442,7 @@ final class AppStore: ObservableObject {
                 _ = try await helper.send(HelperRequest(action:"stop"))
                 helperActive = false; serviceRunning = false; coreReady = false
             }
-            guard await runner.stop() else { throw LumaError.message("内核尚未退出，请稍后重试安装更新") }
+            guard await runner.stop() else { throw LumaError.message(L10n.t("app.error.update_core_not_stopped")) }
         } catch {
             try? AppUpdateHandoff.clear(in:store.root)
             busy = false
@@ -1449,15 +1461,15 @@ final class AppStore: ObservableObject {
     }
     func saveComposition(_ proposed: Profile,activate: Bool,nodeSourceDraftID: UUID? = nil) async throws {
         let started = ContinuousClock.now
-        guard let composition = proposed.composition else { throw LumaError.message("组合配置无效") }
+        guard let composition = proposed.composition else { throw LumaError.message(L10n.t("app.error.invalid_composition")) }
         try composition.validate(profiles:database.profiles)
         let previous = database
         var next = previous
         var profile = proposed
         profile.name = profile.name.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !profile.name.isEmpty,profile.name.count <= 60 else { throw LumaError.message("请填写 1 至 60 个字的组合名称") }
+        guard !profile.name.isEmpty,profile.name.count <= 60 else { throw LumaError.message(L10n.t("app.error.invalid_comp_name")) }
         profile.isRemote = false; profile.userAgent = nil; profile.usage = nil
-        profile.displaySource = "\(composition.profileIDs.count) 个订阅聚合"
+        profile.displaySource = L10n.f("app.profile.composed_source", composition.profileIDs.count)
         profile.lastUpdated = Date()
         profile.nodeCount = database.profiles.filter { composition.profileIDs.contains($0.id) }.reduce(0) { $0+$1.nodeCount }
         if let index = next.profiles.firstIndex(where:{$0.id == profile.id}) { next.profiles[index] = profile }
@@ -1489,7 +1501,7 @@ final class AppStore: ObservableObject {
             let elapsed = started.duration(to:.now)
             let milliseconds = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
             routingLogger.info("Composition saved in \(milliseconds) ms")
-            notice = application.warning ?? (applies ? "组合配置已启用":"组合配置已保存")
+            notice = application.warning ?? (applies ? L10n.t("app.notice.comp_activated") : L10n.t("app.notice.comp_saved"))
         } catch {
             database = previous
             if attemptedApply { _ = try? await applyConfiguration() }
@@ -1506,7 +1518,7 @@ final class AppStore: ObservableObject {
                 }
             }
             do { try await refreshCompositionSources(.all) } catch { failures += 1 }
-            if failures > 0 { throw LumaError.message("\(failures) 个订阅更新失败，已保留上次可用配置") }
+            if failures > 0 { throw LumaError.message(L10n.f("app.error.subs_update_failed_kept", failures)) }
         } else { try await update(profile) }
     }
 
@@ -1515,13 +1527,13 @@ final class AppStore: ObservableObject {
 extension AppStore {
     func proxySourceName(for node: ProxyNode) -> String {
         if isComposition {
-            if node.name.hasPrefix("链式 · ") { return "链式代理" }
-            if node.isGroup { return "自动策略" }
+            if node.name.hasPrefix("链式 · ") { return L10n.t("proxies.tab.chains") }
+            if node.isGroup { return L10n.t("group.node.auto") }
             if node.name.hasPrefix("["),let end = node.name.firstIndex(of:"]") {
                 return String(node.name[node.name.index(after:node.name.startIndex)..<end])
             }
         }
-        return node.providerName ?? activeProfile?.name ?? "配置"
+        return node.providerName ?? activeProfile?.name ?? L10n.t("proxy_source.profile")
     }
 
     func chainEndpointName(_ name: String,identity: String?) -> String {
@@ -1575,13 +1587,13 @@ extension AppStore {
         catch is CancellationError {}
         catch {
             await configurationLoader.retryNodeSources(profileID:profileID)
-            appendLog(level:"warning",source:"节点源",message:"刷新失败，已保留上次可用配置："+Redactor.clean(error.localizedDescription))
+            appendLog(level:"warning",source:L10n.t("log.source.node_source"),message:L10n.f("app.log.node_source_refresh_failed", Redactor.clean(error.localizedDescription)))
         }
     }
 
     func nodeSourceWarning(_ sources: [String]) -> String? {
         guard !sources.isEmpty else { return nil }
-        appendLog(level:"warning",source:"节点源",message:"更新失败，使用缓存或内嵌节点："+Redactor.clean(sources.joined(separator:"、")))
-        return "部分节点源更新失败，正在使用上次可用节点"
+        appendLog(level:"warning",source:L10n.t("log.source.node_source"),message:L10n.f("app.log.node_source_fallback", Redactor.clean(sources.joined(separator:", "))))
+        return L10n.t("app.warning.partial_node_sources")
     }
 }

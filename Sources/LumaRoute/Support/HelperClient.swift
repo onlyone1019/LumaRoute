@@ -9,8 +9,8 @@ enum HelperTransportError: LocalizedError {
     case connection(String)
     var errorDescription: String? {
         switch self {
-        case .timeout: return "后台服务请求超时"
-        case .connection(let detail): return "后台服务连接失败：\(detail)"
+        case .timeout: return L10n.t("helper.error.timeout")
+        case .connection(let detail): return L10n.f("helper.error.connection", detail)
         }
     }
 }
@@ -57,15 +57,15 @@ final class HelperClient {
     }
     var label: String {
         if let local = localInstallation {
-            guard cachedLocalAccepted else { return "待完成更新" }
-            return local.healthOnly ? "本机服务 · 启动验证":"已安装（本机）"
+            guard cachedLocalAccepted else { return L10n.t("helper.status.needs_update") }
+            return local.healthOnly ? L10n.t("helper.status.local_health_only") : L10n.t("helper.status.local_installed")
         }
-        guard supportsPrivilegedService else { return "本机服务未配置" }
+        guard supportsPrivilegedService else { return L10n.t("helper.status.not_configured") }
         switch status {
-        case .enabled: return "已授权"
-        case .requiresApproval: return "等待管理员授权"
-        case .notRegistered: return "未安装"
-        default: return "服务不可用"
+        case .enabled: return L10n.t("helper.status.authorized")
+        case .requiresApproval: return L10n.t("helper.status.requires_approval")
+        case .notRegistered: return L10n.t("helper.status.not_installed")
+        default: return L10n.t("helper.status.unavailable")
         }
     }
     var networkSetup: NetworkServiceSetup {
@@ -98,7 +98,7 @@ final class HelperClient {
     func unregister() async throws {
         if localInstallation != nil {
             let installer = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/uninstall-local-service.command")
-            guard NSWorkspace.shared.open(installer) else { throw LumaError.message("无法打开本机服务卸载终端") }
+            guard NSWorkspace.shared.open(installer) else { throw LumaError.message(L10n.t("helper.error.open_uninstaller")) }
             return
         }
         _ = try? await send(HelperRequest(action:"stop"))
@@ -125,12 +125,12 @@ final class HelperClient {
     }
     func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil) async throws -> HelperResponse {
         try requireAvailableService()
-        guard status == .enabled else { throw LumaError.message("请先在设置中安装并授权后台服务") }
+        guard status == .enabled else { throw LumaError.message(L10n.t("helper.error.install_required")) }
         if connection == nil {
             let new = NSXPCConnection(machServiceName:localInstallation == nil ? HelperConstants.serviceID:HelperConstants.localServiceID,options:.privileged)
             new.remoteObjectInterface = NSXPCInterface(with:LumaRouteHelperProtocol.self)
             if localInstallation != nil {
-                guard let requirement = cachedHelperRequirement else { throw LumaError.message("本机服务签名快照无效") }
+                guard let requirement = cachedHelperRequirement else { throw LumaError.message(L10n.t("helper.error.invalid_signature_snapshot")) }
                 new.setCodeSigningRequirement(requirement)
             }
             new.invalidationHandler = { [weak self,weak new] in
@@ -139,12 +139,12 @@ final class HelperClient {
             new.interruptionHandler = { [weak new] in new?.invalidate() }
             new.resume(); connection = new
         }
-        guard let connection else { throw LumaError.message("无法连接后台服务") }
+        guard let connection else { throw LumaError.message(L10n.t("helper.error.cannot_connect")) }
         let data = try JSONEncoder().encode(request)
         let response: HelperResponse = try await withCheckedThrowingContinuation { continuation in
             let gate = ReplyGate(continuation)
             let proxy = connection.remoteObjectProxyWithErrorHandler { error in gate.fail(HelperTransportError.connection(error.localizedDescription)) }
-            guard let proxy = proxy as? LumaRouteHelperProtocol else { gate.fail(LumaError.message("后台服务接口不可用")); return }
+            guard let proxy = proxy as? LumaRouteHelperProtocol else { gate.fail(LumaError.message(L10n.t("helper.error.interface_unavailable"))); return }
             proxy.perform(data) { result in
                 do { gate.finish(try JSONDecoder().decode(HelperResponse.self,from:result)) } catch { gate.fail(error) }
             }
@@ -157,14 +157,14 @@ final class HelperClient {
     func disconnect() { connection?.invalidate(); connection = nil }
     func requireSupportedSigning() throws {
         try requireAvailableService()
-        if localInstallation?.healthOnly == true { throw LumaError.message("本机服务尚在启动验证阶段，网络接管暂未开放；请先完成服务检查。") }
+        if localInstallation?.healthOnly == true { throw LumaError.message(L10n.t("helper.error.health_only")) }
     }
     private func requireAvailableService() throws {
         if localInstallation != nil {
-            guard cachedLocalAccepted else { throw LumaError.message("应用已重新构建，请更新本机服务以重新授权此版本。") }
+            guard cachedLocalAccepted else { throw LumaError.message(L10n.t("helper.error.needs_reauthorize")) }
             return
         }
-        guard supportsPrivilegedService else { throw LumaError.message("此本地构建尚未配置可用的管理员后台服务，暂时无法接管系统代理或启用 TUN。订阅、测速和普通代理可以使用；本机服务安装仍需管理员授权。") }
+        guard supportsPrivilegedService else { throw LumaError.message(L10n.t("helper.error.not_configured_detail")) }
     }
 }
 private final class ReplyGate: @unchecked Sendable {

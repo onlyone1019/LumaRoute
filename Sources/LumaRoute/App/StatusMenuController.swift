@@ -83,7 +83,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         let image = MenuBarRateLayout.image(up:up,down:down,icon:icon,connected:store.connected,showSpeed:showSpeed)
         statusItem.button?.image = image
         statusItem.button?.imageScaling = .scaleNone
-        statusItem.button?.toolTip = "LumaRoute · \(store.connected ? "已接管网络":"未接管网络")\n上传 \(up) · 下载 \(down)\n\(store.activeNode)"
+        statusItem.button?.toolTip = L10n.f("menubar.tooltip", store.connected ? L10n.t("status.network_active") : L10n.t("status.network_inactive"), up, down, L10n.displayGroupName(store.activeNode))
     }
 
     func menuNeedsUpdate(_ menu:NSMenu) {
@@ -104,45 +104,45 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.removeAllItems(); columns.removeAll(); contents.removeAll(); groupMenus.removeAll()
         shortCache.removeAll(); highlightedItems.removeAll(); columnHighlights.removeAll()
         let ready = store.coreReady && !store.busy
-        let toggleItem = add(store.connected ? "暂停连接":"连接",key:"p",enabled:store.connected || (ready && store.activeProfile != nil)) { store.toggleConnection() }
+        let toggleItem = add(store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect"),key:"p",enabled:store.connected || (ready && store.activeProfile != nil)) { store.toggleConnection() }
         toggleItem.keyEquivalentModifierMask = [.command,.shift]
         track(toggleItem) { item,store in
-            item.title = store.connected ? "暂停连接":"连接"
+            item.title = store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect")
             item.isEnabled = store.connected || (store.coreReady && !store.busy && store.activeProfile != nil)
         }
-        let mode = NSMenu(title:"出站模式"); mode.autoenablesItems = false
-        for (value,title,key) in [(RouteMode.global,"全局连接","g"),(.rule,"规则判断","r"),(.direct,"直接连接","d")] {
+        let mode = NSMenu(title:L10n.t("menubar.outbound_mode")); mode.autoenablesItems = false
+        for (value,title,key) in [(RouteMode.global,L10n.t("menubar.mode.global"),"g"),(.rule,L10n.t("menubar.mode.rule"),"r"),(.direct,L10n.t("menubar.mode.direct"),"d")] {
             let item = add(title,to:mode,key:key,enabled:ready,checked:store.database.settings.mode == value) { store.setMode(value) }
             track(item) { item,store in item.isEnabled = store.coreReady && !store.busy; item.state = store.database.settings.mode == value ? .on:.off }
             item.keyEquivalentModifierMask = .option
         }
-        let modeItem = submenu("出站模式 (\(store.database.settings.mode.label))",menu:mode)
-        track(modeItem) { item,store in item.title = "出站模式 (\(store.database.settings.mode.label))" }
+        let modeItem = submenu(L10n.f("menubar.outbound_mode_value", store.database.settings.mode.label),menu:mode)
+        track(modeItem) { item,store in item.title = L10n.f("menubar.outbound_mode_value", store.database.settings.mode.label) }
         menu.addItem(.separator())
         if groups.count > 6 {
             for group in groups.prefix(5) { addGroup(group,store:store) }
-            let extra = NSMenu(title:"更多策略组"); extra.autoenablesItems = false
+            let extra = NSMenu(title:L10n.t("menubar.more_groups")); extra.autoenablesItems = false
             for group in groups.dropFirst(5) { addGroup(group,store:store,to:extra) }
-            submenu("更多策略组 (\(groups.count - 5))",menu:extra)
+            submenu(L10n.f("menubar.more_groups_count", groups.count - 5),menu:extra)
         } else {
             for group in groups { addGroup(group,store:store) }
         }
         if !groups.isEmpty { menu.addItem(.separator()) }
-        let proxyItem = add("设置为系统代理",key:"s",enabled:ready,checked:store.database.settings.systemProxy) { store.setNetwork(systemProxy:!store.database.settings.systemProxy) }
+        let proxyItem = add(L10n.t("menubar.set_system_proxy"),key:"s",enabled:ready,checked:store.database.settings.systemProxy) { store.setNetwork(systemProxy:!store.database.settings.systemProxy) }
         track(proxyItem) { item,store in item.isEnabled = store.coreReady && !store.busy; item.state = store.database.settings.systemProxy ? .on:.off }
-        let tunItem = add("增强模式 (TUN)",key:"e",enabled:ready,checked:store.database.settings.tun) { store.setNetwork(tun:!store.database.settings.tun) }
+        let tunItem = add(L10n.t("menubar.tun_mode"),key:"e",enabled:ready,checked:store.database.settings.tun) { store.setNetwork(tun:!store.database.settings.tun) }
         track(tunItem) { item,store in item.isEnabled = store.coreReady && !store.busy; item.state = store.database.settings.tun ? .on:.off }
-        add("复制终端代理命令",key:"c") {
+        add(L10n.t("menubar.copy_shell_command"),key:"c") {
             let port = store.database.settings.mixedPort
             let command = "export https_proxy=http://127.0.0.1:\(port) http_proxy=http://127.0.0.1:\(port) all_proxy=socks5h://127.0.0.1:\(port);"
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(command,forType:.string)
         }
         menu.addItem(.separator())
-        let launchItem = add("开机启动",enabled:!store.busy,checked:store.database.settings.autoLaunch) {
+        let launchItem = add(L10n.t("menubar.launch_at_login"),enabled:!store.busy,checked:store.database.settings.autoLaunch) {
             store.perform { var settings = store.database.settings; settings.autoLaunch.toggle(); try await store.saveSettings(settings) }
         }
         track(launchItem) { item,store in item.isEnabled = !store.busy; item.state = store.database.settings.autoLaunch ? .on:.off }
-        let speedItem = add("显示实时速率",checked:showSpeed) { [weak self] in
+        let speedItem = add(L10n.t("menubar.show_speed"),checked:showSpeed) { [weak self] in
             guard let self else { return }
             UserDefaults.standard.set(!self.showSpeed,forKey:"menuBarShowSpeed")
             self.updateButton()
@@ -152,34 +152,36 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         addBenchmark(key:"t",enabled:ready && !store.testRunning) { [weak self] in
             guard let self else { return }; store.testNodes(self.testableNodes(store:store))
         }
-        add("控制台",key:"d") { [weak self] in self?.show(.overview) }
-        let connections = add("连接查看器",key:"d") { [weak self] in self?.show(.connections) }
+        add(L10n.t("menubar.dashboard"),key:"d") { [weak self] in self?.show(.overview) }
+        let connections = add(L10n.t("menubar.connections"),key:"d") { [weak self] in self?.show(.connections) }
         connections.keyEquivalentModifierMask = [.shift,.command]
         menu.addItem(.separator())
         addConfiguration(store:store,enabled:ready)
-        add("更多设置…",key:",") { [weak self] in self?.show(.settings) }
-        let updateItem = add("检查更新…",enabled:!store.checkingAppUpdate) { [weak self] in
+        add(L10n.t("menubar.more_settings"),key:",") { [weak self] in self?.show(.settings) }
+        let updateItem = add(L10n.t("menu.check_updates"),enabled:!store.checkingAppUpdate) { [weak self] in
             store.settingsTab = "更新与备份"; self?.show(.settings)
             Task { await store.checkAppUpdate() }
         }
         track(updateItem) { item,store in item.isEnabled = !store.checkingAppUpdate }
         addHelp(store:store)
-        add("退出 LumaRoute",key:"q") { NSApp.terminate(nil) }
+        add(L10n.t("menubar.quit"),key:"q") { NSApp.terminate(nil) }
         refreshMenuState()
     }
 
     private func addGroup(_ group:ProxyNode,store:AppStore,to target:NSMenu? = nil) {
-        let choices = NSMenu(title:group.name); choices.autoenablesItems = false; choices.delegate = self
+        let displayGroup = L10n.displayGroupName(group.name)
+        let choices = NSMenu(title:displayGroup); choices.autoenablesItems = false; choices.delegate = self
         // Reserve the complete latency column, including its unit and trailing inset.
         choices.minimumWidth = 324
         groupMenus[ObjectIdentifier(choices)]=group
-        let item = submenu(short(group.name,width:120),menu:choices,to:target)
-        item.toolTip = group.name+" → "+store.selectionChain(for:group)
-        setColumns(item,primary:short(group.name,width:100),secondary:short(group.now ?? "未选择",width:100),columnEnd:210)
+        let item = submenu(short(displayGroup,width:120),menu:choices,to:target)
+        item.toolTip = displayGroup+" → "+store.selectionChain(for:group)
+        setColumns(item,primary:short(displayGroup,width:100),secondary:short(group.now.map(L10n.displayGroupName) ?? L10n.t("status.not_selected"),width:100),columnEnd:210)
         track(item) { [weak self] item,store in
             guard let self,let live = store.proxies[group.name] else { return }
-            item.toolTip = live.name+" → "+store.selectionChain(for:live)
-            self.setColumns(item,primary:self.short(live.name,width:100),secondary:self.short(live.now ?? "未选择",width:100),columnEnd:210,highlighted:item.isHighlighted)
+            let liveDisplay = L10n.displayGroupName(live.name)
+            item.toolTip = liveDisplay+" → "+store.selectionChain(for:live)
+            self.setColumns(item,primary:self.short(liveDisplay,width:100),secondary:self.short(live.now.map(L10n.displayGroupName) ?? L10n.t("status.not_selected"),width:100),columnEnd:210,highlighted:item.isHighlighted)
         }
     }
 
@@ -192,27 +194,28 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             choices.addItem(.separator())
         }
         if ["URLTest","Fallback"].contains(group.type) {
-            let automatic = add("自动选择",to:choices,enabled:enabled,checked:group.fixed?.isEmpty != false) { store.resumeAuto(group:group.name) }
+            let automatic = add(L10n.t("menubar.auto_select"),to:choices,enabled:enabled,checked:group.fixed?.isEmpty != false) { store.resumeAuto(group:group.name) }
             track(automatic) { item,store in item.isEnabled = store.coreReady && !store.busy; item.state = store.proxies[group.name]?.fixed?.isEmpty != false ? .on:.off }
             choices.addItem(.separator())
         }
         let selectable = ["Selector","URLTest","Fallback"].contains(group.type)
         for name in group.all ?? [] {
             let node = store.proxies[name]
-            let item = add(short(name,width:230),to:choices,enabled:enabled && selectable,checked:group.now == name) { store.select(group:group.name,node:name) }
+            let displayName = L10n.displayGroupName(name)
+            let item = add(short(displayName,width:230),to:choices,enabled:enabled && selectable,checked:group.now == name) { store.select(group:group.name,node:name) }
             track(item) { item,store in item.isEnabled = store.coreReady && !store.busy && selectable; item.state = store.proxies[group.name]?.now == name ? .on:.off }
-            item.toolTip = name
+            item.toolTip = displayName
             if let node, !node.isGroup {
                 contents[ObjectIdentifier(choices),default:MenuContent()].nodeItems.append((item,name))
-                let detail = node.delay.map { "\($0)\u{00A0}ms" } ?? (node.alive == false ? "超时":"")
-                if !detail.isEmpty { setColumns(item,primary:short(name,width:210),secondary:detail) }
-                item.toolTip = detail.isEmpty ? name:name+" · "+detail
+                let detail = node.delay.map { "\($0)\u{00A0}ms" } ?? (node.alive == false ? L10n.t("status.timeout") : "")
+                if !detail.isEmpty { setColumns(item,primary:short(displayName,width:210),secondary:detail) }
+                item.toolTip = detail.isEmpty ? displayName:displayName+" · "+detail
             }
         }
     }
 
     private func addConfiguration(store:AppStore,enabled:Bool) {
-        let config = NSMenu(title:"配置"); config.autoenablesItems = false
+        let config = NSMenu(title:L10n.t("menubar.config")); config.autoenablesItems = false
         for profile in store.database.profiles {
             let item = add(short(profile.name,width:240),to:config,enabled:enabled,checked:profile.id == store.database.activeProfileID) {
                 guard let current = store.database.profiles.first(where:{$0.id == profile.id}) else { return }
@@ -222,25 +225,25 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             item.toolTip = profile.name
         }
         config.addItem(.separator())
-        let reload = add("重新加载配置",to:config,key:"r",enabled:enabled) { store.perform("正在重新加载配置…") { try await store.applyConfiguration() } }
+        let reload = add(L10n.t("menubar.reload_config"),to:config,key:"r",enabled:enabled) { store.perform(L10n.t("busy.reloading_config")) { try await store.applyConfiguration() } }
         track(reload) { item,store in item.isEnabled = store.coreReady && !store.busy }
-        add("管理订阅…",to:config,key:"m") { [weak self] in self?.show(.subscriptions) }
-        let update = add("更新全部订阅",to:config,key:"u",enabled:!store.busy && store.canRefreshSubscriptions) { store.perform("正在更新全部订阅…") { try await store.updateAll() } }
+        add(L10n.t("menubar.manage_subscriptions"),to:config,key:"m") { [weak self] in self?.show(.subscriptions) }
+        let update = add(L10n.t("menubar.update_all_subscriptions"),to:config,key:"u",enabled:!store.busy && store.canRefreshSubscriptions) { store.perform(L10n.t("busy.updating_all_subscriptions")) { try await store.updateAll() } }
         track(update) { item,store in item.isEnabled = !store.busy && store.canRefreshSubscriptions }
-        submenu("配置",menu:config)
+        submenu(L10n.t("menubar.config"),menu:config)
     }
 
     private func addHelp(store:AppStore) {
-        let help = NSMenu(title:"帮助"); help.autoenablesItems = false
-        add("关于 LumaRoute",to:help) { NSApp.orderFrontStandardAboutPanel(nil); NSApp.activate(ignoringOtherApps:true) }
-        add("显示日志",to:help,key:"l") { [weak self] in self?.show(.logs) }
-        let ports = NSMenu(title:"端口"); ports.autoenablesItems = false
+        let help = NSMenu(title:L10n.t("menubar.help")); help.autoenablesItems = false
+        add(L10n.t("menubar.about"),to:help) { NSApp.orderFrontStandardAboutPanel(nil); NSApp.activate(ignoringOtherApps:true) }
+        add(L10n.t("menubar.show_logs"),to:help,key:"l") { [weak self] in self?.show(.logs) }
+        let ports = NSMenu(title:L10n.t("menubar.ports")); ports.autoenablesItems = false
         add("HTTP: \(store.database.settings.mixedPort)",to:ports,enabled:false) {}
         add("SOCKS: \(store.database.settings.mixedPort)",to:ports,enabled:false) {}
         add("API: \(store.database.settings.controllerPort)",to:ports,enabled:false) {}
-        submenu("端口",menu:ports,to:help)
-        add("内核 \(store.coreVersion)",to:help,enabled:false) {}
-        submenu("帮助",menu:help)
+        submenu(L10n.t("menubar.ports"),menu:ports,to:help)
+        add(L10n.f("menubar.core_version", store.coreVersion),to:help,enabled:false) {}
+        submenu(L10n.t("menubar.help"),menu:help)
     }
 
     private func testableNodes(store:AppStore,names:[String]? = nil)->[ProxyNode] {
@@ -333,7 +336,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
 
     private func addBenchmark(to target:NSMenu? = nil,key:String = "",enabled:Bool,action:@escaping ()->Void) {
-        let item = add("延迟测速",to:target,key:key,enabled:enabled,action:action)
+        let item = add(L10n.t("menubar.latency_test"),to:target,key:key,enabled:enabled,action:action)
         item.view = PersistentMenuActionView(shortcut:key.isEmpty ? "":"⌘T") { [weak self, weak item] in
             guard item?.isEnabled == true else { return }
             action()
@@ -360,7 +363,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         if openMenus.isEmpty { trackingTimer?.invalidate(); trackingTimer = nil }
     }
     private func refreshTrackingMenu(_ content:MenuContent,store:AppStore) {
-        let title = store.testRunning ? "正在测速 (\(store.testProgress)/\(store.testTotal))":"延迟测速"
+        let title = store.testRunning ? L10n.f("menubar.testing_progress", store.testProgress, store.testTotal) : L10n.t("menubar.latency_test")
         for item in content.benchmarkItems {
             let enabled = store.coreReady && !store.busy && !store.testRunning
             if item.title != title || item.isEnabled != enabled {
@@ -370,11 +373,12 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         // Update existing items, preserving the open submenu and its scroll position.
         for (item,name) in content.nodeItems {
             guard let node = store.proxies[name] else { continue }
-            let detail = store.nodeErrors[name] != nil ? "超时":node.delay.map { "\($0)\u{00A0}ms" } ?? (node.alive == false ? "超时":"")
-            let primary = short(name,width:210)
+            let detail = store.nodeErrors[name] != nil ? L10n.t("status.timeout") : node.delay.map { "\($0)\u{00A0}ms" } ?? (node.alive == false ? L10n.t("status.timeout") : "")
+            let displayName = L10n.displayGroupName(name)
+            let primary = short(displayName,width:210)
             if let old = columns[ObjectIdentifier(item)], old.0 == primary && old.1 == detail { continue }
             setColumns(item,primary:primary,secondary:detail,highlighted:item.isHighlighted)
-            item.toolTip = detail.isEmpty ? name:name+" · "+detail
+            item.toolTip = detail.isEmpty ? displayName:displayName+" · "+detail
         }
     }
 }

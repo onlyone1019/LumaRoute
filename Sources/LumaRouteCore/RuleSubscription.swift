@@ -8,23 +8,25 @@ public struct RuleCatalogEntry: Identifiable, Equatable, Sendable {
     public let behavior: String
     public let defaultTarget: String
     public var url: URL { URL(string:"https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/\(id).txt")! }
-    public static let all: [RuleCatalogEntry] = [
-        .init(id:"reject",title:"广告拦截",detail:"广告域名",behavior:"domain",defaultTarget:"REJECT"),
-        .init(id:"direct",title:"国内直连",detail:"适合直连的域名",behavior:"domain",defaultTarget:"DIRECT"),
-        .init(id:"proxy",title:"代理域名",detail:"适合通过代理访问的域名",behavior:"domain",defaultTarget:""),
-        .init(id:"private",title:"私有网络域名",detail:"本地及私有网络域名",behavior:"domain",defaultTarget:"DIRECT"),
-        .init(id:"apple",title:"Apple",detail:"在中国大陆可直连的 Apple 域名",behavior:"domain",defaultTarget:"DIRECT"),
-        .init(id:"icloud",title:"iCloud",detail:"iCloud 域名",behavior:"domain",defaultTarget:"DIRECT"),
-        .init(id:"google",title:"Google",detail:"Google 域名；请按实际线路选择策略",behavior:"domain",defaultTarget:""),
-        .init(id:"gfw",title:"GFWList",detail:"GFWList 域名",behavior:"domain",defaultTarget:""),
-        .init(id:"tld-not-cn",title:"非中国顶级域名",detail:"范围较广，使用前请确认优先级",behavior:"domain",defaultTarget:""),
-        .init(id:"telegramcidr",title:"Telegram IP",detail:"Telegram 使用的 IP 网段",behavior:"ipcidr",defaultTarget:""),
-        .init(id:"lancidr",title:"局域网 IP",detail:"局域网及保留 IP 网段",behavior:"ipcidr",defaultTarget:"DIRECT"),
-        .init(id:"cncidr",title:"中国大陆 IP",detail:"中国大陆 IP 网段",behavior:"ipcidr",defaultTarget:"DIRECT"),
-        .init(id:"applications",title:"常见直连应用",detail:"按进程等条件匹配的常见软件",behavior:"classical",defaultTarget:"DIRECT")
-    ]
+    public static var all: [RuleCatalogEntry] {
+        [
+            .init(id:"reject",title:L10n.t("rule_catalog.reject.title"),detail:L10n.t("rule_catalog.reject.detail"),behavior:"domain",defaultTarget:"REJECT"),
+            .init(id:"direct",title:L10n.t("rule_catalog.direct.title"),detail:L10n.t("rule_catalog.direct.detail"),behavior:"domain",defaultTarget:"DIRECT"),
+            .init(id:"proxy",title:L10n.t("rule_catalog.proxy.title"),detail:L10n.t("rule_catalog.proxy.detail"),behavior:"domain",defaultTarget:""),
+            .init(id:"private",title:L10n.t("rule_catalog.private.title"),detail:L10n.t("rule_catalog.private.detail"),behavior:"domain",defaultTarget:"DIRECT"),
+            .init(id:"apple",title:"Apple",detail:L10n.t("rule_catalog.apple.detail"),behavior:"domain",defaultTarget:"DIRECT"),
+            .init(id:"icloud",title:"iCloud",detail:L10n.t("rule_catalog.icloud.detail"),behavior:"domain",defaultTarget:"DIRECT"),
+            .init(id:"google",title:"Google",detail:L10n.t("rule_catalog.google.detail"),behavior:"domain",defaultTarget:""),
+            .init(id:"gfw",title:"GFWList",detail:L10n.t("rule_catalog.gfw.detail"),behavior:"domain",defaultTarget:""),
+            .init(id:"tld-not-cn",title:L10n.t("rule_catalog.tld_not_cn.title"),detail:L10n.t("rule_catalog.tld_not_cn.detail"),behavior:"domain",defaultTarget:""),
+            .init(id:"telegramcidr",title:"Telegram IP",detail:L10n.t("rule_catalog.telegramcidr.detail"),behavior:"ipcidr",defaultTarget:""),
+            .init(id:"lancidr",title:L10n.t("rule_catalog.lancidr.title"),detail:L10n.t("rule_catalog.lancidr.detail"),behavior:"ipcidr",defaultTarget:"DIRECT"),
+            .init(id:"cncidr",title:L10n.t("rule_catalog.cncidr.title"),detail:L10n.t("rule_catalog.cncidr.detail"),behavior:"ipcidr",defaultTarget:"DIRECT"),
+            .init(id:"applications",title:L10n.t("rule_catalog.applications.title"),detail:L10n.t("rule_catalog.applications.detail"),behavior:"classical",defaultTarget:"DIRECT")
+        ]
+    }
     public static func entry(_ id: String) throws -> RuleCatalogEntry {
-        guard let entry = all.first(where:{$0.id == id}) else { throw LumaError.message("未知的规则订阅来源") }
+        guard let entry = all.first(where:{$0.id == id}) else { throw LumaError.message(L10n.t("error.rule_sub.unknown_source")) }
         return entry
     }
 }
@@ -32,7 +34,7 @@ public struct RuleCatalogEntry: Identifiable, Equatable, Sendable {
 public enum RuleSubscriptionPriority: String, Codable, CaseIterable, Identifiable, Sendable {
     case supplement, override
     public var id: String { rawValue }
-    public var label: String { self == .supplement ? "补充机场规则（推荐）":"优先于机场规则" }
+    public var label: String { self == .supplement ? L10n.t("rule_sub.priority.supplement") : L10n.t("rule_sub.priority.override") }
 }
 
 public struct RuleSubscription: Codable, Equatable, Identifiable, Sendable {

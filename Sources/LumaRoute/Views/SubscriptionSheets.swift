@@ -15,14 +15,14 @@ struct ImportSubscriptionSheet:View {
     private var isSOCKS5: Bool { SOCKS5NodeLink.matches(link) }
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
-            Text("添加订阅").font(.title2.bold())
-            TextField("名称（可选，留空自动识别）",text:$name).textFieldStyle(LumaTextFieldStyle())
-            TextField("订阅链接或 SOCKS5 链接",text:$address).textFieldStyle(LumaTextFieldStyle())
+            Text(L10n.t("overview.add_subscription")).font(.title2.bold())
+            TextField(L10n.t("sub_sheet.name_placeholder"),text:$name).textFieldStyle(LumaTextFieldStyle())
+            TextField(L10n.t("sub_sheet.url_placeholder"),text:$address).textFieldStyle(LumaTextFieldStyle())
             if isSOCKS5 {
-                Text("保存为本地节点，可用于组合订阅。普通备份会包含节点的认证信息。").font(.system(size:12)).foregroundStyle(.secondary)
+                Text(L10n.t("sub_sheet.socks5_hint")).font(.system(size:12)).foregroundStyle(.secondary)
             } else {
-                Text("完整订阅链接仅保存在本机，不随普通备份导出").font(.system(size:12)).foregroundStyle(.secondary)
-                DisclosureGroup("高级选项（下载方式与 User-Agent）",isExpanded:$showAdvanced) {
+                Text(L10n.t("sub_sheet.local_only_hint")).font(.system(size:12)).foregroundStyle(.secondary)
+                DisclosureGroup(L10n.t("sub_sheet.advanced"),isExpanded:$showAdvanced) {
                     VStack(alignment:.leading,spacing:14) {
                         SubscriptionDownloadRouteField(value:$downloadRoute)
                         SubscriptionUserAgentField(value:$userAgent)
@@ -30,7 +30,7 @@ struct ImportSubscriptionSheet:View {
                 }.font(.system(size:13,weight:.medium))
             }
             if let failure { SubscriptionFailureMessage(message:failure) }
-            HStack { Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction); Button("导入") {
+            HStack { Spacer(); Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction); Button(L10n.t("sub_sheet.import")) {
                 importing=true
                 store.perform {
                     defer { importing=false }
@@ -44,7 +44,7 @@ struct ImportSubscriptionSheet:View {
                     }
                 }
             }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(link.isEmpty || importing) }
-            if importing { ProgressView(isSOCKS5 ? "正在校验节点…" : "正在下载并校验订阅…") }
+            if importing { ProgressView(isSOCKS5 ? L10n.t("sub_sheet.verifying_node") : L10n.t("sub_sheet.downloading")) }
         }.padding(24).frame(width:520).disabled(store.busy)
     }
 }
@@ -73,46 +73,46 @@ struct SubscriptionOptionsSheet:View {
         _showAdvanced=State(initialValue:profile.userAgent != nil || profile.downloadRoute != .direct)
     }
     private func intervalLabel(_ hours: Double) -> String {
-        hours == 168 ? "7 天 (168 小时)" : "\(hours.formatted()) 小时"
+        hours == 168 ? L10n.t("sub_sheet.interval_7d") : L10n.f("sub_sheet.interval_hours", hours.formatted())
     }
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
-            Text(profile.isRemote ? "订阅设置" : "编辑配置").font(.title2.bold())
+            Text(profile.isRemote ? L10n.t("sub_sheet.options_title") : L10n.t("sub_sheet.edit_profile")).font(.title2.bold())
             SettingsGroup {
-                NativeRow(title:"名称",compact:true) {
-                    TextField("配置名称",text:$name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("配置名称").frame(width:260)
+                NativeRow(title:L10n.t("sub_sheet.name"),compact:true) {
+                    TextField(L10n.t("sub_sheet.profile_name"),text:$name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("sub_sheet.profile_name")).frame(width:260)
                 }
                 if profile.isRemote {
                     RowDivider()
-                    NativeRow(title:"自动更新",compact:true) {
-                        LumaPicker("自动更新",selection:$updateHours,value:intervalLabel(updateHours)) {
+                    NativeRow(title:L10n.t("sub_sheet.auto_update"),compact:true) {
+                        LumaPicker(L10n.t("sub_sheet.auto_update"),selection:$updateHours,value:intervalLabel(updateHours)) {
                             ForEach(intervalOptions,id:\.self) { Text(intervalLabel($0)).tag($0) }
                         }.frame(width:200)
                     }
                     RowDivider()
-                    NativeRow(title:"订阅链接",detail:profile.displaySource,compact:true) {
-                        TextField("粘贴新链接，留空保留原链接",text:$replacementAddress)
-                            .textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("新订阅链接").frame(width:260)
+                    NativeRow(title:L10n.t("sub_sheet.url"),detail:profile.displaySource,compact:true) {
+                        TextField(L10n.t("sub_sheet.replace_url_placeholder"),text:$replacementAddress)
+                            .textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("sub_sheet.new_url")).frame(width:260)
                     }
                 }
             }
             if profile.isRemote {
-                DisclosureGroup("高级选项（下载方式与 User-Agent）",isExpanded:$showAdvanced) {
+                DisclosureGroup(L10n.t("sub_sheet.advanced"),isExpanded:$showAdvanced) {
                     VStack(alignment:.leading,spacing:14) {
                         SubscriptionDownloadRouteField(value:$downloadRoute)
                         SubscriptionUserAgentField(value:$userAgent)
                     }.padding(.top,10)
                 }.font(.system(size:13,weight:.medium))
-                Text("保存后，可点击「更新」下载新配置。完整链接仅保存在本机。").font(.system(size:12)).foregroundStyle(.secondary)
+                Text(L10n.t("sub_sheet.save_hint")).font(.system(size:12)).foregroundStyle(.secondary)
             }
             if let failure { SubscriptionFailureMessage(message:failure) }
             HStack {
                 if profile.isRemote {
-                    Button("恢复默认") { updateHours = 6; userAgent=""; downloadRoute = .direct; failure=nil }
+                    Button(L10n.t("settings.reset_confirm.action")) { updateHours = 6; userAgent=""; downloadRoute = .direct; failure=nil }
                 }
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存") {
+                Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.t("action.save")) {
                     store.perform {
                         do {
                             try await store.saveProfileOptions(
@@ -136,7 +136,7 @@ struct SubscriptionDownloadRouteField: View {
     @Binding var value: SubscriptionDownloadRoute
     var body: some View {
         VStack(alignment:.leading,spacing:6) {
-            LumaPicker("下载方式",selection:$value,value:value.label,showsLabel:true) {
+            LumaPicker(L10n.t("sub_sheet.download_route"),selection:$value,value:value.label,showsLabel:true) {
                 ForEach(SubscriptionDownloadRoute.allCases) { Text($0.label).tag($0) }
             }
             Text(value.detail).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
@@ -149,8 +149,8 @@ struct SubscriptionUserAgentField:View {
     var body:some View {
         VStack(alignment:.leading,spacing:6) {
             Text("User-Agent").font(.system(size:13,weight:.medium))
-            TextField("留空使用默认标识",text:$value).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("User-Agent")
-            Text("默认："+SubscriptionFetcher.defaultUserAgent).font(.system(size:12)).foregroundStyle(.secondary).textSelection(.enabled)
+            TextField(L10n.t("sub_sheet.ua_placeholder"),text:$value).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("User-Agent")
+            Text(L10n.f("sub_sheet.ua_default", SubscriptionFetcher.defaultUserAgent)).font(.system(size:12)).foregroundStyle(.secondary).textSelection(.enabled)
         }
     }
 }

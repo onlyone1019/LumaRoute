@@ -1,7 +1,9 @@
 // swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
-    name: "LumaRoute", platforms: [.macOS(.v14)],
+    name: "LumaRoute",
+    defaultLocalization: "en",
+    platforms: [.macOS(.v14)],
     products: [
         .library(name: "LumaRouteCore", targets: ["LumaRouteCore"]),
         .executable(name: "LumaRoute", targets: ["LumaRoute"]),
@@ -14,6 +16,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "LumaRouteCore", dependencies: [.product(name: "Yams", package: "Yams")],
+                resources: [.process("Resources")],
                 swiftSettings: [.swiftLanguageMode(.v6)]),
         .executableTarget(name: "LumaRoute", dependencies: ["LumaRouteCore", .product(name: "Sparkle", package: "Sparkle")],
                           swiftSettings: [.swiftLanguageMode(.v6)],

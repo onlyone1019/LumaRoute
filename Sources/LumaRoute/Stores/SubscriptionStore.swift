@@ -12,11 +12,11 @@ extension AppStore {
     ) async throws {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty, trimmedName.count <= 60 else {
-            throw LumaError.message("请填写 1 至 60 个字的配置名称")
+            throw LumaError.message(L10n.t("store.sub.invalid_name"))
         }
         guard let index = database.profiles.firstIndex(where: { $0.id == profile.id }),
               database.profiles[index].composition == nil else {
-            throw LumaError.message("此配置已不存在")
+            throw LumaError.message(L10n.t("store.sub.not_found"))
         }
         var next = database
         next.profiles[index].name = trimmedName
@@ -26,7 +26,7 @@ extension AppStore {
             next.profiles[index].userAgent = agent
             if let updateHours {
                 guard updateHours >= 1, updateHours <= 168 else {
-                    throw LumaError.message("自动更新间隔需在 1 至 168 小时之间")
+                    throw LumaError.message(L10n.t("store.sub.invalid_interval"))
                 }
                 next.profiles[index].updateHours = updateHours
             }
@@ -43,12 +43,12 @@ extension AppStore {
         }
         try await store.commitAsync(next, profiles: [:], subscriptionAddresses: addresses)
         database = next
-        notice = "配置设置已保存"
+        notice = L10n.t("store.sub.saved")
     }
 
     func deleteProfile(_ profile: Profile) async throws {
         guard !database.profiles.contains(where: { $0.composition?.profileIDs.contains(profile.id) == true }) else {
-            throw LumaError.message("此订阅被组合配置使用，请先编辑组合并移除它，再删除")
+            throw LumaError.message(L10n.t("store.sub.in_composition"))
         }
         let previous = database
         let wasActive = previous.activeProfileID == profile.id
@@ -79,8 +79,8 @@ extension AppStore {
             database = next
             await store.cleanRuleSubscriptionCacheAsync(next)
             notice = wasActive
-                ? "已删除「\(profile.name)」，已停止网络接管并自动保留本地备份"
-                : "已删除「\(profile.name)」，已自动保留本地备份"
+                ? L10n.f("store.sub.deleted_stopped", profile.name)
+                : L10n.f("store.sub.deleted", profile.name)
         } catch {
             database = previous
             if attemptedApply {

@@ -40,54 +40,54 @@ struct RulesPage: View {
     }
 
     private var scopeSubtitle: String {
-        if store.activeProfile == nil { return "启用订阅后可配置规则" }
+        if store.activeProfile == nil { return L10n.t("rules.subtitle.no_profile") }
         return store.isComposition
-            ? "当前组合独立生效"
-            : "自定义规则全局共享 · 规则订阅按配置保存"
+            ? L10n.t("rules.subtitle.composition")
+            : L10n.t("rules.subtitle.single")
     }
 
     var body: some View {
         VStack(spacing: 16) {
-            PageHeader(title: "规则", subtitle: scopeSubtitle) {
+            PageHeader(title: L10n.t("nav.rules"), subtitle: scopeSubtitle) {
                 if tab == "custom" {
                     Button {
                         groupSheetMode = .create
                     } label: {
-                        Label("新建分组…", systemImage: "folder.badge.plus")
+                        Label(L10n.t("rules.new_group"), systemImage: "folder.badge.plus")
                     }
-                    Button("添加规则") {
+                    Button(L10n.t("rules.add_rule")) {
                         search = ""
                         draftEntries.append(.rule(CustomRule()))
                         tab = "custom"
                     }.buttonStyle(.borderedProminent)
                 } else if tab == "apps" {
-                    Button("添加应用") { addAppTrigger += 1 }
+                    Button(L10n.t("rules.add_app")) { addAppTrigger += 1 }
                         .buttonStyle(.borderedProminent)
                         .disabled(store.busy || store.activeProfile == nil)
                 } else if tab == "providers" {
-                    Button("更新全部规则集") {
-                        store.perform("正在更新全部规则集…") { try await store.updateAllRuleSubscriptions() }
+                    Button(L10n.t("rules.update_all_sets")) {
+                        store.perform(L10n.t("busy.updating_rule_sets")) { try await store.updateAllRuleSubscriptions() }
                     }.disabled(store.busy || store.currentRuleSubscriptions.isEmpty)
-                    Button("添加规则订阅") { addProviderTrigger += 1 }
+                    Button(L10n.t("rules.add_rule_sub")) { addProviderTrigger += 1 }
                         .buttonStyle(.borderedProminent)
                         .disabled(store.busy || store.database.activeProfileID == nil || store.currentRuleSubscriptions.count >= RuleCatalogEntry.all.count)
                 }
             }
             HStack(spacing: 12) {
-                SearchField(placeholder: "搜索域名、IP、应用、分组或策略", text: $search)
-                Picker("规则分类", selection: $tab) {
-                    Text("自定义规则").tag("custom")
-                    Text("应用分流").tag("apps")
-                    Text("规则订阅").tag("providers")
-                    Text("生效规则").tag("live")
+                SearchField(placeholder: L10n.t("rules.search_placeholder"), text: $search)
+                Picker(L10n.t("rules.category"), selection: $tab) {
+                    Text(L10n.t("rules.tab.custom")).tag("custom")
+                    Text(L10n.t("rules.tab.apps")).tag("apps")
+                    Text(L10n.t("rules.tab.providers")).tag("providers")
+                    Text(L10n.t("rules.tab.live")).tag("live")
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }
             if tab != "custom" && hasUnsavedCustomRules {
                 HStack(spacing: 10) {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                    Text("「自定义规则」还有未应用的修改").font(.system(size: 12))
+                    Text(L10n.t("rules.unsaved_banner")).font(.system(size: 12))
                     Spacer()
-                    Button("返回应用") { tab = "custom" }
+                    Button(L10n.t("rules.back_to_apply")) { tab = "custom" }
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -125,11 +125,11 @@ struct RulesPage: View {
             }
         }
         .alert(
-            deletingGroup.map { "删除分组「\($0.group.name)」？" } ?? "",
+            deletingGroup.map { L10n.f("rules.delete_group.title", $0.group.name) } ?? "",
             isPresented: Binding(get: { deletingGroup != nil }, set: { if !$0 { deletingGroup = nil } })
         ) {
-            Button("取消", role: .cancel) { deletingGroup = nil }
-            Button("删除分组", role: .destructive) {
+            Button(L10n.t("action.cancel"), role: .cancel) { deletingGroup = nil }
+            Button(L10n.t("rules.delete_group.action"), role: .destructive) {
                 guard let pending = deletingGroup else { return }
                 deletingGroup = nil
                 CustomRuleFolderLayout.deleteGroup(id: pending.group.id, in: &draftEntries)
@@ -137,7 +137,7 @@ struct RulesPage: View {
             }
         } message: {
             if let pending = deletingGroup {
-                Text("将同时移除组内的 \(pending.ruleCount) 条规则（点击「应用更改」后生效）。若想保留规则，请在菜单中选择「解散分组」。")
+                Text(L10n.f("rules.delete_group.message", L10n.plural("count.rules", pending.ruleCount)))
             }
         }
     }
@@ -187,11 +187,11 @@ struct RulesPage: View {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Spacer().frame(width: 14)
-                    Text("启用").frame(width: 24)
+                    Text(L10n.t("rules.col.enabled")).frame(width: 24)
                 }
-                Text("类型 / 分组").frame(width: 140, alignment: .leading)
-                Text("匹配内容").frame(maxWidth: .infinity, alignment: .leading)
-                Text("目标策略").frame(width: 200, alignment: .leading)
+                Text(L10n.t("rules.col.type_group")).frame(width: 140, alignment: .leading)
+                Text(L10n.t("rules.col.payload")).frame(maxWidth: .infinity, alignment: .leading)
+                Text(L10n.t("rules.col.target")).frame(width: 200, alignment: .leading)
                 Spacer().frame(width: 90)
             }
             .font(.system(size: 12))
@@ -208,33 +208,34 @@ struct RulesPage: View {
                     }
                 }
                 .padding(.vertical, 3)
+                .frame(maxWidth: .infinity)
             }
             .overlay {
                 if draftEntries.isEmpty {
                     EmptyMessage(
                         icon: "list.bullet.rectangle",
-                        title: "暂无自定义规则",
-                        detail: "使用「添加规则」或「新建分组…」整理规则；订阅规则仍会正常生效。"
+                        title: L10n.t("rules.empty.title"),
+                        detail: L10n.t("rules.empty.detail")
                     )
                 } else if isSearching && !hasVisibleEntries {
                     EmptyMessage(
                         icon: "magnifyingglass",
-                        title: "没有匹配的自定义规则",
-                        detail: "试试其他域名、进程名称、分组名或目标策略。"
+                        title: L10n.t("rules.empty.no_match"),
+                        detail: L10n.t("rules.empty.no_match_detail")
                     )
                 }
             }
             orderPanel
             HStack(spacing: 8) {
-                Text(hasUnsavedCustomRules ? "有未应用的修改" : "修改已应用")
+                Text(hasUnsavedCustomRules ? L10n.t("rules.unsaved_changes") : L10n.t("rules.changes_applied"))
                     .font(.system(size: 12))
                     .foregroundStyle(hasUnsavedCustomRules ? .orange : .secondary)
                 Spacer()
-                Button("撤销") { syncFromStore() }
+                Button(L10n.t("action.revert")) { syncFromStore() }
                     .disabled(store.busy || !hasUnsavedCustomRules)
-                Button("应用更改") {
+                Button(L10n.t("rules.apply_changes")) {
                     let flat = draftFlat
-                    store.perform("正在应用自定义规则…") {
+                    store.perform(L10n.t("busy.applying_rules")) {
                         try await store.applyRules(flat.rules, groups: flat.groups)
                     }
                 }
@@ -352,7 +353,7 @@ struct RulesPage: View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 11))
-            Text(isUngroupDropTargeted ? "松开以移出分组并放到此处" : "将规则拖到此处可移出分组，作为独立规则")
+            Text(isUngroupDropTargeted ? L10n.t("rules.ungroup_drop_active") : L10n.t("rules.ungroup_drop_idle"))
                 .font(.system(size: 12))
         }
         .foregroundStyle(isUngroupDropTargeted ? LumaPalette.accent : Color.secondary.opacity(0.75))
@@ -425,11 +426,11 @@ struct RulesPage: View {
 
     private var orderPanel: some View {
         let steps = store.isComposition
-            ? ["自定义规则", "规则订阅", "内置国内直连 (LAN/CN)", "主代理"]
-            : ["自定义规则", "优先规则订阅", "机场原规则", "补充规则订阅", "机场兜底规则"]
+            ? [L10n.t("rules.tab.custom"), L10n.t("rules.tab.providers"), L10n.t("rules.order.builtin_direct"), L10n.t("rules.order.main_proxy")]
+            : [L10n.t("rules.tab.custom"), L10n.t("rules.order.override_subs"), L10n.t("rules.order.profile_rules"), L10n.t("rules.order.supplement_subs"), L10n.t("rules.order.profile_fallback")]
         return Panel {
             VStack(alignment: .leading, spacing: 12) {
-                Text("规则执行顺序").font(.system(size: 14, weight: .semibold))
+                Text(L10n.t("rules.order.title")).font(.system(size: 14, weight: .semibold))
                 FlowLayout(spacing: 6) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                         HStack(spacing: 6) {
@@ -441,15 +442,15 @@ struct RulesPage: View {
                     }
                 }
                 Text(store.isComposition
-                     ? "首个匹配生效。分组按列表顺序展平下发，组合配置中自定义规则与规则订阅均在内置国内直连之前匹配，未命中时兜底走主代理。"
-                     : "首个匹配生效。分组按列表顺序展平下发，规则订阅默认只在机场原规则未匹配时补充；自定义规则和规则订阅会在机场更新后保留。")
+                     ? L10n.t("rules.order.composition_detail")
+                     : L10n.t("rules.order.single_detail"))
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
     }
 
     private var live: some View {
-        LiveRulesTableView(rows: store.liveRules.filter { search.isEmpty || $0.payload.localizedCaseInsensitiveContains(search) || $0.proxy.localizedCaseInsensitiveContains(search) })
+        LiveRulesTableView(rows: store.liveRules.filter { search.isEmpty || $0.payload.localizedCaseInsensitiveContains(search) || $0.proxy.localizedCaseInsensitiveContains(search) || L10n.displayGroupName($0.proxy).localizedCaseInsensitiveContains(search) })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(LumaPalette.card, in: RoundedRectangle(cornerRadius: LumaPalette.cardRadius, style: .continuous))
             .clipShape(RoundedRectangle(cornerRadius: LumaPalette.cardRadius, style: .continuous))

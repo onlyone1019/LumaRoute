@@ -29,6 +29,6 @@ public struct VersionInfo: Sendable {
 
     public func diagnostics(logs: [LogEntry],coreStatus: String) -> String {
         let body = logs.map { "\($0.date.ISO8601Format()) [\($0.level)] [\($0.source)] \($0.message)" }.joined(separator:"\n")
-        return Redactor.clean("LumaRoute \(application?.label ?? "开发版本")\nMihomo \(coreStatus)\n"+body)
+        return Redactor.clean("LumaRoute \(application?.label ?? L10n.t("settings.maintenance.dev_build"))\nMihomo \(coreStatus)\n"+body)
     }
 }

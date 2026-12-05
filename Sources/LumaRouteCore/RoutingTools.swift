@@ -13,14 +13,14 @@ public enum RoutingTools {
         let rule: CustomRule
         if let path = connection.metadata.processPath,!path.isEmpty { rule = CustomRule(type:"PROCESS-PATH",payload:path) }
         else if let name = connection.metadata.process,!name.isEmpty { rule = CustomRule(type:"PROCESS-NAME",payload:name) }
-        else { throw LumaError.message("尚未识别此连接的应用，请等待进程信息或手动添加应用规则") }
+        else { throw LumaError.message(L10n.t("error.routing.unknown_app")) }
         try rule.validate(); return rule
     }
     public static func subscription(for connection: LiveConnection,profiles: [Profile],activeID: UUID?) -> String {
-        guard let active = profiles.first(where:{$0.id == activeID}) else { return "未知订阅" }
+        guard let active = profiles.first(where:{$0.id == activeID}) else { return L10n.t("routing.unknown_sub") }
         let chain = connection.chains ?? []
-        if chain.contains("DIRECT") { return "直连" }
-        if chain.contains("REJECT") || chain.contains("REJECT-DROP") { return "已拦截" }
+        if chain.contains("DIRECT") { return L10n.t("policy.direct") }
+        if chain.contains("REJECT") || chain.contains("REJECT-DROP") { return L10n.t("routing.blocked") }
         guard let composition = active.composition else { return active.name }
         let aliases = composition.aliases(profiles:profiles)
         let matches = composition.profileIDs.filter { id in
@@ -29,8 +29,8 @@ public enum RoutingTools {
         }
         let names = matches.compactMap { id in profiles.first { $0.id == id }?.name }
         if !names.isEmpty { return names.joined(separator:" → ") }
-        if let chainName = chain.first(where:{ $0.hasPrefix("链式 · ") }) { return chainName }
-        return "来源未识别"
+        if let chainName = chain.first(where:{ $0.hasPrefix("链式 · ") }) { return L10n.displayGroupName(chainName) }
+        return L10n.t("routing.unknown_source")
     }
     /// Insert at highest custom priority so a broad earlier rule cannot hide this action.
     /// Grouped rules join the top of their target group without disturbing that group's position.

@@ -7,7 +7,13 @@ public enum LumaError: LocalizedError, Sendable {
 public enum RouteMode: String, Codable, CaseIterable, Identifiable, Sendable {
     case rule, global, direct
     public var id: String { rawValue }
-    public var label: String { switch self { case .rule: return "规则"; case .global: return "全局"; case .direct: return "直连" } }
+    public var label: String {
+        switch self {
+        case .rule: return L10n.t("mode.rule")
+        case .global: return L10n.t("mode.global")
+        case .direct: return L10n.t("mode.direct")
+        }
+    }
 }
 public struct NetworkSettings: Codable, Equatable, Sendable {
     public var mixedPort = 19790
@@ -101,7 +107,7 @@ public struct Profile: Codable, Identifiable, Equatable, Sendable {
     public var composition: SubscriptionComposition?
     public var proxyChains: [ProxyChain]?
     public var lastChange: SubscriptionChange?
-    public init(name: String, isRemote: Bool, displaySource: String = "本地配置", updateHours: Double = 6) {
+    public init(name: String, isRemote: Bool, displaySource: String = L10n.t("profile.source.local"), updateHours: Double = 6) {
         id = UUID(); self.name = name; self.isRemote = isRemote
         self.displaySource = displaySource; self.updateHours = updateHours
         created = Date(); nodeCount = 0
@@ -129,15 +135,15 @@ public struct CustomRule: Codable, Identifiable, Equatable, Sendable {
         guard ["DOMAIN", "DOMAIN-SUFFIX", "DOMAIN-KEYWORD", "IP-CIDR", "IP-CIDR6", "GEOIP", "GEOSITE", "PROCESS-NAME", "PROCESS-PATH"].contains(type),
               !payload.trimmingCharacters(in: .whitespaces).isEmpty, !target.isEmpty,
               !payload.contains(","), !payload.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains), !target.contains(","), !target.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains)
-        else { throw LumaError.message("规则类型、匹配内容或目标策略无效") }
+        else { throw LumaError.message(L10n.t("error.rule.invalid")) }
         if type == "GEOIP" || type == "GEOSITE" {
             let trimmed = payload.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty, trimmed.utf8.allSatisfy({ (33...126).contains($0) && !",/\\:#*?".utf8.contains($0) }) else {
-                throw LumaError.message("GEOIP / GEOSITE 代码不能包含空格或非法字符，例如 CN、LAN、cn")
+                throw LumaError.message(L10n.t("error.rule.invalid_geo"))
             }
         }
-        if type == "PROCESS-PATH",!payload.hasPrefix("/") { throw LumaError.message("应用路径须为完整的可执行文件路径") }
-        if type == "PROCESS-NAME",payload.contains("/") { throw LumaError.message("进程名称不包含路径，请选择完整路径匹配") }
+        if type == "PROCESS-PATH",!payload.hasPrefix("/") { throw LumaError.message(L10n.t("error.rule.invalid_process_path")) }
+        if type == "PROCESS-NAME",payload.contains("/") { throw LumaError.message(L10n.t("error.rule.invalid_process_name")) }
     }
 }
 public struct AppDatabase: Codable, Sendable {
@@ -206,17 +212,17 @@ public struct LiveConnection: Codable, Identifiable, Equatable, Sendable {
         if metadata.processSource == ConnectionProcesses.lanDeviceSource,
            let sourceIP = metadata.sourceIP {
             let ip = LocalNetworkAddress.normalizedIP(sourceIP)
-            if !ip.isEmpty { return "局域网 (\(ip))" }
+            if !ip.isEmpty { return L10n.f("connection.lan_device", ip) }
         }
-        return "未知进程"
+        return L10n.t("connection.unknown_process")
     }
-    public var policyName: String { chains?.last ?? "未知" }
+    public var policyName: String { chains?.last ?? L10n.t("common.unknown") }
     public func matches(_ term: String) -> Bool {
         guard !term.isEmpty else { return true }
-        let fields = [target,processName,metadata.destinationIP ?? "",metadata.sourceIP ?? "",metadata.processPath ?? "",rule ?? "",rulePayload ?? ""]+(chains ?? [])
+        let fields = [target,processName,metadata.destinationIP ?? "",metadata.sourceIP ?? "",metadata.processPath ?? "",rule ?? "",rulePayload ?? ""]+(chains ?? [])+(chains ?? []).map(L10n.displayGroupName)
         return fields.contains { $0.localizedCaseInsensitiveContains(term) }
     }
-    public var target: String { (metadata.host?.isEmpty == false ? metadata.host! : metadata.destinationIP ?? "未知目标") }
+    public var target: String { (metadata.host?.isEmpty == false ? metadata.host! : metadata.destinationIP ?? L10n.t("connection.unknown_target")) }
 }
 public struct ConnectionsResponse: Codable, Sendable {
     public var downloadTotal: Int64

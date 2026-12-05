@@ -58,26 +58,26 @@ struct SettingsPage:View {
     var body:some View {
         let pending = hasPendingChanges
         VStack(spacing:16) {
-            PageHeader(title:"设置") {
-                Picker("设置分类",selection:$store.settingsTab) { Text("通用").tag("通用"); Text("网络").tag("网络"); Text("更新与备份").tag("更新与备份") }.labelsHidden().pickerStyle(.segmented).fixedSize()
+            PageHeader(title:L10n.t("nav.settings")) {
+                Picker(L10n.t("settings.category"),selection:$store.settingsTab) { Text(L10n.t("settings.tab.general")).tag("通用"); Text(L10n.t("settings.tab.network")).tag("网络"); Text(L10n.t("settings.tab.maintenance")).tag("更新与备份") }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }
             ScrollView {
                 Group {
                     if store.settingsTab=="网络" { SettingsNetworkTab(draft:$draft) }
-                    else if store.settingsTab=="通用" { SettingsGeneralTab(live:store.database.settings,busy:store.busy,draft:$draft,applyImmediate:applyImmediate) }
+                    else if store.settingsTab=="通用" { SettingsGeneralTab(live:store.database.settings,busy:store.busy,draft:$draft,applyImmediate:applyImmediate,onRelaunch:{ store.relaunchApp?() }) }
                     else { SettingsMaintenanceTab(restoring:$restoring) }
                 }.padding(.bottom,8)
             }
             if store.settingsTab != "更新与备份" {
                 HStack(spacing:8) {
-                    Text(pending ? "有未应用的高级设置" : "设置已保存").font(.system(size:12)).foregroundStyle(pending ? .orange : .secondary)
+                    Text(pending ? L10n.t("settings.pending_changes") : L10n.t("settings.saved")).font(.system(size:12)).foregroundStyle(pending ? .orange : .secondary)
                     Spacer()
-                    Button("恢复默认设置") { confirmingReset = true }.disabled(store.busy)
-                    Button("应用设置") {
+                    Button(L10n.t("settings.reset_defaults")) { confirmingReset = true }.disabled(store.busy)
+                    Button(L10n.t("settings.apply_settings")) {
                         let settings = mergedSettings()
-                        store.perform("正在应用设置…") {
+                        store.perform(L10n.t("busy.applying_settings")) {
                             try await store.saveSettings(settings)
-                            store.notice = "设置已应用"
+                            store.notice = L10n.t("settings.applied_notice")
                         }
                     }.buttonStyle(.borderedProminent).disabled(store.busy || !pending)
                 }
@@ -96,31 +96,31 @@ struct SettingsPage:View {
                 lastSynced = settings
             }
         }
-        .alert("恢复默认设置？",isPresented:$confirmingReset) {
-            Button("取消",role:.cancel) {}
-            Button("恢复默认",role:.destructive) {
+        .alert(L10n.t("settings.reset_confirm.title"),isPresented:$confirmingReset) {
+            Button(L10n.t("action.cancel"),role:.cancel) {}
+            Button(L10n.t("settings.reset_confirm.action"),role:.destructive) {
                 let defaults = NetworkSettings()
-                store.perform("正在恢复默认设置…") {
+                store.perform(L10n.t("busy.resetting_settings")) {
                     try await store.saveSettings(defaults)
                     draft = defaults
                     lastSynced = defaults
-                    store.notice = "已恢复默认设置"
+                    store.notice = L10n.t("settings.reset_done_notice")
                 }
             }
         } message: {
-            Text("将把外观、启动项、端口和网络参数恢复为默认值，并停止当前网络接管。已导入的订阅与规则不受影响。")
+            Text(L10n.t("settings.reset_confirm.message"))
         }
         .fileImporter(isPresented:$restoring,allowedContentTypes:[.folder]) { result in
-            if case .success(let url)=result { store.perform("正在恢复备份…") {
+            if case .success(let url)=result { store.perform(L10n.t("busy.restoring_backup")) {
                 let missing = try await store.restoreBackup(url)
                 if !missing.isEmpty { missingLinksAfterRestore = missing }
             } } else if case .failure(let e)=result { store.report(e) }
         }
-        .alert("备份已恢复，请补填订阅链接",isPresented:Binding(get:{!missingLinksAfterRestore.isEmpty},set:{ if !$0 { missingLinksAfterRestore = [] } })) {
-            Button("稍后处理",role:.cancel) { missingLinksAfterRestore = [] }
-            Button("前往订阅页") { missingLinksAfterRestore = []; store.page = .subscriptions }
+        .alert(L10n.t("settings.restore_missing_links.title"),isPresented:Binding(get:{!missingLinksAfterRestore.isEmpty},set:{ if !$0 { missingLinksAfterRestore = [] } })) {
+            Button(L10n.t("settings.language.later"),role:.cancel) { missingLinksAfterRestore = [] }
+            Button(L10n.t("overview.go_subscriptions")) { missingLinksAfterRestore = []; store.page = .subscriptions }
         } message: {
-            Text("出于安全考虑，备份不包含完整订阅链接。以下远程订阅当前可直接使用已保存的节点，但如需后续更新，请前往「订阅 → 更多 → 订阅设置」重新填写链接：\n\(missingLinksAfterRestore.joined(separator: "、"))")
+            Text(L10n.f("settings.restore_missing_links.message", missingLinksAfterRestore.joined(separator: ", ")))
         }
     }
 }

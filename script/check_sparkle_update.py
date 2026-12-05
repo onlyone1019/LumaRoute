@@ -87,7 +87,7 @@ for mode in args.modes:
         shutil.copytree(frameworks, destination/'Contents/Frameworks', symlinks=True)
         info = dict(CFBundleExecutable='SparkleUpdateCheck', CFBundleIdentifier=bundle_id,
                     CFBundleName='LumaRoute', CFBundlePackageType='APPL',
-                    CFBundleDevelopmentRegion='zh_CN', CFBundleLocalizations=['zh_CN'],
+                    CFBundleDevelopmentRegion='en', CFBundleLocalizations=['en', 'zh-Hans'],
                     CFBundleShortVersionString='9.9.0' if build == 1001 else '9.9.1', CFBundleVersion=str(build),
                     LSMinimumSystemVersion='14.0', NSPrincipalClass='NSApplication',
                     SUFeedURL=base+f'/appcast-{arch}.xml',

@@ -23,42 +23,42 @@ struct CustomRuleRowView: View {
         HStack(spacing: 8) {
             HStack(spacing: 6) {
                 dragHandle
-                Toggle("启用规则", isOn: $rule.enabled)
+                Toggle(L10n.t("routing_sheet.enable_rule"), isOn: $rule.enabled)
                     .labelsHidden()
                     .toggleStyle(.checkbox)
                     .frame(width: 24)
             }
             LumaPicker(
-                "规则类型",
+                L10n.t("rules.col.type"),
                 selection: $rule.type,
                 value: CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type
             ) {
-                Text("域名").tag("DOMAIN")
-                Text("域名后缀").tag("DOMAIN-SUFFIX")
-                Text("域名关键词").tag("DOMAIN-KEYWORD")
-                Text("IP 网段").tag("IP-CIDR")
-                Text("IPv6 网段").tag("IP-CIDR6")
-                Text("国家/地区 IP (GEOIP)").tag("GEOIP")
-                Text("域名集合 (GEOSITE)").tag("GEOSITE")
-                Text("进程名称").tag("PROCESS-NAME")
-                Text("进程路径").tag("PROCESS-PATH")
+                Text(L10n.t("rule_type.domain")).tag("DOMAIN")
+                Text(L10n.t("rule_type.domain_suffix_short")).tag("DOMAIN-SUFFIX")
+                Text(L10n.t("rule_type.domain_keyword")).tag("DOMAIN-KEYWORD")
+                Text(L10n.t("rule_type.ip_cidr_short")).tag("IP-CIDR")
+                Text(L10n.t("rule_type.ip_cidr6_short")).tag("IP-CIDR6")
+                Text(L10n.t("rule_type.geoip")).tag("GEOIP")
+                Text(L10n.t("rule_type.geosite")).tag("GEOSITE")
+                Text(L10n.t("rule_type.process_name")).tag("PROCESS-NAME")
+                Text(L10n.t("rule_type.process_path_short")).tag("PROCESS-PATH")
             }
             .frame(width: typeWidth)
             .opacity(rule.enabled ? 1 : 0.55)
 
             TextField(RulePayloadHelper.placeholder(for: rule.type), text: $rule.payload)
                 .textFieldStyle(LumaTextFieldStyle())
-                .accessibilityLabel("规则匹配内容")
+                .accessibilityLabel(L10n.t("rules.col.payload"))
                 .opacity(rule.enabled ? 1 : 0.55)
 
             LumaPicker(
-                "目标策略",
+                L10n.t("rules.col.target"),
                 selection: $rule.target,
-                value: routingTargets.first { $0.name == rule.target }?.label ?? rule.target
+                value: routingTargets.first { $0.name == rule.target }?.label ?? L10n.displayGroupName(rule.target)
             ) {
                 ForEach(routingTargets, id: \.name) { Text($0.label).tag($0.name) }
                 if !routingTargets.contains(where: { $0.name == rule.target }) {
-                    Text("已失效：" + rule.target).tag(rule.target)
+                    Text(L10n.f("status.invalid_prefix", L10n.displayGroupName(rule.target))).tag(rule.target)
                 }
             }
             .frame(width: 200)
@@ -75,8 +75,8 @@ struct CustomRuleRowView: View {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
-            .help("删除规则")
-            .accessibilityLabel("删除规则")
+            .help(L10n.t("rule_row.delete"))
+            .accessibilityLabel(L10n.t("rule_row.delete"))
         }
         .padding(.leading, groupID == nil ? 14 : 30)
         .padding(.trailing, 14)
@@ -104,18 +104,18 @@ struct CustomRuleRowView: View {
         }
         .contextMenu {
             if groupID != nil {
-                Button("移出分组") { onMoveToGroup(nil) }
+                Button(L10n.t("rule_row.move_out")) { onMoveToGroup(nil) }
             }
             let targetGroups = allGroups.filter { $0.id != groupID }
             if !targetGroups.isEmpty {
-                Menu("移动到分组") {
+                Menu(L10n.t("rule_row.move_to_group")) {
                     ForEach(targetGroups) { group in
                         Button(group.name) { onMoveToGroup(group.id) }
                     }
                 }
             }
             if groupID != nil || !allGroups.isEmpty { Divider() }
-            Button("删除规则", role: .destructive, action: onDelete)
+            Button(L10n.t("rule_row.delete"), role: .destructive, action: onDelete)
         }
     }
 
@@ -126,7 +126,7 @@ struct CustomRuleRowView: View {
             .foregroundStyle(dragEnabled ? Color.secondary.opacity(0.6) : Color.secondary.opacity(0.2))
             .frame(width: 14, height: LumaControl.height)
             .contentShape(Rectangle())
-            .help(dragEnabled ? "拖拽以移入、移出分组或调整顺序" : "搜索时暂不支持拖拽排序")
+            .help(dragEnabled ? L10n.t("rule_row.drag_help") : L10n.t("rule_row.drag_disabled_help"))
         if dragEnabled {
             icon.draggable(RuleDragItem(id: rule.id)) {
                 HStack(spacing: 6) {
@@ -192,28 +192,28 @@ struct RuleFolderCardView: View {
     }
 
     private var countBadge: String {
-        if children.isEmpty { return "空分组" }
+        if children.isEmpty { return L10n.t("rule_folder.empty") }
         if enabledCount > 0 && enabledCount < children.count {
-            return "\(enabledCount) / \(children.count) 启用"
+            return L10n.f("rule_folder.partial_count", enabledCount, children.count)
         }
-        return "\(children.count) 条"
+        return L10n.plural("count.rules", children.count)
     }
 
     private var previewSummary: String {
         let payloads = children.map { $0.payload.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !payloads.isEmpty else { return "" }
-        let shown = payloads.prefix(3).joined(separator: "、")
+        let shown = payloads.prefix(3).joined(separator: ", ")
         return payloads.count > 3 ? shown + "…" : shown
     }
 
     private var uniformTarget: String? { CustomRuleFolderLayout.uniformTarget(in: children) }
 
     private var groupTargetLabel: String {
-        if children.isEmpty { return "暂无规则" }
+        if children.isEmpty { return L10n.t("rule_folder.no_rules") }
         if let uniformTarget {
-            return routingTargets.first { $0.name == uniformTarget }?.label ?? ("已失效：" + uniformTarget)
+            return routingTargets.first { $0.name == uniformTarget }?.label ?? L10n.f("status.invalid_prefix", uniformTarget)
         }
-        return "多项策略"
+        return L10n.t("rule_folder.mixed_targets")
     }
 
     var body: some View {
@@ -280,7 +280,7 @@ struct RuleFolderCardView: View {
             .buttonStyle(NoFlashButtonStyle())
 
             LumaPicker(
-                "分组目标策略",
+                L10n.t("rule_folder.target_picker"),
                 selection: Binding<String?>(
                     get: { uniformTarget },
                     set: { next in
@@ -291,18 +291,18 @@ struct RuleFolderCardView: View {
                 value: groupTargetLabel
             ) {
                 if uniformTarget == nil {
-                    Text(children.isEmpty ? "暂无规则" : "多项策略").tag(Optional<String>.none)
+                    Text(children.isEmpty ? L10n.t("rule_folder.no_rules") : L10n.t("rule_folder.mixed_targets")).tag(Optional<String>.none)
                 }
                 ForEach(routingTargets, id: \.name) { Text($0.label).tag(Optional<String>.some($0.name)) }
                 if let uniformTarget, !routingTargets.contains(where: { $0.name == uniformTarget }) {
-                    Text("已失效：" + uniformTarget).tag(Optional<String>.some(uniformTarget))
+                    Text(L10n.f("status.invalid_prefix", uniformTarget)).tag(Optional<String>.some(uniformTarget))
                 }
             }
             .frame(width: 200)
             .disabled(children.isEmpty)
 
             RuleOrderButtons(
-                itemLabel: "分组",
+                itemLabel: L10n.t("routing_sheet.group"),
                 canMoveUp: canMoveUp,
                 canMoveDown: canMoveDown,
                 moveUp: actions.moveGroupUp,
@@ -310,13 +310,13 @@ struct RuleFolderCardView: View {
             )
 
             Menu {
-                Button("在分组内添加规则", action: actions.addRuleInGroup)
-                Button("重命名分组…", action: actions.renameGroup)
+                Button(L10n.t("rule_folder.add_rule_in"), action: actions.addRuleInGroup)
+                Button(L10n.t("rule_folder.rename"), action: actions.renameGroup)
                 if !children.isEmpty {
-                    Button("解散分组（保留规则）", action: actions.dissolveGroup)
+                    Button(L10n.t("rule_folder.dissolve"), action: actions.dissolveGroup)
                 }
                 Divider()
-                Button("删除分组", role: .destructive, action: actions.deleteGroup)
+                Button(L10n.t("rules.delete_group.action"), role: .destructive, action: actions.deleteGroup)
             } label: {
                 Image(systemName: "ellipsis")
                     .frame(width: 28, height: LumaControl.height)
@@ -325,8 +325,8 @@ struct RuleFolderCardView: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("分组更多操作")
-            .accessibilityLabel("分组更多操作")
+            .help(L10n.t("rule_folder.more"))
+            .accessibilityLabel(L10n.t("rule_folder.more"))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -343,7 +343,7 @@ struct RuleFolderCardView: View {
     private var expandedBody: some View {
         VStack(alignment: .leading, spacing: 2) {
             if children.isEmpty {
-                Text(isEmptyBodyDropTargeted ? "松开以将规则移入「\(group.name)」" : "暂无规则 — 可将其他规则拖拽到此分组，或点击下方添加")
+                Text(isEmptyBodyDropTargeted ? L10n.f("rule_folder.drop_into", group.name) : L10n.t("rule_folder.empty_body_hint"))
                     .font(.system(size: 12))
                     .foregroundStyle(isEmptyBodyDropTargeted ? LumaPalette.accent : .secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -385,7 +385,7 @@ struct RuleFolderCardView: View {
             Button(action: actions.addRuleInGroup) {
                 HStack(spacing: 5) {
                     Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                    Text("在「\(group.name)」中添加规则")
+                    Text(L10n.f("rule_folder.add_rule_named", group.name))
                 }
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(LumaPalette.accent)

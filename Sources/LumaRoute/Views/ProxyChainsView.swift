@@ -16,18 +16,18 @@ struct ProxyChainsView: View {
         VStack(alignment:.leading,spacing:16) {
             HStack {
                 VStack(alignment:.leading,spacing:4) {
-                    Text(store.activeProfile.map { "当前配置："+$0.name } ?? "请先启用订阅").font(.system(size:14,weight:.semibold))
-                    Text("电脑 → 前置代理 → 落地节点 → 目标网站").font(.system(size:12)).foregroundStyle(.secondary)
+                    Text(store.activeProfile.map { L10n.f("overview.current_profile", $0.name) } ?? L10n.t("chain.enable_sub_first")).font(.system(size:14,weight:.semibold))
+                    Text(L10n.t("chain.diagram_default")).font(.system(size:12)).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button { editing = ProxyChain() } label: { Label("新建链路",systemImage:"plus") }
+                Button { editing = ProxyChain() } label: { Label(L10n.t("chain.new"),systemImage:"plus") }
                     .buttonStyle(.borderedProminent).disabled(store.activeProfile == nil || !store.coreReady || store.busy)
             }
             if store.activeProfile != nil && !store.coreReady {
-                Text("内核就绪后可选择节点。").font(.callout).foregroundStyle(.orange)
+                Text(L10n.t("chain.core_ready_hint")).font(.system(size:13)).foregroundStyle(.orange)
             }
             if chains.isEmpty {
-                EmptyMessage(icon:"point.3.connected.trianglepath.dotted",title:"尚未配置链式代理",detail:"新建链路时，选择前置方式和落地节点。")
+                EmptyMessage(icon:"point.3.connected.trianglepath.dotted",title:L10n.t("chain.empty.title"),detail:L10n.t("chain.empty.detail"))
             } else {
                 ScrollView {
                     LazyVStack(spacing:10) {
@@ -39,21 +39,21 @@ struct ProxyChainsView: View {
         .sheet(item:$editing) { chain in
             if let profileID = store.database.activeProfileID { ProxyChainSheet(chain:chain,profileID:profileID) }
         }
-        .alert("删除链路「\(deleting?.name ?? "")」？",isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
-            Button("取消",role:.cancel) { deleting = nil }
-            Button("删除",role:.destructive) {
+        .alert(L10n.f("chain.delete.title", deleting?.name ?? ""),isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
+            Button(L10n.t("action.cancel"),role:.cancel) { deleting = nil }
+            Button(L10n.t("action.delete"),role:.destructive) {
                 guard let target = deleting,let profileID = store.database.activeProfileID else { return }
                 deleting = nil
                 let next = chains.filter { $0.id != target.id }
                 store.perform { try await store.saveProxyChains(next,profileID:profileID) }
             }
         } message: {
-            Text("删除后此链路的出口将不再可用。")
+            Text(L10n.t("chain.delete.message"))
         }
-        .alert("「\(conflict?.chain.name ?? "")」正被分流规则引用",isPresented:Binding(get:{conflict != nil},set:{ if !$0 { conflict = nil } })) {
-            Button("取消",role:.cancel) { conflict = nil }
-            Button("前往规则页") { conflict = nil; store.page = .rules }
-            Button(conflict?.isDelete == true ? "停用关联规则并删除" : "停用关联规则并停用", role: conflict?.isDelete == true ? .destructive : nil) {
+        .alert(L10n.f("chain.conflict.title", conflict?.chain.name ?? ""),isPresented:Binding(get:{conflict != nil},set:{ if !$0 { conflict = nil } })) {
+            Button(L10n.t("action.cancel"),role:.cancel) { conflict = nil }
+            Button(L10n.t("chain.conflict.go_rules")) { conflict = nil; store.page = .rules }
+            Button(conflict?.isDelete == true ? L10n.t("chain.conflict.disable_and_delete") : L10n.t("chain.conflict.disable_and_pause"), role: conflict?.isDelete == true ? .destructive : nil) {
                 guard let pending = conflict, let profileID = store.database.activeProfileID else { return }
                 conflict = nil
                 var next = chains
@@ -67,8 +67,8 @@ struct ProxyChainsView: View {
         } message: {
             if let pending = conflict {
                 let listed = pending.references.prefix(5).map(\.summary).joined(separator: "\n")
-                let more = pending.references.count > 5 ? "\n…等共 \(pending.references.count) 条规则" : ""
-                Text("以下规则正在使用此链路：\n\(listed)\(more)")
+                let more = pending.references.count > 5 ? L10n.f("chain.conflict.more", pending.references.count) : ""
+                Text(L10n.f("chain.conflict.message", listed, more))
             }
         }
         .onChange(of:store.database.activeProfileID) { _,_ in editing = nil; deleting = nil; conflict = nil }
@@ -77,17 +77,17 @@ struct ProxyChainsView: View {
         switch chain.upstreamMode {
         case .autoFallback:
             if let now = store.proxies[ProxyChain.sharedAutoUpstreamGroup]?.now,!now.isEmpty {
-                return "自动故障转移（当前：\(now)）"
+                return L10n.f("chain.upstream.auto_now", now)
             }
-            return "自动故障转移"
+            return L10n.t("chain.upstream.auto")
         case .subscription:
-            let subName = store.database.profiles.first(where:{ $0.id == chain.upstreamProfileID })?.name ?? "未选择订阅"
+            let subName = store.database.profiles.first(where:{ $0.id == chain.upstreamProfileID })?.name ?? L10n.t("chain.no_sub_selected")
             if let now = store.proxies[chain.autoUpstreamGroupName]?.now,!now.isEmpty {
-                return "自动故障转移 · \(subName)（当前：\(now)）"
+                return L10n.f("chain.upstream.sub_now", subName, now)
             }
-            return "自动故障转移 · \(subName)"
+            return L10n.f("chain.upstream.sub", subName)
         case .manual:
-            return store.chainEndpointName(chain.upstream,identity:chain.upstreamIdentity)
+            return L10n.displayGroupName(store.chainEndpointName(chain.upstream,identity:chain.upstreamIdentity))
         }
     }
     private func chainRow(_ chain: ProxyChain) -> some View {
@@ -97,7 +97,7 @@ struct ProxyChainsView: View {
         return Panel {
             VStack(alignment:.leading,spacing:12) {
                 HStack(spacing:12) {
-                    Toggle("启用 "+chain.name,isOn:Binding(get:{chain.enabled},set:{ enabled in
+                    Toggle(L10n.f("chain.toggle_enable", chain.name),isOn:Binding(get:{chain.enabled},set:{ enabled in
                         guard let profileID = store.database.activeProfileID else { return }
                         if !enabled {
                             let refs = store.chainReferences(for: chain.groupName, profileID: profileID)
@@ -112,13 +112,13 @@ struct ProxyChainsView: View {
                         store.perform { try await store.saveProxyChains(next,profileID:profileID) }
                     })).labelsHidden().toggleStyle(.switch)
                     Text(chain.name).font(.system(size:15,weight:.semibold))
-                    StatusPill(text:missing ? "待修复":chain.enabled ? "已启用":"已停用",color:missing ? .orange:chain.enabled ? LumaPalette.accent:.secondary)
+                    StatusPill(text:missing ? L10n.t("chain.status.needs_fix") : chain.enabled ? L10n.t("chain.status.enabled") : L10n.t("chain.status.disabled"),color:missing ? .orange:chain.enabled ? LumaPalette.accent:.secondary)
                     Spacer()
                     if let node = store.proxies[chain.groupName],chain.enabled {
                         LatencyChip(delay:node.delay,failed:store.nodeErrors[node.name] != nil)
-                        Button("测试链路") { store.testNodes([node]) }.disabled(!store.coreReady || store.testRunning)
+                        Button(L10n.t("chain.test")) { store.testNodes([node]) }.disabled(!store.coreReady || store.testRunning)
                     }
-                    Button("编辑") { editing = chain }.disabled(!store.coreReady)
+                    Button(L10n.t("profile.edit_composition")) { editing = chain }.disabled(!store.coreReady)
                     Button(role:.destructive) {
                         let refs = store.chainReferences(for: chain.groupName, profileID: store.database.activeProfileID)
                         if !refs.isEmpty {
@@ -126,14 +126,14 @@ struct ProxyChainsView: View {
                         } else {
                             deleting = chain
                         }
-                    } label: { Image(systemName:"trash").frame(width:24,height:24) }.buttonStyle(.borderless).help("删除链路").accessibilityLabel("删除 "+chain.name)
+                    } label: { Image(systemName:"trash").frame(width:24,height:24) }.buttonStyle(.borderless).help(L10n.t("chain.delete_help")).accessibilityLabel(L10n.f("chain.delete_label", chain.name))
                 }
                 Text(upstream+" → "+landing).font(.system(size:13)).foregroundStyle(.secondary).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 HStack {
-                    Text(missing ? "前置或落地节点已失效，请编辑链路。" : "分流出口："+chain.groupName)
+                    Text(missing ? L10n.t("chain.missing_hint") : L10n.f("chain.outbound_label", L10n.displayGroupName(chain.groupName)))
                         .font(.system(size:12)).foregroundStyle(missing ? Color.orange:Color.secondary)
                     Spacer()
-                    Button("配置分流") { store.page = .rules }.disabled(!chain.enabled)
+                    Button(L10n.t("chain.configure_rules")) { store.page = .rules }.disabled(!chain.enabled)
                 }
             }
         }.disabled(store.busy)
@@ -163,7 +163,8 @@ struct ProxyChainSheet: View {
     }
     private func endpointLabel(_ name: String,available: Bool,placeholder: String) -> String {
         if name.isEmpty { return placeholder }
-        return available ? name:"已失效："+name
+        let display = L10n.displayGroupName(name)
+        return available ? display : L10n.f("status.invalid_prefix", display)
     }
     private var candidates: [ProxyNode] {
         let chains = store.activeProfile?.proxyChains ?? []
@@ -178,7 +179,7 @@ struct ProxyChainSheet: View {
         candidates.filter { !landing || !$0.isGroup }.map { node in
             NodePickerOption(
                 name: node.name,
-                subtitle: node.isGroup ? (node.now.map { "当前：\($0)" } ?? "策略组") : store.proxySourceName(for: node),
+                subtitle: node.isGroup ? (node.now.map { L10n.f("chain.current_node", L10n.displayGroupName($0)) } ?? L10n.t("proxies.tab.groups")) : store.proxySourceName(for: node),
                 delay: node.delay,
                 failed: store.nodeErrors[node.name] != nil,
                 isGroup: node.isGroup
@@ -199,37 +200,37 @@ struct ProxyChainSheet: View {
     private var upstreamPreview: String {
         switch chain.upstreamMode {
         case .autoFallback:
-            return "自动故障转移"
+            return L10n.t("chain.upstream.auto")
         case .subscription:
             if let name = memberProfiles.first(where:{ $0.id == chain.upstreamProfileID })?.name {
-                return "自动故障转移 · "+name
+                return L10n.f("chain.upstream.sub", name)
             }
-            return "指定订阅"
+            return L10n.t("chain.specified_sub")
         case .manual:
-            return upstreamName.isEmpty ? "前置代理":upstreamName
+            return upstreamName.isEmpty ? L10n.t("chain.upstream_proxy") : L10n.displayGroupName(upstreamName)
         }
     }
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
-            Text("配置链式代理").font(.title2.bold())
-            TextField("链路名称，例如 香港到美国",text:$chain.name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("链路名称")
+            Text(L10n.t("chain.sheet.title")).font(.title2.bold())
+            TextField(L10n.t("chain.sheet.name_placeholder"),text:$chain.name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("chain.sheet.name_label"))
             Panel {
                 VStack(alignment:.leading,spacing:16) {
-                    LumaPicker("前置方式",selection:$chain.upstreamMode,value:chain.upstreamMode.label,showsLabel:true) {
+                    LumaPicker(L10n.t("chain.upstream_mode"),selection:$chain.upstreamMode,value:chain.upstreamMode.label,showsLabel:true) {
                         ForEach(upstreamModes) { Text($0.label).tag($0) }
                     }
                     if chain.upstreamMode == .autoFallback {
-                        Text("自动从非落地订阅的健康节点中故障转移（跳过公告节点）；若其他订阅无可用节点，则回退排除落地节点本身。")
+                        Text(L10n.t("chain.auto_fallback_hint"))
                             .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     } else if chain.upstreamMode == .subscription {
-                        LumaPicker("前置订阅",selection:Binding(get:{chain.upstreamProfileID?.uuidString ?? ""},set:{ chain.upstreamProfileID = UUID(uuidString:$0) }),value:memberProfiles.first { $0.id == chain.upstreamProfileID }?.name ?? "选择前置订阅",showsLabel:true) {
-                            Text("选择前置订阅").tag("")
+                        LumaPicker(L10n.t("chain.upstream_sub"),selection:Binding(get:{chain.upstreamProfileID?.uuidString ?? ""},set:{ chain.upstreamProfileID = UUID(uuidString:$0) }),value:memberProfiles.first { $0.id == chain.upstreamProfileID }?.name ?? L10n.t("chain.choose_upstream_sub"),showsLabel:true) {
+                            Text(L10n.t("chain.choose_upstream_sub")).tag("")
                             ForEach(memberProfiles) { Text($0.name).tag($0.id.uuidString) }
                         }
                     } else {
                         NodePickerButton(
-                            title:"前置节点",
-                            value:endpointLabel(upstreamName,available:upstreamAvailable,placeholder:store.isComposition ? "选择具体节点":"选择节点或策略组"),
+                            title:L10n.t("chain.upstream_node"),
+                            value:endpointLabel(upstreamName,available:upstreamAvailable,placeholder:store.isComposition ? L10n.t("chain.choose_node") : L10n.t("chain.choose_node_or_group")),
                             selectedName:upstreamAvailable ? upstreamName : "",
                             options:pickerOptions(landing:false)
                         ) { name in
@@ -240,8 +241,8 @@ struct ProxyChainSheet: View {
                     }
                     RowDivider()
                     NodePickerButton(
-                        title:"落地节点",
-                        value:endpointLabel(landingName,available:landingAvailable,placeholder:"选择落地节点"),
+                        title:L10n.t("chain.landing_node"),
+                        value:endpointLabel(landingName,available:landingAvailable,placeholder:L10n.t("chain.choose_landing")),
                         selectedName:landingAvailable ? landingName : "",
                         options:pickerOptions(landing:true)
                     ) { name in
@@ -249,18 +250,18 @@ struct ProxyChainSheet: View {
                         chain.landingProvider = candidates.first { $0.name == name }?.providerName
                         chain.landingIdentity = store.compositionNodeIDs[name]
                     }
-                    Text("目标网站看到落地节点的出口 IP。建议先使用 Shadowsocks；其他协议需确认前置支持。").font(.system(size:12)).foregroundStyle(.secondary)
+                    Text(L10n.t("chain.sheet.landing_hint")).font(.system(size:12)).foregroundStyle(.secondary)
                 }
             }
-            Text("电脑 → \(upstreamPreview) → \(landingName.isEmpty ? "落地节点":landingName) → 目标网站")
+            Text(L10n.f("chain.sheet.preview", upstreamPreview, landingName.isEmpty ? L10n.t("chain.landing_node") : landingName))
                 .font(.system(size:13)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            Toggle("启用此链路",isOn:$chain.enabled).toggleStyle(.checkbox)
+            Toggle(L10n.t("chain.sheet.enable"),isOn:$chain.enabled).toggleStyle(.checkbox)
             if let failure { Text(failure).font(.system(size:13)).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
-                Text("保存后可在分流规则中选择此链路。").font(.system(size:12)).foregroundStyle(.secondary)
+                Text(L10n.t("chain.sheet.footer_hint")).font(.system(size:12)).foregroundStyle(.secondary)
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("保存并应用") {
+                Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.t("routing_sheet.save_apply")) {
                     chain.name = chain.name.trimmingCharacters(in:.whitespacesAndNewlines)
                     if chain.upstreamMode != .manual {
                         chain.upstream = ""; chain.upstreamProvider = nil; chain.upstreamIdentity = nil

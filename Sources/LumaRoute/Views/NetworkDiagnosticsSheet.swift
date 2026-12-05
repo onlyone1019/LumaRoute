@@ -12,9 +12,9 @@ struct NetworkDiagnosticsSheet: View {
     @State private var failure: String?
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            Text("网络诊断").font(.title2.bold())
-            Text("自动检查内核、当前网络接管、DNS 和通过本机代理的真实访问，不修改配置。").font(.system(size:13)).foregroundStyle(.secondary)
-            TextField("测试地址",text:$address).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("诊断测试地址").disabled(running)
+            Text(L10n.t("action.network_diagnostics")).font(.title2.bold())
+            Text(L10n.t("diag.sheet.subtitle")).font(.system(size:13)).foregroundStyle(.secondary)
+            TextField(L10n.t("diag.sheet.test_url"),text:$address).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("diag.sheet.test_url")).disabled(running)
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     if !checks.isEmpty && !running {
@@ -29,16 +29,16 @@ struct NetworkDiagnosticsSheet: View {
                             }
                         }
                     }
-                    if running { ProgressView("正在检查，最多约 25 秒…").padding(.vertical,14) }
+                    if running { ProgressView(L10n.t("diag.sheet.running")).padding(.vertical,14) }
                 }
             }.frame(minHeight:230,maxHeight:420)
             if let failure { Text(failure).foregroundStyle(.red) }
             HStack {
-                if !checks.isEmpty { Text("\(checks.filter { $0.state == .failed }.count) 项失败 · \(checks.filter { $0.state == .warning }.count) 项提示").font(.system(size:12)).foregroundStyle(.secondary) }
+                if !checks.isEmpty { Text(L10n.f("diag.sheet.counts", checks.filter { $0.state == .failed }.count, checks.filter { $0.state == .warning }.count)).font(.system(size:12)).foregroundStyle(.secondary) }
                 Spacer()
-                Button("关闭") { cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                if running { Button("取消检查") { cancel() } }
-                else { Button(checks.isEmpty ? "开始诊断":"重新诊断",action:start).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
+                Button(L10n.t("action.close")) { cancel(); dismiss() }.keyboardShortcut(.cancelAction)
+                if running { Button(L10n.t("diag.sheet.cancel_check")) { cancel() } }
+                else { Button(checks.isEmpty ? L10n.t("diag.sheet.start") : L10n.t("diag.sheet.rerun"),action:start).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }
             }
         }.padding(24).frame(width:670)
          .onAppear {
@@ -60,7 +60,7 @@ struct NetworkDiagnosticsSheet: View {
                 }
                 Spacer(minLength:8)
                 if let action = summary.action {
-                    Button(action == .switchNode ? "切换节点" : "前往网络设置") {
+                    Button(action == .switchNode ? L10n.t("diag.action.switch_node") : L10n.t("diag.action.network_settings")) {
                         cancel(); dismiss()
                         if action == .switchNode { store.page = .proxies }
                         else { store.settingsTab = "网络"; store.page = .settings }
@@ -70,7 +70,7 @@ struct NetworkDiagnosticsSheet: View {
         }
     }
     private func cancel() { task?.cancel(); task = nil; generation = UUID(); running = false }
-    private func reset() { cancel(); checks = []; failure = "配置已改变，请重新诊断" }
+    private func reset() { cancel(); checks = []; failure = L10n.t("diag.sheet.config_changed") }
     private func start() {
         do {
             let url = try NetworkDiagnostics.target(address),api = store.api,settings = store.database.settings

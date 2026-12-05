@@ -17,17 +17,17 @@ public enum ProxyRegion: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .hongKong: return "香港"
-        case .taiwan: return "台湾"
-        case .japan: return "日本"
-        case .singapore: return "新加坡"
-        case .unitedStates: return "美国"
-        case .southKorea: return "韩国"
-        case .unitedKingdom: return "英国"
-        case .germany: return "德国"
-        case .europe: return "欧洲"
-        case .canada: return "加拿大"
-        case .australia: return "澳大利亚"
+        case .hongKong: return L10n.t("region.hong_kong")
+        case .taiwan: return L10n.t("region.taiwan")
+        case .japan: return L10n.t("region.japan")
+        case .singapore: return L10n.t("region.singapore")
+        case .unitedStates: return L10n.t("region.united_states")
+        case .southKorea: return L10n.t("region.south_korea")
+        case .unitedKingdom: return L10n.t("region.united_kingdom")
+        case .germany: return L10n.t("region.germany")
+        case .europe: return L10n.t("region.europe")
+        case .canada: return L10n.t("region.canada")
+        case .australia: return L10n.t("region.australia")
         }
     }
 

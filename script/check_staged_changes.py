@@ -242,6 +242,14 @@ def load_ui_hig_module():
     return module
 
 
+def load_localizations_module():
+    module_path = Path(__file__).resolve().with_name('check_localizations.py')
+    spec = importlib.util.spec_from_file_location('check_localizations', module_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_line_limit_config(repo_root, staged_files, line_module):
     config_rel = line_module.DEFAULT_CONFIG_REL
     if config_rel in staged_files:
@@ -289,6 +297,8 @@ def check_repository(repo_root, max_bytes=None):
             errors.extend(ui_hig_module.check_file_bytes(rel_path, content))
 
     errors.extend(run_go_vet(root, staged_files))
+    if any(p.endswith(('.strings', '.stringsdict')) or p == 'Sources/LumaRouteCore/Localization.swift' for p in staged_files):
+        errors.extend(load_localizations_module().check_strings_parity(root))
     if os.environ.get('LUMAROUTE_SKIP_GITLEAKS') != '1':
         errors.extend(run_gitleaks(root))
     return errors

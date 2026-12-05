@@ -1,4 +1,5 @@
 import SwiftUI
+import LumaRouteCore
 
 enum LumaControl {
     /// Matches the height of native `.large` capsule controls so mixed rows line up.
@@ -103,7 +104,7 @@ struct LumaPicker<Selection: Hashable, Options: View>: View {
     var body: some View {
         if showsLabel {
             HStack(spacing:12) {
-                Text(title).frame(width:88,alignment:.leading)
+                Text(title).frame(minWidth:88,alignment:.leading)
                 menu
             }
         } else {
@@ -122,7 +123,7 @@ struct LumaPicker<Selection: Hashable, Options: View>: View {
 }
 
 struct RuleOrderButtons: View {
-    var itemLabel: String = "规则"
+    var itemLabel: String = L10n.t("nav.rules")
     var canMoveUp: Bool
     var canMoveDown: Bool
     var moveUp: () -> Void
@@ -131,9 +132,9 @@ struct RuleOrderButtons: View {
     var body: some View {
         HStack(spacing:2) {
             Button(action:moveUp) { Image(systemName:"chevron.up").frame(width:26,height:LumaControl.height) }
-                .disabled(!canMoveUp).help("上移\(itemLabel)").accessibilityLabel("上移\(itemLabel)")
+                .disabled(!canMoveUp).help(L10n.f("action.move_up", itemLabel)).accessibilityLabel(L10n.f("action.move_up", itemLabel))
             Button(action:moveDown) { Image(systemName:"chevron.down").frame(width:26,height:LumaControl.height) }
-                .disabled(!canMoveDown).help("下移\(itemLabel)").accessibilityLabel("下移\(itemLabel)")
+                .disabled(!canMoveDown).help(L10n.f("action.move_down", itemLabel)).accessibilityLabel(L10n.f("action.move_down", itemLabel))
         }.buttonStyle(.borderless)
     }
 }

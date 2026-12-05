@@ -4,17 +4,17 @@ import LumaRouteCore
 
 extension AppStore {
     func updateCore() async throws {
-        guard let release = availableCore else { throw LumaError.message("请先检查内核更新") }
+        guard let release = availableCore else { throw LumaError.message(L10n.t("store.core.check_first")) }
         let artifact = try await coreUpdates.stage(release)
         try await switchCorePreservingTakeover(to: artifact)
-        notice = "内核已更新，可回退到上次版本"
+        notice = L10n.t("store.core.updated")
     }
 
     func rollbackCore() async throws {
         let selection = try coreUpdates.selection()
-        guard selection.canRollback else { throw LumaError.message("没有可回退的内核版本") }
+        guard selection.canRollback else { throw LumaError.message(L10n.t("store.core.no_rollback")) }
         try await switchCorePreservingTakeover(to: selection.previous)
-        notice = "内核已回退"
+        notice = L10n.t("store.core.rolled_back")
     }
 
     private func switchCorePreservingTakeover(to artifact: CoreArtifact?) async throws {
@@ -58,7 +58,7 @@ extension AppStore {
         defer { if access { directory?.stopAccessingSecurityScopedResource() } }
         let path = try await store.backupAsync(database, destinationDirectory: directory)
         NSWorkspace.shared.activateFileViewerSelecting([path])
-        notice = "本地备份已保存：\(path.lastPathComponent)"
+        notice = L10n.f("store.backup.saved", path.lastPathComponent)
     }
 
     @discardableResult
@@ -86,8 +86,8 @@ extension AppStore {
                 let saved = try? await store.secrets.readAsync("subscription-\(item.id.uuidString)")
                 if saved?.isEmpty != false { missingLinks.append(item.name) }
             }
-            notice = applied.warning ?? "备份已恢复，恢复前版本已保存"
-            appendLog(source: "备份", message: "备份已恢复，恢复前版本已保存")
+            notice = applied.warning ?? L10n.t("store.backup.restored")
+            appendLog(source: L10n.t("log.source.backup"), message: L10n.t("store.backup.restored"))
             return missingLinks
         } catch {
             database = previous

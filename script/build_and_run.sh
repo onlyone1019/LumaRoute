@@ -68,6 +68,10 @@ chmod +x "$APP_BUNDLE/Contents/Resources/"*.command
 install -m 644 "$SCRATCH_DIR/checkouts/Yams/LICENSE" "$APP_BUNDLE/Contents/Resources/Licenses/Yams-LICENSE"
 mkdir -p "$APP_BUNDLE/Contents/Resources/GeoData"
 cp Resources/GeoData/geoip.metadb Resources/GeoData/GeoIP.dat Resources/GeoData/GeoSite.dat Resources/GeoData/GeoSite-policy.json Resources/GeoData/release.json "$APP_BUNDLE/Contents/Resources/GeoData/"
+rm -rf "$APP_BUNDLE/Contents/Resources/LumaRoute_LumaRouteCore.bundle" "$APP_BUNDLE/Contents/Resources/en.lproj" "$APP_BUNDLE/Contents/Resources/zh-Hans.lproj"
+/usr/bin/ditto "$BUILD_DIR/LumaRoute_LumaRouteCore.bundle" "$APP_BUNDLE/Contents/Resources/LumaRoute_LumaRouteCore.bundle"
+/usr/bin/ditto "$ROOT_DIR/Sources/LumaRouteCore/Resources/en.lproj" "$APP_BUNDLE/Contents/Resources/en.lproj"
+/usr/bin/ditto "$ROOT_DIR/Sources/LumaRouteCore/Resources/zh-Hans.lproj" "$APP_BUNDLE/Contents/Resources/zh-Hans.lproj"
 cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -76,8 +80,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>app.lumaroute.desktop</string>
 <key>CFBundleName</key><string>LumaRoute</string>
 <key>CFBundleDisplayName</key><string>LumaRoute</string>
-<key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-<key>CFBundleLocalizations</key><array><string>zh_CN</string></array>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.32</string>

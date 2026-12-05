@@ -11,14 +11,20 @@ struct ProxyGroupCard: View {
     @State private var sortByDelay = false
     @State private var editingStrategy = false
     var nodes: [ProxyNode] {
-        let groupMatchesSearch = !filter.search.isEmpty && group.name.localizedCaseInsensitiveContains(filter.search)
+        let groupMatchesSearch = !filter.search.isEmpty && (group.name.localizedCaseInsensitiveContains(filter.search) || L10n.displayGroupName(group.name).localizedCaseInsensitiveContains(filter.search))
         let items = (group.all ?? []).compactMap { store.proxies[$0] }.filter {
             filter.includes($0,profile:store.proxySourceName(for:$0),ignoreSearch:groupMatchesSearch)
         }
         return sortByDelay ? items.sorted { ($0.delay ?? Int.max,$0.name) < ($1.delay ?? Int.max,$1.name) } : items
     }
     var kind: String {
-        switch group.type { case "Selector": return "手动选择"; case "URLTest": return group.fixed?.isEmpty == false ? "自动选择 · 已固定" : "自动选择"; case "Fallback": return group.fixed?.isEmpty == false ? "故障转移 · 已固定" : "故障转移"; case "LoadBalance": return "负载均衡"; default: return group.type }
+        switch group.type {
+        case "Selector": return L10n.t("group.kind.selector")
+        case "URLTest": return group.fixed?.isEmpty == false ? L10n.t("group.kind.urltest_pinned") : L10n.t("group.kind.urltest")
+        case "Fallback": return group.fixed?.isEmpty == false ? L10n.t("group.kind.fallback_pinned") : L10n.t("group.kind.fallback")
+        case "LoadBalance": return L10n.t("group.kind.loadbalance")
+        default: return group.type
+        }
     }
     var canSelect: Bool { group.type != "LoadBalance" && store.coreReady && !store.busy }
     /// The real exit this group currently resolves to, following nested groups.
@@ -57,13 +63,17 @@ struct ProxyGroupCard: View {
     }
     private var header: some View {
         HStack(spacing:12) {
-            Button { withAnimation(.easeInOut(duration:0.18)) { expanded.toggle() } } label: {
+            Button {
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { expanded.toggle() }
+            } label: {
                 HStack(spacing:12) {
-                    Image(systemName:"chevron.right").font(.system(size:11,weight:.bold)).foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(expanded ? 90:0)).frame(width:14)
+                    Image(systemName:expanded ? "chevron.down":"chevron.right").font(.system(size:11,weight:.bold)).foregroundStyle(.secondary)
+                        .frame(width:14)
                     VStack(alignment:.leading,spacing:5) {
                         HStack(spacing:9) {
-                            Text(group.name).font(.system(size:15,weight:.semibold))
+                            Text(L10n.displayGroupName(group.name)).font(.system(size:15,weight:.semibold))
                             Text(kind).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary).padding(.horizontal,8).padding(.vertical,3).background(LumaPalette.tile,in:Capsule())
                         }
                         Text(store.selectionChain(for:group))
@@ -71,17 +81,17 @@ struct ProxyGroupCard: View {
                     }
                     Spacer(minLength:0)
                 }.padding(.leading,16).padding(.vertical,13).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel("\(expanded ? "收起" : "展开") \(group.name)")
+            }.buttonStyle(NoFlashGroupButtonStyle()).accessibilityLabel(L10n.f(expanded ? "group.collapse" : "group.expand", L10n.displayGroupName(group.name)))
             if let delay = leaf?.delay { LatencyChip(delay:delay) }
             Text("\(group.all?.count ?? 0)").font(.system(size:12,weight:.medium)).monospacedDigit().foregroundStyle(.secondary)
-                .frame(minWidth:30,minHeight:24).background(LumaPalette.tile,in:Capsule()).help("此组的候选项数量，包含节点和策略组")
-            iconButton("speedometer",help:"测试 \(group.name) 的节点延迟",label:"测速 \(group.name)") { store.testNodes(nodes.filter { !$0.isGroup }) }
+                .frame(minWidth:30,minHeight:24).background(LumaPalette.tile,in:Capsule()).help(L10n.t("group.candidates_help"))
+            iconButton("speedometer",help:L10n.f("group.test_help", L10n.displayGroupName(group.name)),label:L10n.f("group.test_label", L10n.displayGroupName(group.name))) { store.testNodes(nodes.filter { !$0.isGroup }) }
                 .disabled(!store.coreReady || store.testRunning)
             if group.name != "GLOBAL" && !store.isComposition {
-                iconButton("slider.horizontal.3",help:"设置 \(group.name) 的自动选择或故障转移策略",label:"策略设置 \(group.name)") { editingStrategy = true }
+                iconButton("slider.horizontal.3",help:L10n.f("group.strategy_help", L10n.displayGroupName(group.name)),label:L10n.f("group.strategy_label", L10n.displayGroupName(group.name))) { editingStrategy = true }
                     .disabled(store.activeProfile == nil || store.busy)
             }
-            if ["URLTest","Fallback"].contains(group.type),group.fixed?.isEmpty == false { Button("恢复自动") { store.resumeAuto(group:group.name) }.disabled(!store.coreReady || store.busy) }
+            if ["URLTest","Fallback"].contains(group.type),group.fixed?.isEmpty == false { Button(L10n.t("group.resume_auto")) { store.resumeAuto(group:group.name) }.disabled(!store.coreReady || store.busy) }
         }.padding(.trailing,16)
     }
     private func iconButton(_ symbol:String,help:String,label:String,action:@escaping ()->Void)->some View {
@@ -92,9 +102,9 @@ struct ProxyGroupCard: View {
         let items = nodes
         return VStack(spacing:12) {
             HStack(spacing:12) {
-                Text("\(items.count) 个候选项").font(.system(size:12)).foregroundStyle(.secondary)
+                Text(L10n.f("group.candidates_count", items.count)).font(.system(size:12)).foregroundStyle(.secondary)
                 Spacer()
-                Toggle("延迟优先",isOn:$sortByDelay).toggleStyle(.checkbox)
+                Toggle(L10n.t("group.sort_by_delay"),isOn:$sortByDelay).toggleStyle(.checkbox)
             }
             LazyVGrid(columns:[GridItem(.adaptive(minimum:220),spacing:8)],spacing:8) {
                 ForEach(items) { node in
@@ -113,9 +123,9 @@ struct ProxyGroupCard: View {
         }.padding(.horizontal,16).padding(.bottom,16)
     }
     private func status(_ node: ProxyNode,current: Bool) -> String {
-        if current { return "当前使用" }
-        if node.alive == false { return "不可用" }
-        if node.isGroup { return node.now.map { "自动 · \($0)" } ?? "自动策略" }
+        if current { return L10n.t("group.node.current") }
+        if node.alive == false { return L10n.t("group.node.unavailable") }
+        if node.isGroup { return node.now.map { L10n.f("group.node.auto_selected", L10n.displayGroupName($0)) } ?? L10n.t("group.node.auto") }
         return store.proxySourceName(for:node)
     }
 }
@@ -137,7 +147,7 @@ private struct ProxyNodeChip: View {
         } label: {
             HStack(spacing:8) {
                 VStack(alignment:.leading,spacing:3) {
-                    Text(node.name).font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.middle)
+                    Text(L10n.displayGroupName(node.name)).font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.middle)
                     Text(statusText).font(.system(size:11)).lineLimit(1)
                         .foregroundStyle(current ? LumaPalette.accent:node.alive == false ? Color.red:Color.secondary)
                 }
@@ -150,11 +160,17 @@ private struct ProxyNodeChip: View {
                 .contentShape(shape)
         }.buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(node.name)
+        .help(L10n.displayGroupName(node.name))
         .contextMenu {
-            Button("使用此节点",action:onSelect).disabled(!canSelect)
-            if !node.isGroup { Button("测试延迟",action:onTest).disabled(!canTest) }
+            Button(L10n.t("group.node.use"),action:onSelect).disabled(!canSelect)
+            if !node.isGroup { Button(L10n.t("group.node.test_latency"),action:onTest).disabled(!canTest) }
         }
         .accessibilityAddTraits(current ? [.isSelected]:[])
+    }
+}
+
+private struct NoFlashGroupButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }

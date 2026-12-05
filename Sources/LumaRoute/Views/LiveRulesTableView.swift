@@ -19,7 +19,7 @@ struct LiveRulesTableView:NSViewRepresentable {
         table.style = .inset;table.backgroundColor = .clear
         table.usesAlternatingRowBackgroundColors=false;table.gridStyleMask = []
         table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
-        for (index,title) in ["类型","匹配内容","目标策略"].enumerated() {
+        for (index,title) in [L10n.t("rules.col.type"),L10n.t("rules.col.payload"),L10n.t("rules.col.target")].enumerated() {
             let column=NSTableColumn(identifier:NSUserInterfaceItemIdentifier(String(index)))
             column.title=title
             if index == 1 {
@@ -65,7 +65,7 @@ struct LiveRulesTableView:NSViewRepresentable {
             }
             let rule=displayed[row]
             let text:String
-            switch tableColumn.identifier.rawValue { case "0":text=rule.type;case "1":text=rule.payload;default:text=rule.proxy }
+            switch tableColumn.identifier.rawValue { case "0":text=rule.type;case "1":text=rule.payload;default:text=L10n.displayGroupName(rule.proxy) }
             cell.textField?.stringValue=text;cell.toolTip=text
             return cell
         }

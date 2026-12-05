@@ -36,10 +36,10 @@ final class AppUpdater: NSObject,SPUUpdaterDelegate {
     }
     func updater(_ updater: SPUUpdater,mayPerform updateCheck: SPUUpdateCheck) throws {
         guard let store,store.runner != nil,!store.busy,!store.shuttingDown else {
-            throw LumaError.message("请等待当前操作完成后再检查更新")
+            throw LumaError.message(L10n.t("updater.error.wait_current"))
         }
         foundUpdate = false
-        store.appUpdateMessage = "正在检查更新…"
+        store.appUpdateMessage = L10n.t("updater.status.checking")
     }
     func updater(_ updater: SPUUpdater,shouldProceedWithUpdate item: SUAppcastItem,updateCheck: SPUUpdateCheck) throws {
         guard item.signingValidationStatus == .succeeded,
@@ -47,18 +47,18 @@ final class AppUpdater: NSObject,SPUUpdaterDelegate {
               item.fileURL?.scheme == "https",item.fileURL?.host == "github.com",
               item.fileURL?.path.hasPrefix("/onlyone1019/LumaRoute/releases/download/") == true,
               item.fileURL?.lastPathComponent.hasSuffix("-macos-\(AppRelease.architecture).zip") == true
-        else { throw LumaError.message("更新包的版本、架构或来源无效") }
+        else { throw LumaError.message(L10n.t("updater.error.invalid_package")) }
     }
     func updater(_ updater: SPUUpdater,didFindValidUpdate item: SUAppcastItem) {
         foundUpdate = true
-        store?.appUpdateMessage = "发现新版本 \(item.displayVersionString)，请在更新窗口中下载安装"
+        store?.appUpdateMessage = L10n.f("updater.status.found", item.displayVersionString)
     }
-    func updaterDidNotFindUpdate(_ updater: SPUUpdater) { store?.appUpdateMessage = "当前已是最新版本" }
-    func userDidCancelDownload(_ updater: SPUUpdater) { store?.appUpdateMessage = "已取消下载，可稍后重新检查" }
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater) { store?.appUpdateMessage = L10n.t("updater.status.up_to_date") }
+    func userDidCancelDownload(_ updater: SPUUpdater) { store?.appUpdateMessage = L10n.t("updater.status.download_cancelled") }
     func updater(_ updater: SPUUpdater,willInstallUpdate item: SUAppcastItem) {
         // This is after validation, immediately before Sparkle requests termination.
         store?.appUpdateTargetBuild = Int(item.versionString)
-        store?.appUpdateMessage = "正在安装更新，完成后自动重新启动"
+        store?.appUpdateMessage = L10n.t("updater.status.installing")
     }
     func updater(_ updater: SPUUpdater,didAbortWithError error: Error) {
         store?.appUpdateTargetBuild = nil
@@ -68,10 +68,10 @@ final class AppUpdater: NSObject,SPUUpdaterDelegate {
         store?.checkingAppUpdate = false
         if let error {
             store?.appUpdateMessage = Self.message(for:error,checkingFeed:!foundUpdate)
-        } else if store?.appUpdateMessage == "正在检查更新…" {
+        } else if store?.appUpdateMessage == L10n.t("updater.status.checking") {
             // Cancelling the check is a successful cycle completion in Sparkle:
             // didAbortWithError is not called, but the status must still settle.
-            store?.appUpdateMessage = "已取消检查，可稍后重试"
+            store?.appUpdateMessage = L10n.t("updater.status.check_cancelled")
         }
     }
 
@@ -89,29 +89,29 @@ final class AppUpdater: NSObject,SPUUpdaterDelegate {
         func has(_ code: SUError) -> Bool {
             chain.contains { $0.domain == SUSparkleErrorDomain && $0.code == Int(code.rawValue) }
         }
-        if has(.noUpdateError) { return "当前已是最新版本" }
+        if has(.noUpdateError) { return L10n.t("updater.status.up_to_date") }
         if chain.contains(where: { $0.domain == NSURLErrorDomain && $0.code == NSURLErrorCancelled }) || has(.installationCanceledError) {
-            return "已取消更新，可稍后重试"
+            return L10n.t("updater.status.cancelled")
         }
         if chain.contains(where: { $0.domain == NSURLErrorDomain && $0.code == NSURLErrorTimedOut }) {
-            return "连接更新服务器超时，请稍后重试"
+            return L10n.t("updater.error.timeout")
         }
         if chain.contains(where: { $0.domain == NSURLErrorDomain }) {
-            return "无法连接更新服务器，请检查网络后重试"
+            return L10n.t("updater.error.unreachable")
         }
         // Sparkle 2.10 exposes an HTTP failure's status in the download error
         // description, rather than as a separate userInfo value.
         if chain.contains(where: { $0.domain == SUSparkleErrorDomain && $0.code == Int(SUError.downloadError.rawValue) && $0.localizedDescription.hasSuffix("(404)") }) {
-            return checkingFeed ? "更新源暂不可用（尚未发布或已移除），请稍后重试" : "更新包暂不可用，请稍后重试"
+            return checkingFeed ? L10n.t("updater.error.feed_404") : L10n.t("updater.error.package_404")
         }
         if has(.signatureError) || has(.validationError) {
-            return "更新校验失败，已停止安装，请稍后重试"
+            return L10n.t("updater.error.validation")
         }
         if has(.authenticationFailure) || has(.installationWriteNoPermissionError) {
-            return "更新未获得安装权限，请完成管理员授权后重试"
+            return L10n.t("updater.error.permission")
         }
-        if has(.downloadError) { return "更新下载失败，请检查网络后重试" }
-        if has(.appcastError) || has(.appcastParseError) { return "无法获取更新信息，请稍后重试" }
-        return "更新未能完成，请稍后重试"
+        if has(.downloadError) { return L10n.t("updater.error.download") }
+        if has(.appcastError) || has(.appcastParseError) { return L10n.t("updater.error.appcast") }
+        return L10n.t("updater.error.generic")
     }
 }

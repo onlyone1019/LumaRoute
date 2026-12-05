@@ -12,17 +12,17 @@ public enum LANShareLinkFormat: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .shadowrocket: return "小火箭 (Shadowrocket)"
-        case .socks5: return "通用 SOCKS5 (Karing / Stash / Loon)"
-        case .surge: return "Surge 配置行"
-        case .http: return "HTTP 代理"
+        case .shadowrocket: return L10n.t("lan.format.shadowrocket")
+        case .socks5: return L10n.t("lan.format.socks5")
+        case .surge: return L10n.t("lan.format.surge")
+        case .http: return L10n.t("lan.format.http")
         }
     }
 
     public var shortLabel: String {
         switch self {
-        case .shadowrocket: return "小火箭"
-        case .socks5: return "通用 SOCKS5"
+        case .shadowrocket: return L10n.t("lan.format.shadowrocket.short")
+        case .socks5: return L10n.t("lan.format.socks5.short")
         case .surge: return "Surge"
         case .http: return "HTTP"
         }

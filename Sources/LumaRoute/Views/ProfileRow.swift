@@ -24,53 +24,53 @@ struct ProfileRow:View {
         .sheet(isPresented:$editingComposition) { CompositionSheet(profile:profile,profiles:store.database.profiles,activeID:store.database.activeProfileID) }
         .sheet(isPresented:$showingOptions) { SubscriptionOptionsSheet(profile:profile) }
         .sheet(isPresented:$showingChanges) { SubscriptionChangesSheet(profile:profile) }
-        .alert("删除「\(profile.name)」？",isPresented:$confirmingDelete) {
-            Button("取消",role:.cancel) {}
-            Button("删除",role:.destructive) { store.perform { try await store.deleteProfile(profile) } }
+        .alert(L10n.f("profile.delete.title", profile.name),isPresented:$confirmingDelete) {
+            Button(L10n.t("action.cancel"),role:.cancel) {}
+            Button(L10n.t("action.delete"),role:.destructive) { store.perform { try await store.deleteProfile(profile) } }
         } message: {
-            Text(active ? "此配置当前正在使用。删除后将自动停止系统代理与 TUN 接管，并在本机保留一份恢复备份。" : "删除后将在本机自动保留一份恢复备份。")
+            Text(active ? L10n.t("profile.delete.active_message") : L10n.t("profile.delete.message"))
         }
     }
     private var info:some View {
         VStack(alignment:.leading,spacing:5) {
             HStack(spacing:8) {
                 Text(profile.name).font(.system(size:15,weight:.semibold)).lineLimit(1)
-                if active { StatusPill(text:"使用中") }
+                if active { StatusPill(text:L10n.t("profile.status.active")) }
             }
             Text(profile.displaySource).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
-            Text((profile.lastUpdated.map { "上次更新 "+$0.formatted(date:.abbreviated,time:.shortened) } ?? "尚未更新")+(profile.isRemote ? " · 每 \(profile.updateHours.formatted()) 小时更新":"")).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
-            if profile.composition != nil { Text("组合配置 · 精简分流与自动故障转移").font(.system(size:12)).foregroundStyle(.secondary) }
-            if profile.userAgent != nil { Label("自定义 User-Agent",systemImage:"slider.horizontal.3").font(.system(size:12)).foregroundStyle(.secondary) }
-            if let error=profile.lastError { Label("更新失败，已保留旧配置："+error,systemImage:"exclamationmark.triangle.fill").font(.system(size:12)).foregroundStyle(.orange).lineLimit(2) }
+            Text((profile.lastUpdated.map { L10n.f("profile.last_updated", $0.formatted(date:.abbreviated,time:.shortened)) } ?? L10n.t("profile.never_updated"))+(profile.isRemote ? L10n.f("profile.update_interval", profile.updateHours.formatted()) : "")).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
+            if profile.composition != nil { Text(L10n.t("profile.composition.subtitle")).font(.system(size:12)).foregroundStyle(.secondary) }
+            if profile.userAgent != nil { Label(L10n.t("profile.custom_ua"),systemImage:"slider.horizontal.3").font(.system(size:12)).foregroundStyle(.secondary) }
+            if let error=profile.lastError { Label(L10n.f("profile.last_error", error),systemImage:"exclamationmark.triangle.fill").font(.system(size:12)).foregroundStyle(.orange).lineLimit(2) }
             if let change = profile.lastChange {
-                Button(change.summary+" · 查看变化") { showingChanges = true }.buttonStyle(.link).font(.system(size:12))
-                if !change.selectedNodesRemoved.isEmpty { Label("原选中节点已移除，请检查当前出口",systemImage:"exclamationmark.triangle.fill").font(.system(size:12)).foregroundStyle(.orange) }
+                Button(L10n.f("profile.view_changes", change.summary)) { showingChanges = true }.buttonStyle(.link).font(.system(size:12))
+                if !change.selectedNodesRemoved.isEmpty { Label(L10n.t("profile.selected_removed"),systemImage:"exclamationmark.triangle.fill").font(.system(size:12)).foregroundStyle(.orange) }
             }
         }
     }
     private var usage:some View {
         VStack(alignment:.leading,spacing:7) {
             if let composition = profile.composition {
-                Text("参与订阅").font(.system(size:13,weight:.medium))
-                Text(store.subscriptionProfiles.filter { composition.profileIDs.contains($0.id) }.map(\.name).joined(separator:"、")).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
+                Text(L10n.t("profile.composition.members")).font(.system(size:13,weight:.medium))
+                Text(store.subscriptionProfiles.filter { composition.profileIDs.contains($0.id) }.map(\.name).joined(separator:", ")).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
             } else if let used=profile.usage {
-                Text("已用 "+Format.bytes(used.usedBytes)+(used.total.map { " / "+Format.bytes($0) } ?? "")).font(.system(size:13,weight:.medium)).monospacedDigit()
+                Text(L10n.f("profile.used_label", Format.bytes(used.usedBytes)+(used.total.map { " / "+Format.bytes($0) } ?? ""))).font(.system(size:13,weight:.medium)).monospacedDigit()
                 if let fraction=used.usedFraction { UsageBar(fraction:fraction) }
-                Text(used.expire.map { "到期 "+$0.formatted(date:.abbreviated,time:.omitted) } ?? "到期信息未提供").font(.system(size:12)).foregroundStyle(.secondary)
-            } else { Text("流量信息未提供").font(.system(size:13)).foregroundStyle(.secondary) }
+                Text(used.expire.map { L10n.f("profile.expires_label", $0.formatted(date:.abbreviated,time:.omitted)) } ?? L10n.t("profile.no_expire")).font(.system(size:12)).foregroundStyle(.secondary)
+            } else { Text(L10n.t("profile.no_usage")).font(.system(size:13)).foregroundStyle(.secondary) }
         }
     }
     private var actions:some View {
         HStack(spacing:8) {
-            if profile.composition != nil { Button("编辑组合") { editingComposition = true } }
-            if profile.isRemote { Button("更新") { store.perform("正在更新「\(profile.name)」…") { try await store.update(profile,refreshMemberSources:true) } } }
-            if !active { Button("启用") { store.perform("正在切换到「\(profile.name)」…") { try await store.activate(profile) } }.buttonStyle(.borderedProminent) }
+            if profile.composition != nil { Button(L10n.t("profile.edit_composition")) { editingComposition = true } }
+            if profile.isRemote { Button(L10n.t("settings.maintenance.update")) { store.perform(L10n.f("busy.updating_profile", profile.name)) { try await store.update(profile,refreshMemberSources:true) } } }
+            if !active { Button(L10n.t("profile.enable")) { store.perform(L10n.f("busy.switching_profile", profile.name)) { try await store.activate(profile) } }.buttonStyle(.borderedProminent) }
             Menu {
-                if profile.isRemote { Button("订阅设置…") { showingOptions = true }; Divider() }
-                else if profile.composition == nil { Button("重命名…") { showingOptions = true }; Divider() }
-                Button("删除",role:.destructive) { confirmingDelete = true }
+                if profile.isRemote { Button(L10n.t("profile.menu.options")) { showingOptions = true }; Divider() }
+                else if profile.composition == nil { Button(L10n.t("profile.menu.rename")) { showingOptions = true }; Divider() }
+                Button(L10n.t("action.delete"),role:.destructive) { confirmingDelete = true }
             } label:{ Image(systemName:"ellipsis").frame(width:28,height:28).contentShape(Rectangle()) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("更多")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel(L10n.t("action.more"))
         }.fixedSize(horizontal:true,vertical:false).disabled(store.busy)
     }
 }

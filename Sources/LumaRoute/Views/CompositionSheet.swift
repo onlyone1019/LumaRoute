@@ -54,7 +54,7 @@ struct CompositionSheet: View {
         }
     }
     init(profile: Profile? = nil,profiles: [Profile],activeID: UUID?) {
-        let original = profile ?? Profile(name:"组合配置",isRemote:false)
+        let original = profile ?? Profile(name:L10n.t("subs.filter.composition"),isRemote:false)
         _profile = State(initialValue:original)
         var composition = original.composition ?? SubscriptionComposition()
         if original.composition == nil {
@@ -65,13 +65,13 @@ struct CompositionSheet: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            Text(profile.composition == nil ? "新建组合配置":"编辑组合配置").font(.title2.bold())
-            TextField("组合名称",text:$profile.name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("组合名称")
+            Text(profile.composition == nil ? L10n.t("comp.title.new") : L10n.t("comp.title.edit")).font(.title2.bold())
+            TextField(L10n.t("comp.name_placeholder"),text:$profile.name).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("comp.name_placeholder"))
             ScrollView {
                 VStack(alignment:.leading,spacing:18) {
                     Panel(padding:16) {
                         VStack(alignment:.leading,spacing:10) {
-                            Text("参与聚合的订阅").font(.system(size:14,weight:.semibold))
+                            Text(L10n.t("comp.members_title")).font(.system(size:14,weight:.semibold))
                             ForEach(store.subscriptionProfiles) { item in
                                 Toggle(item.name,isOn:Binding(get:{draft.profileIDs.contains(item.id)},set:{ selected in
                                     if selected { draft.profileIDs.append(item.id) } else { draft.profileIDs.removeAll { $0 == item.id } }
@@ -80,13 +80,13 @@ struct CompositionSheet: View {
                                     }
                                 })).toggleStyle(.checkbox)
                             }
-                            if store.subscriptionProfiles.count < 2 { Text("请先添加至少两个订阅或本地配置。").font(.system(size:13)).foregroundStyle(.secondary) }
+                            if store.subscriptionProfiles.count < 2 { Text(L10n.t("comp.min_two_hint")).font(.system(size:13)).foregroundStyle(.secondary) }
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
                     Panel(padding:16) {
                         VStack(alignment:.leading,spacing:8) {
-                            Text("组合说明").font(.system(size:14,weight:.semibold))
-                            Text("合并去重全部节点，内置自动故障转移与国内直连。可在此预先配置一条链式代理，保存后也可在「代理」与「规则」页继续调整。")
+                            Text(L10n.t("comp.about_title")).font(.system(size:14,weight:.semibold))
+                            Text(L10n.t("comp.about_detail"))
                                 .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
@@ -96,10 +96,10 @@ struct CompositionSheet: View {
             }
             if let failure = displayedFailure { Text(failure).font(.system(size:13)).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
-                Toggle("保存后启用",isOn:$activate).toggleStyle(.checkbox).disabled(profile.id == store.database.activeProfileID)
+                Toggle(L10n.t("comp.activate_after_save"),isOn:$activate).toggleStyle(.checkbox).disabled(profile.id == store.database.activeProfileID)
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(activate ? "保存并启用":"保存组合") {
+                Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(activate ? L10n.t("comp.save_and_enable") : L10n.t("comp.save")) {
                     var proposed = profile
                     proposed.name = proposed.name.trimmingCharacters(in:.whitespacesAndNewlines)
                     proposed.composition = draft
@@ -143,7 +143,7 @@ struct CompositionSheet: View {
                     )
                     guard !Task.isCancelled else { return }
                     outlets = loaded
-                    outletsFailure = loaded.isEmpty ? "当前组合没有可用节点" : nil
+                    outletsFailure = loaded.isEmpty ? L10n.t("comp.no_nodes") : nil
                 } catch is CancellationError {
                     return
                 } catch {
@@ -177,13 +177,13 @@ struct CompositionSheet: View {
     private var nodeSourceOptions: some View {
         Panel(padding:16) {
             VStack(alignment:.leading,spacing:12) {
-                Text("节点源").font(.system(size:14,weight:.semibold))
+                Text(L10n.t("comp.node_sources")).font(.system(size:14,weight:.semibold))
                 ForEach(nodeSources) { source in
                     if source.isFile {
                         HStack {
                             Text(source.title)
                             Spacer()
-                            Button(source.hasSavedFile || importedFiles.contains(source.id) ? "重新选择文件":"导入节点文件…") {
+                            Button(source.hasSavedFile || importedFiles.contains(source.id) ? L10n.t("comp.reselect_file") : L10n.t("comp.import_node_file")) {
                                 importingSource = source; pickingFile = true
                             }
                         }
@@ -194,8 +194,8 @@ struct CompositionSheet: View {
                             routes[source.id] = SubscriptionDownloadRoute(rawValue:value)
                             draft.providerDownloadRoutes = routes
                             outlets = [:]
-                        }),value:route?.label ?? "选择下载方式",showsLabel:true) {
-                            Text("选择下载方式").tag("")
+                        }),value:route?.label ?? L10n.t("comp.choose_download_route"),showsLabel:true) {
+                            Text(L10n.t("comp.choose_download_route")).tag("")
                             ForEach(SubscriptionDownloadRoute.allCases) { Text($0.label).tag($0.rawValue) }
                         }
                     }
@@ -208,42 +208,42 @@ struct CompositionSheet: View {
         Panel(padding:16) {
             VStack(alignment:.leading,spacing:12) {
                 HStack {
-                    Text("链式代理").font(.system(size:14,weight:.semibold))
+                    Text(L10n.t("proxies.tab.chains")).font(.system(size:14,weight:.semibold))
                     Spacer()
-                    if chain != nil { Button("移除草稿") { chain = nil; outletsFailure = nil } }
-                    else { Button("添加链路") { chain = ProxyChain() }.disabled(members.count < 2) }
+                    if chain != nil { Button(L10n.t("comp.remove_draft")) { chain = nil; outletsFailure = nil } }
+                    else { Button(L10n.t("comp.add_chain")) { chain = ProxyChain() }.disabled(members.count < 2) }
                 }
                 if let chain {
-                    TextField("链路名称，例如 美国 VPS",text:Binding(get:{chain.name},set:{self.chain?.name = $0}))
+                    TextField(L10n.t("comp.chain_name_placeholder"),text:Binding(get:{chain.name},set:{self.chain?.name = $0}))
                         .textFieldStyle(LumaTextFieldStyle())
                     if loadingOutlets {
                         HStack(spacing:8) {
                             ProgressView().controlSize(.small)
-                            Text("正在自动加载候选节点…").font(.system(size:13)).foregroundStyle(.secondary)
+                            Text(L10n.t("comp.loading_nodes")).font(.system(size:13)).foregroundStyle(.secondary)
                         }
                     } else if outlets.isEmpty {
                         HStack(spacing:10) {
-                            Text("未能读取到候选节点").font(.system(size:13)).foregroundStyle(.secondary)
-                            Button("重新读取") { outletsLoadTrigger += 1 }
+                            Text(L10n.t("comp.failed_load_nodes")).font(.system(size:13)).foregroundStyle(.secondary)
+                            Button(L10n.t("comp.reload_nodes")) { outletsLoadTrigger += 1 }
                         }
                     } else {
-                        LumaPicker("前置方式",selection:Binding(get:{chain.upstreamMode},set:{ self.chain?.upstreamMode = $0 }),value:chain.upstreamMode.label,showsLabel:true) {
+                        LumaPicker(L10n.t("chain.upstream_mode"),selection:Binding(get:{chain.upstreamMode},set:{ self.chain?.upstreamMode = $0 }),value:chain.upstreamMode.label,showsLabel:true) {
                             ForEach(ProxyChainUpstreamMode.allCases) { Text($0.label).tag($0) }
                         }
                         if chain.upstreamMode == .autoFallback {
-                            Text("自动从非落地订阅的健康节点中故障转移（跳过公告节点）；若其他订阅无可用节点，则回退排除落地节点本身。")
+                            Text(L10n.t("chain.auto_fallback_hint"))
                                 .font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                         } else if chain.upstreamMode == .subscription {
-                            LumaPicker("前置订阅",selection:Binding(get:{chain.upstreamProfileID?.uuidString ?? ""},set:{ self.chain?.upstreamProfileID = UUID(uuidString:$0) }),value:members.first { $0.id == chain.upstreamProfileID }?.name ?? "选择前置订阅",showsLabel:true) {
-                                Text("选择前置订阅").tag("")
+                            LumaPicker(L10n.t("chain.upstream_sub"),selection:Binding(get:{chain.upstreamProfileID?.uuidString ?? ""},set:{ self.chain?.upstreamProfileID = UUID(uuidString:$0) }),value:members.first { $0.id == chain.upstreamProfileID }?.name ?? L10n.t("chain.choose_upstream_sub"),showsLabel:true) {
+                                Text(L10n.t("chain.choose_upstream_sub")).tag("")
                                 ForEach(members) { Text($0.name).tag($0.id.uuidString) }
                             }
                         } else {
-                            chainPicker("前置节点",selection:Binding(get:{chain.upstream},set:{ name in
+                            chainPicker(L10n.t("chain.upstream_node"),selection:Binding(get:{chain.upstream},set:{ name in
                                 self.chain?.upstream = name; self.chain?.upstreamIdentity = outlets[name]
                             }))
                         }
-                        chainPicker("落地节点",selection:Binding(get:{chain.landing},set:{ name in
+                        chainPicker(L10n.t("chain.landing_node"),selection:Binding(get:{chain.landing},set:{ name in
                             self.chain?.landing = name; self.chain?.landingIdentity = outlets[name]
                         }))
                     }
@@ -254,8 +254,8 @@ struct CompositionSheet: View {
 
     private func chainPicker(_ title: String,selection: Binding<String>) -> some View {
         let current = selection.wrappedValue
-        let value: String = if current.isEmpty { "选择具体节点" }
-        else if outlets[current] == nil { "已失效：\(current)" }
+        let value: String = if current.isEmpty { L10n.t("chain.choose_node") }
+        else if outlets[current] == nil { L10n.f("status.invalid_prefix", current) }
         else { current }
         return NodePickerButton(
             title: title,

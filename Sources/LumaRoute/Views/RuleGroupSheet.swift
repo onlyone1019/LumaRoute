@@ -38,17 +38,17 @@ struct RuleGroupSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(isCreating ? "新建规则分组" : "重命名分组").font(.title2.bold())
-                Text("分组用于整理相关规则并支持整组开关、调序与批量修改策略，匹配时按列表顺序展平生效。")
+                Text(isCreating ? L10n.t("rule_group.create_title") : L10n.t("rule_group.rename_title")).font(.title2.bold())
+                Text(L10n.t("rule_group.subtitle"))
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
             }
             SettingsGroup {
-                NativeRow(title: "分组名称", compact: true) {
-                    TextField("例如 AI 工具、系统服务、办公软件", text: $name)
+                NativeRow(title: L10n.t("rule_group.name"), compact: true) {
+                    TextField(L10n.t("rule_group.name_placeholder"), text: $name)
                         .textFieldStyle(LumaTextFieldStyle())
                         .frame(width: 260)
-                        .accessibilityLabel("分组名称")
+                        .accessibilityLabel(L10n.t("rule_group.name"))
                 }
             }
             if let error {
@@ -56,8 +56,8 @@ struct RuleGroupSheet: View {
             }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(isCreating ? "创建" : "保存") {
+                Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(isCreating ? L10n.t("action.create") : L10n.t("action.save")) {
                     do {
                         try CustomRuleGroup(name: trimmedName).validate()
                         onSave(trimmedName)

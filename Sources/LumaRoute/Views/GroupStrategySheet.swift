@@ -18,51 +18,51 @@ struct GroupStrategySheet: View {
         return base
     }
     private var candidateScopeLabel: String {
-        if draft.candidateFilter.isEmpty { return "全部代理节点" }
-        if let region = ProxyRegion.matching(filter: draft.candidateFilter) { return "仅\(region.label)节点" }
-        return "自定义筛选"
+        if draft.candidateFilter.isEmpty { return L10n.t("strategy_sheet.all_nodes") }
+        if let region = ProxyRegion.matching(filter: draft.candidateFilter) { return L10n.f("strategy_sheet.region_only", region.label) }
+        return L10n.t("strategy_sheet.custom_filter")
     }
     var body: some View {
         VStack(alignment:.leading,spacing:18) {
             VStack(alignment:.leading,spacing:4) {
-                Text("策略设置").font(.title2.bold())
-                Text(group.name).font(.system(size:14)).foregroundStyle(.secondary)
+                Text(L10n.t("strategy_sheet.title")).font(.title2.bold())
+                Text(L10n.displayGroupName(group.name)).font(.system(size:14)).foregroundStyle(.secondary)
             }
             SettingsGroup {
-                NativeRow(title:"选择方式") { LumaPicker("选择方式",selection:$draft.mode,value:draft.mode.label) { ForEach(GroupStrategyMode.allCases) { Text($0.label).tag($0) } }.frame(width:220) }
+                NativeRow(title:L10n.t("strategy_sheet.mode")) { LumaPicker(L10n.t("strategy_sheet.mode"),selection:$draft.mode,value:draft.mode.label) { ForEach(GroupStrategyMode.allCases) { Text($0.label).tag($0) } }.frame(width:220) }
                 if draft.mode != .subscription {
                     RowDivider()
-                    NativeRow(title:"候选范围") {
-                        LumaPicker("候选范围",selection:$draft.candidateFilter,value:candidateScopeLabel) {
-                            Text("全部代理节点").tag("")
+                    NativeRow(title:L10n.t("strategy_sheet.candidates")) {
+                        LumaPicker(L10n.t("strategy_sheet.candidates"),selection:$draft.candidateFilter,value:candidateScopeLabel) {
+                            Text(L10n.t("strategy_sheet.all_nodes")).tag("")
                             ForEach(regionOptions) { region in
-                                Text("仅\(region.label)节点").tag(region.pattern)
+                                Text(L10n.f("strategy_sheet.region_only", region.label)).tag(region.pattern)
                             }
                             if !draft.candidateFilter.isEmpty && ProxyRegion.matching(filter: draft.candidateFilter) == nil {
-                                Text("自定义筛选").tag(draft.candidateFilter)
+                                Text(L10n.t("strategy_sheet.custom_filter")).tag(draft.candidateFilter)
                             }
                         }.frame(width:220)
                     }
                     RowDivider()
-                    NativeRow(title:"测试间隔") { Stepper("\(draft.interval) 秒",value:$draft.interval,in:10...3600,step:10).fixedSize().accessibilityLabel("测试间隔").accessibilityValue("\(draft.interval) 秒") }
+                    NativeRow(title:L10n.t("strategy_sheet.interval")) { Stepper(L10n.f("unit.seconds", draft.interval),value:$draft.interval,in:10...3600,step:10).fixedSize().accessibilityLabel(L10n.t("strategy_sheet.interval")).accessibilityValue(L10n.f("unit.seconds", draft.interval)) }
                     if draft.mode == .lowestLatency {
                         RowDivider()
-                        NativeRow(title:"切换容差") { Stepper("\(draft.tolerance) ms",value:$draft.tolerance,in:0...1000,step:10).fixedSize().accessibilityLabel("切换容差").accessibilityValue("\(draft.tolerance) 毫秒") }
+                        NativeRow(title:L10n.t("strategy_sheet.tolerance")) { Stepper("\(draft.tolerance) ms",value:$draft.tolerance,in:0...1000,step:10).fixedSize().accessibilityLabel(L10n.t("strategy_sheet.tolerance")).accessibilityValue("\(draft.tolerance) ms") }
                     }
                 }
             }
             if draft.mode != .subscription {
                 VStack(alignment:.leading,spacing:4) {
-                    Text(draft.mode == .lowestLatency ? "定时测试候选节点。新节点的延迟改善超过容差时才切换，避免频繁跳动。" : "按原候选顺序优先使用第一个可用节点；当前节点不可用时切换到下一个。")
-                    Text("测试目标：\(store.database.settings.testURL)")
+                    Text(draft.mode == .lowestLatency ? L10n.t("strategy_sheet.latency_hint") : L10n.t("strategy_sheet.fallback_hint"))
+                    Text(L10n.f("strategy_sheet.test_url", store.database.settings.testURL))
                 }.font(.system(size:12)).foregroundStyle(.secondary)
             }
-            Text("仅对当前订阅的这个组生效。组名与其他组的引用关系保留；自动候选排除直连和策略组。选回“保持订阅策略”可恢复原分组。").font(.system(size:12)).foregroundStyle(.secondary)
+            Text(L10n.t("strategy_sheet.scope_note")).font(.system(size:12)).foregroundStyle(.secondary)
             if let failure { Text(failure).font(.system(size:12)).foregroundStyle(.red) }
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("应用策略") {
+                Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.t("strategy_sheet.apply")) {
                     let strategy = draft
                     store.perform {
                         do { try await store.saveStrategy(strategy); dismiss() }

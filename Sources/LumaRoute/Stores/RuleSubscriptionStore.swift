@@ -14,21 +14,21 @@ extension AppStore {
         return targets
     }
     func ruleSubscriptionProblem(_ item: RuleSubscription) -> String? {
-        if item.enabled && !ruleSubscriptionTargets.contains(item.target) { return "目标策略组已不存在，此规则订阅已暂停；请选择新的策略组。" }
+        if item.enabled && !ruleSubscriptionTargets.contains(item.target) { return L10n.t("store.rule_sub.target_missing_paused") }
         return item.lastError
     }
     func saveRuleSubscription(_ proposed: RuleSubscription) async throws {
-        guard proposed.profileID == database.activeProfileID else { throw LumaError.message("机场配置已切换，请重新打开规则订阅设置") }
+        guard proposed.profileID == database.activeProfileID else { throw LumaError.message(L10n.t("store.rule_sub.profile_changed")) }
         try proposed.validate()
-        guard !proposed.enabled || ruleSubscriptionTargets.contains(proposed.target) else { throw LumaError.message("目标策略组已不存在，请重新选择") }
-        guard !(database.ruleSubscriptions ?? []).contains(where:{$0.profileID == proposed.profileID && $0.catalogID == proposed.catalogID && $0.id != proposed.id}) else { throw LumaError.message("当前机场配置已经添加了这个规则集") }
+        guard !proposed.enabled || ruleSubscriptionTargets.contains(proposed.target) else { throw LumaError.message(L10n.t("store.rule_sub.target_missing")) }
+        guard !(database.ruleSubscriptions ?? []).contains(where:{$0.profileID == proposed.profileID && $0.catalogID == proposed.catalogID && $0.id != proposed.id}) else { throw LumaError.message(L10n.t("store.rule_sub.duplicate")) }
         if proposed.revision == nil { try await updateRuleSubscription(proposed); return }
         var next = database
         var items = next.ruleSubscriptions ?? []
-        guard let index = items.firstIndex(where:{$0.id == proposed.id}) else { throw LumaError.message("规则订阅已不存在") }
+        guard let index = items.firstIndex(where:{$0.id == proposed.id}) else { throw LumaError.message(L10n.t("store.rule_sub.not_found")) }
         items[index] = proposed; next.ruleSubscriptions = items
         try await commitRuleSubscriptions(next)
-        notice = "规则订阅设置已应用"
+        notice = L10n.t("store.rule_sub.applied")
     }
     func updateRuleSubscription(_ proposed: RuleSubscription,background: Bool = false) async throws {
         let existing = (database.ruleSubscriptions ?? []).first(where:{$0.id == proposed.id})
@@ -60,8 +60,8 @@ extension AppStore {
             if let index = items.firstIndex(where:{$0.id == item.id}) { items[index] = item } else { items.append(item) }
             next.ruleSubscriptions = items
             try await commitRuleSubscriptions(next,apply:changed && item.profileID == database.activeProfileID && item.enabled,contents:contents)
-            notice = changed ? "\(entry.title)已更新 · \(item.ruleCount) 条规则":"\(entry.title)内容未变化，已刷新更新时间"
-            appendLog(source:"规则订阅",message:notice!)
+            notice = changed ? L10n.f("store.rule_sub.updated", entry.title, L10n.plural("count.rules", item.ruleCount)) : L10n.f("store.rule_sub.unchanged", entry.title)
+            appendLog(source:L10n.t("log.source.rule_sub"),message:notice!)
         } catch is CancellationError { throw CancellationError() }
         catch {
             if background && !ownsLock { try await waitForSubscriptionCommit(); busy = true; ownsLock = true }
@@ -71,7 +71,7 @@ extension AppStore {
                 next.ruleSubscriptions?[index].lastError = Redactor.clean(error.localizedDescription)
                 try? await store.saveAsync(next); database = next
             }
-            appendLog(level:"warning",source:"规则订阅",message:"更新失败，已保留上次可用规则："+Redactor.clean(error.localizedDescription))
+            appendLog(level:"warning",source:L10n.t("log.source.rule_sub"),message:L10n.f("store.rule_sub.update_failed_kept", Redactor.clean(error.localizedDescription)))
             throw error
         }
     }
@@ -88,14 +88,14 @@ extension AppStore {
     func updateAllRuleSubscriptions() async throws {
         var failures = 0
         for item in currentRuleSubscriptions { do { try await updateRuleSubscription(item) } catch { failures += 1 } }
-        if failures > 0 { throw LumaError.message("\(failures) 个规则订阅更新失败，旧规则已保留") }
+        if failures > 0 { throw LumaError.message(L10n.f("store.rule_sub.batch_failed", failures)) }
     }
     func deleteRuleSubscription(_ item: RuleSubscription) async throws {
         _ = try await store.backupAsync(database,automatic:true)
         var next = database
         next.ruleSubscriptions?.removeAll { $0.id == item.id }
         try await commitRuleSubscriptions(next)
-        notice = "规则订阅已移除，机场原规则保留；可从本地备份恢复"
+        notice = L10n.t("store.rule_sub.removed")
     }
     func moveRuleSubscription(_ item: RuleSubscription, direction: Int) async throws {
         var next = database

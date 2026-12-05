@@ -22,30 +22,30 @@ struct LumaRouteApp: App {
                     delegate.configure(store:store,openMainWindow:{ openWindow(id:"main") })
                     if store.runner == nil { await store.bootstrap() }
                 }
-                .alert("操作未完成",isPresented:Binding(get:{store.error != nil},set:{if !$0 { store.error=nil }})) {
-                    Button("查看日志") { store.error=nil; store.page = .logs }
-                    Button("网络诊断") { store.error=nil; store.page = .overview; store.showingDiagnostics = true }
-                    Button("好",role:.cancel) { store.error=nil }
+                .alert(L10n.t("alert.action_incomplete"),isPresented:Binding(get:{store.error != nil},set:{if !$0 { store.error=nil }})) {
+                    Button(L10n.t("action.view_logs")) { store.error=nil; store.page = .logs }
+                    Button(L10n.t("action.network_diagnostics")) { store.error=nil; store.page = .overview; store.showingDiagnostics = true }
+                    Button(L10n.t("action.ok"),role:.cancel) { store.error=nil }
                 } message: { Text(store.error ?? "") }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width:1280,height:850)
         .commands {
             CommandGroup(replacing:.appSettings) {
-                Button("设置…") { store.page = .settings; openWindow(id:"main") }.keyboardShortcut(",")
+                Button(L10n.t("menu.settings")) { store.page = .settings; openWindow(id:"main") }.keyboardShortcut(",")
             }
             CommandGroup(after:.appInfo) {
-                Button("检查更新…") {
+                Button(L10n.t("menu.check_updates")) {
                     store.page = .settings; store.settingsTab = "更新与备份"; openWindow(id:"main")
                     Task { await store.checkAppUpdate() }
                 }.disabled(store.checkingAppUpdate)
             }
             CommandGroup(replacing:.newItem) {
-                Button("添加订阅…") { store.page = .subscriptions; store.addingSubscription = true; openWindow(id:"main") }.keyboardShortcut("n")
+                Button(L10n.t("menu.add_subscription")) { store.page = .subscriptions; store.addingSubscription = true; openWindow(id:"main") }.keyboardShortcut("n")
             }
-            CommandMenu("代理") {
-                Button(store.connected ? "暂停连接":"连接") { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(store.busy || !store.coreReady || (!store.connected && store.activeProfile == nil))
-                ForEach(LumaRouteCore.RouteMode.allCases) { mode in Button(mode.label+"模式") { store.setMode(mode) } }
+            CommandMenu(L10n.t("menu.proxy")) {
+                Button(store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect")) { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(store.busy || !store.coreReady || (!store.connected && store.activeProfile == nil))
+                ForEach(LumaRouteCore.RouteMode.allCases) { mode in Button(L10n.f("menu.mode.item", mode.label)) { store.setMode(mode) } }
             }
         }
     }
@@ -83,12 +83,36 @@ final class AppDelegate: NSObject,NSApplicationDelegate {
     private var visibilityUpdatePending = false
     private var launchFinished = false
     private var initialWindowActivation = true
+    private var pendingRelaunchURL: URL?
     private let windowLogger = Logger(subsystem:"app.lumaroute.desktop",category:"Windowing")
     func configure(store:AppStore,openMainWindow:@escaping ()->Void) {
         self.store = store
+        store.relaunchApp = { [weak self] in self?.requestRelaunch() }
         scheduleVisibilityUpdate()
         createMainWindow = openMainWindow
         if statusMenu == nil { statusMenu = StatusMenuController(store:store,openMainWindow:{ [weak self] in self?.presentMainWindow() }) }
+    }
+    func requestRelaunch() {
+        let appURL = Bundle.main.bundleURL
+        guard appURL.pathExtension == "app" else { return }
+        pendingRelaunchURL = appURL
+        NSApp.terminate(nil)
+    }
+    private static func spawnRelaunchHelper(appURL: URL) {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.standardInput = FileHandle.nullDevice
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        task.arguments = [
+            "-c",
+            "trap '' HUP; i=0; while kill -0 \"$1\" 2>/dev/null; do i=$((i+1)); [ \"$i\" -ge 150 ] && exit 0; sleep 0.1; done; sleep 0.4; /usr/bin/open \"$2\"",
+            "relaunch",
+            String(pid),
+            appURL.path
+        ]
+        try? task.run()
     }
     func registerMainWindow(_ window:NSWindow) {
         guard !mainWindows.contains(window) else { return }
@@ -219,10 +243,15 @@ final class AppDelegate: NSObject,NSApplicationDelegate {
             do {
                 try await store?.prepareAppUpdateRestart()
                 await store?.shutdown()
+                if let url = pendingRelaunchURL {
+                    pendingRelaunchURL = nil
+                    Self.spawnRelaunchHelper(appURL: url)
+                }
                 sender.reply(toApplicationShouldTerminate:true)
             } catch {
                 terminating = false
-                store?.report(error,source:"应用更新")
+                pendingRelaunchURL = nil
+                store?.report(error,source:L10n.t("log.source.app_update"))
                 sender.reply(toApplicationShouldTerminate:false)
             }
         }

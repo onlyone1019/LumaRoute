@@ -7,14 +7,14 @@ struct RootView:View {
     @State private var columnVisibility = NavigationSplitViewVisibility.all
     var body:some View {
         NavigationSplitView(columnVisibility:$columnVisibility) {
-            SidebarView().navigationSplitViewColumnWidth(min:190,ideal:200,max:230)
+            SidebarView().navigationSplitViewColumnWidth(min:200,ideal:212,max:240)
         } detail: {
             ZStack(alignment:.topTrailing) {
                 VStack(spacing:14) {
                     if store.serviceSetup != .ready { ServiceBanner() }
                     PageHostView().frame(maxWidth:.infinity,maxHeight:.infinity)
                 }.padding(.horizontal,28).padding(.top,12).padding(.bottom,22)
-                if store.busy { BusyBanner(message:store.busyMessage ?? "正在处理…") }
+                if store.busy { BusyBanner(message:store.busyMessage ?? L10n.t("busy.processing")) }
                 NoticeToast()
             }.frame(maxWidth:.infinity,maxHeight:.infinity).background(.background)
         }
@@ -45,7 +45,9 @@ struct SidebarRow:View {
             HStack(spacing:14) {
                 Image(systemName:page.icon).font(.system(size:18,weight:.medium))
                     .foregroundStyle(selected ? LumaPalette.accent:Color.primary.opacity(0.85)).frame(width:26)
-                Text(page.rawValue).font(.system(size:15,weight:selected ? .semibold:.regular)).tracking(1.5)
+                Text(page.title).font(.system(size:15,weight:selected ? .semibold:.regular))
+                    .tracking(L10n.currentLocale.language.languageCode?.identifier == "zh" ? 1.5 : 0)
+                    .lineLimit(1)
                 Spacer(minLength:0)
             }.padding(.horizontal,14).frame(height:42).contentShape(shape)
         }.buttonStyle(.plain)
@@ -60,8 +62,8 @@ struct SidebarStatus:View {
         HStack(alignment:.top,spacing:10) {
             StatusDot(active:store.connected).padding(.top,5)
             VStack(alignment:.leading,spacing:3) {
-                Text(store.connected ? "已连接":"未接管网络").font(.system(size:13,weight:.medium))
-                Text(store.database.settings.tun ? "TUN 已开启":store.database.settings.systemProxy ? "系统代理已开启":store.coreReady ? "内核运行中":"内核未就绪").font(.system(size:12)).foregroundStyle(.secondary)
+                Text(store.connected ? L10n.t("status.connected") : L10n.t("status.network_inactive")).font(.system(size:13,weight:.medium))
+                Text(store.database.settings.tun ? L10n.t("status.tun_on") : store.database.settings.systemProxy ? L10n.t("status.system_proxy_on") : store.coreReady ? L10n.t("status.core_running") : L10n.t("status.core_not_ready")).font(.system(size:12)).foregroundStyle(.secondary)
             }
             Spacer(minLength:0)
         }.padding(.horizontal,14).padding(.vertical,12)
@@ -75,8 +77,8 @@ struct ServiceBanner:View {
             HStack(spacing:14) {
                 IconBadge(icon:"checkmark.shield.fill")
                 VStack(alignment:.leading,spacing:3) {
-                    Text(store.serviceSetup == .update ? "完成应用更新":"启用网络功能").font(.system(size:15,weight:.semibold))
-                    Text(store.serviceInstalling ? "等待授权完成，随后自动连接":"授权后自动准备系统代理和 TUN，无需单独安装").font(.system(size:12)).foregroundStyle(.secondary)
+                    Text(store.serviceSetup == .update ? L10n.t("banner.service.update_title") : L10n.t("banner.service.enable_title")).font(.system(size:15,weight:.semibold))
+                    Text(store.serviceInstalling ? L10n.t("banner.service.installing_detail") : L10n.t("banner.service.enable_detail")).font(.system(size:12)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(store.serviceSetupButton) { store.installService(networkReady:true) }
@@ -105,7 +107,7 @@ struct NoticeToast:View {
             VStack { Spacer(); HStack(spacing:10) {
                 Image(systemName:"info.circle.fill").foregroundStyle(LumaPalette.accent)
                 Text(notice).font(.system(size:13))
-                Button { store.notice = nil } label:{ Image(systemName:"xmark").font(.system(size:11,weight:.semibold)) }.buttonStyle(.borderless).accessibilityLabel("关闭提示")
+                Button { store.notice = nil } label:{ Image(systemName:"xmark").font(.system(size:11,weight:.semibold)) }.buttonStyle(.borderless).accessibilityLabel(L10n.t("action.dismiss_notice"))
             }.padding(.horizontal,16).padding(.vertical,11).background(.regularMaterial,in:Capsule())
                 .shadow(color:.black.opacity(0.12),radius:12,y:4).padding(20) }
         }

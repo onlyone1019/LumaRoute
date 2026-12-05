@@ -48,7 +48,7 @@ struct ConnectionTableView:NSViewRepresentable {
 
     private enum Column:String,CaseIterable {
         case process,target,policy,download,upload
-        var title:String { switch self { case .process:"进程";case .target:"目标";case .policy:"策略";case .download:"下载";case .upload:"上传" } }
+        var title:String { switch self { case .process:L10n.t("connections.col.process");case .target:L10n.t("connections.col.target");case .policy:L10n.t("connections.filter.policy");case .download:L10n.t("traffic.download");case .upload:L10n.t("traffic.upload") } }
         var minimum:CGFloat { switch self { case .process:70;case .target:110;case .policy:80;case .download:75;case .upload:70 } }
         var ideal:CGFloat { switch self { case .process:90;case .target:150;case .policy:110;case .download:75;case .upload:70 } }
         var fixed:Bool { self == .download || self == .upload }
@@ -66,7 +66,7 @@ struct ConnectionTableView:NSViewRepresentable {
             }
         }
         func text(_ row:LiveConnection)->String { switch self {
-            case .process:row.processName;case .target:row.target;case .policy:row.policyName
+            case .process:row.processName;case .target:row.target;case .policy:L10n.displayGroupName(row.policyName)
             case .download:Format.bytes(row.download);case .upload:Format.bytes(row.upload)
         } }
     }
@@ -148,7 +148,7 @@ struct ConnectionTableView:NSViewRepresentable {
         func menu(for row:Int)->NSMenu? {
             guard displayed.indices.contains(row) else { return nil }
             let connection=displayed[row];let menu=NSMenu()
-            for (title,application) in [("此域名以后走",false),("此应用以后走",true)] {
+            for (title,application) in [(L10n.t("connections.menu.route_domain"),false),(L10n.t("connections.menu.route_app"),true)] {
                 let item=NSMenuItem(title:title,action:nil,keyEquivalent:"")
                 let options=NSMenu()
                 for target in parent.targets {

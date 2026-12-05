@@ -14,8 +14,8 @@ public struct SubscriptionChange: Codable, Equatable, Sendable {
     public var containsProviders: Bool
     public var uriNamesOnly: Bool
     public var summary: String {
-        if addedNodes.isEmpty && removedNodes.isEmpty && changedNodes.isEmpty { return "配置有变化 · 节点名单未变" }
-        return "节点新增 \(addedNodes.count) · 移除 \(removedNodes.count) · 修改 \(changedNodes.count)"
+        if addedNodes.isEmpty && removedNodes.isEmpty && changedNodes.isEmpty { return L10n.t("subscription.change.config_only") }
+        return L10n.f("subscription.change.nodes_summary", addedNodes.count, removedNodes.count, changedNodes.count)
     }
     public static func compare(old: String,new: String,selectedNodes: [String] = []) throws -> Self {
         func inventory(_ text: String) throws -> (nodes:[String:String],groups:Set<String>,providers:[String:String],uri:Bool) {
@@ -24,7 +24,7 @@ public struct SubscriptionChange: Codable, Equatable, Sendable {
             if let raw = parsed["_lumaroute_raw_provider"] as? String {
                 for (index,line) in raw.split(whereSeparator:\.isNewline).enumerated() {
                     let fragment = URLComponents(string:String(line))?.fragment
-                    let name = fragment.flatMap { $0.isEmpty ? nil:$0 } ?? "未命名节点 \(index+1)"
+                    let name = fragment.flatMap { $0.isEmpty ? nil:$0 } ?? L10n.f("sub_changes.unnamed_node", index+1)
                     nodes[name] = CoreUpdates.digest(Data(line.utf8))
                 }
             } else {

@@ -15,7 +15,7 @@ public enum SubscriptionFetcher {
         let trimmed = value.trimmingCharacters(in:.whitespaces)
         return trimmed.isEmpty ? nil : trimmed
     }
-    public static func displayURL(_ url: URL) -> String { "\(url.scheme ?? "https")://\(url.host ?? "未知来源")/••••" }
+    public static func displayURL(_ url: URL) -> String { "\(url.scheme ?? "https")://\(url.host ?? L10n.t("sub.unknown_source"))/••••" }
     public static func validatedURL(_ source: String) throws -> URL {
         guard let url = URL(string:source), ["https","http"].contains(url.scheme?.lowercased() ?? ""),
               let host = url.host, !host.isEmpty else { throw SubscriptionError.invalidAddress }
@@ -40,7 +40,7 @@ public enum SubscriptionFetcher {
         catch let error as URLError where error.code == .cancelled { throw CancellationError() }
         catch let error as SubscriptionError { throw error }
         catch { throw SubscriptionError.transport(error) }
-        guard let http = response as? HTTPURLResponse else { throw SubscriptionError.download("服务器没有返回有效的 HTTP 响应。") }
+        guard let http = response as? HTTPURLResponse else { throw SubscriptionError.download(L10n.t("error.subscription.invalid_http")) }
         guard (200...299).contains(http.statusCode) else { throw SubscriptionError.httpStatus(http.statusCode) }
         guard data.count <= 8*1024*1024 else { throw SubscriptionError.tooLarge }
         guard let decoded = String(data:data,encoding:.utf8) else { throw SubscriptionError.invalidEncoding }

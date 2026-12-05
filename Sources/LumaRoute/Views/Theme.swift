@@ -1,4 +1,5 @@
 import SwiftUI
+import LumaRouteCore
 
 /// Flat, tonal design tokens. Surfaces are separated by fill, never by strokes or shadows.
 enum LumaPalette {
@@ -26,7 +27,7 @@ struct LatencyChip:View {
     var failed = false
     var body:some View {
         let color = failed ? Color.red:delay.map(LumaPalette.latency) ?? Color.secondary
-        Text(failed ? "失败":delay.map { "\($0) ms" } ?? "未测试").font(.system(size:11,weight:.medium)).monospacedDigit()
+        Text(failed ? L10n.t("status.failed") : delay.map { "\($0) ms" } ?? L10n.t("status.untested")).font(.system(size:11,weight:.medium)).monospacedDigit()
             .foregroundStyle(color).padding(.horizontal,8).padding(.vertical,3).background(color.opacity(0.13),in:Capsule()).fixedSize()
     }
 }
@@ -42,7 +43,7 @@ struct UsageBar:View {
                         .frame(width:max(6,geo.size.width*min(1,max(0,fraction))))
                 }
             }
-            .accessibilityElement(children:.ignore).accessibilityLabel("已用流量").accessibilityValue("\(Int(fraction*100))%")
+            .accessibilityElement(children:.ignore).accessibilityLabel(L10n.t("usage.used_traffic")).accessibilityValue("\(Int(fraction*100))%")
     }
 }
 

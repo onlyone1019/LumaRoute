@@ -8,9 +8,9 @@ public enum ProxyChainUpstreamMode: String, Codable, CaseIterable, Identifiable,
     public var id: Self { self }
     public var label: String {
         switch self {
-        case .autoFallback: return "自动故障转移（默认）"
-        case .subscription: return "指定订阅自动故障转移"
-        case .manual: return "手动指定节点或策略组"
+        case .autoFallback: return L10n.t("chain.upstream.auto_fallback")
+        case .subscription: return L10n.t("chain.upstream.subscription")
+        case .manual: return L10n.t("chain.upstream.manual")
         }
     }
 }

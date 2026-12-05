@@ -19,7 +19,7 @@ struct SearchField:View {
             Image(systemName:"magnifyingglass").font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
             TextField(placeholder,text:$text).textFieldStyle(.plain).font(.system(size:13)).accessibilityLabel(placeholder)
             if !text.isEmpty {
-                Button { text = "" } label:{ Image(systemName:"xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain).accessibilityLabel("清除搜索")
+                Button { text = "" } label:{ Image(systemName:"xmark.circle.fill").foregroundStyle(.tertiary) }.buttonStyle(.plain).accessibilityLabel(L10n.t("action.clear_search"))
             }
         }.padding(.horizontal,12).frame(height:LumaControl.height).background(LumaPalette.tile,in:Capsule())
     }

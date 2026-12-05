@@ -29,11 +29,11 @@ struct TrafficGraph:View {
                         Circle().fill(LumaPalette.accent.opacity(0.22)).frame(width:16,height:16).position(last)
                         Circle().fill(LumaPalette.accent).frame(width:8,height:8).position(last)
                     }
-                    if idle { Text(samples.isEmpty ? "等待内核流量数据":"暂无流量 · 等待代理请求").font(.system(size:12)).foregroundStyle(.secondary).frame(maxWidth:.infinity,maxHeight:.infinity) }
+                    if idle { Text(samples.isEmpty ? L10n.t("traffic.waiting_core") : L10n.t("traffic.idle")).font(.system(size:12)).foregroundStyle(.secondary).frame(maxWidth:.infinity,maxHeight:.infinity) }
                 }
             }
-            HStack { Text("最近 60 次采样"); Spacer(); Text("现在") }.font(.system(size:11)).foregroundStyle(.tertiary).padding(.leading,gutter)
-        }.accessibilityElement(children:.ignore).accessibilityLabel("实时流量图").accessibilityValue(idle ? "暂无流量":"下载和上传速度随时间变化")
+            HStack { Text(L10n.t("traffic.last_60_samples")); Spacer(); Text(L10n.t("traffic.now")) }.font(.system(size:11)).foregroundStyle(.tertiary).padding(.leading,gutter)
+        }.accessibilityElement(children:.ignore).accessibilityLabel(L10n.t("traffic.graph_label")).accessibilityValue(idle ? L10n.t("traffic.no_traffic") : L10n.t("traffic.graph_value"))
     }
     /// `size` is the plot area; x starts after the label gutter.
     private func points(upload:Bool,size:CGSize)->[CGPoint] {

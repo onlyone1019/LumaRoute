@@ -36,6 +36,7 @@ struct NodePickerButton: View {
         guard !keyword.isEmpty else { return options }
         return options.filter {
             $0.name.localizedCaseInsensitiveContains(keyword) ||
+            L10n.displayGroupName($0.name).localizedCaseInsensitiveContains(keyword) ||
             ($0.subtitle?.localizedCaseInsensitiveContains(keyword) == true)
         }
     }
@@ -44,7 +45,7 @@ struct NodePickerButton: View {
         Group {
             if showsLabel {
                 HStack(spacing: 12) {
-                    Text(title).frame(width: 88, alignment: .leading)
+                    Text(title).frame(minWidth: 88, alignment: .leading)
                     trigger
                 }
             } else {
@@ -76,9 +77,9 @@ struct NodePickerButton: View {
         .help(value)
         .popover(isPresented: $presented, arrowEdge: .bottom) {
             VStack(spacing: 10) {
-                SearchField(placeholder: "搜索节点或来源", text: $search)
+                SearchField(placeholder: L10n.t("node_picker.search"), text: $search)
                 if filtered.isEmpty {
-                    Text(options.isEmpty ? "暂无可选节点" : "没有匹配的节点")
+                    Text(options.isEmpty ? L10n.t("node_picker.empty") : L10n.t("node_picker.no_match"))
                         .font(.system(size: 13)).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 96)
                 } else {
@@ -116,14 +117,14 @@ private struct NodePickerRow: View {
                     .opacity(selected ? 1 : 0)
                     .frame(width: 14)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(option.name).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1).truncationMode(.middle)
+                    Text(L10n.displayGroupName(option.name)).font(.system(size: 13, weight: selected ? .semibold : .regular)).lineLimit(1).truncationMode(.middle)
                     if let subtitle = option.subtitle, !subtitle.isEmpty {
                         Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: 6)
                 if option.isGroup {
-                    Text("策略组").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(L10n.t("proxies.tab.groups")).font(.system(size: 11)).foregroundStyle(.secondary)
                 } else if option.delay != nil || option.failed {
                     LatencyChip(delay: option.delay, failed: option.failed)
                 }

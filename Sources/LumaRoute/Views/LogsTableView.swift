@@ -117,7 +117,7 @@ struct LogsTableView:NSViewRepresentable {
             let font=NSFont.systemFont(ofSize:12)
             let line=CTLineCreateWithAttributedString(NSAttributedString(string:entry.message,attributes:[.font:font]))
             let textWidth=CTLineGetTypographicBounds(line,nil,nil,nil)
-            let height:CGFloat=textWidth>max(1,width-295) || entry.message.contains(where: \.isNewline) ? 40:25
+            let height:CGFloat=textWidth>max(1,width-325) || entry.message.contains(where: \.isNewline) ? 40:25
             heights[entry.id]=(entry.message,height);return height
         }
         func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView? {
@@ -141,7 +141,7 @@ struct LogsTableView:NSViewRepresentable {
         }
         func menu(_ row:Int)->NSMenu? {
             guard displayed.indices.contains(row) else { return nil }
-            let menu=NSMenu();let item=NSMenuItem(title:"复制详情",action:#selector(copyRow(_:)),keyEquivalent:"")
+            let menu=NSMenu();let item=NSMenuItem(title:L10n.t("logs.copy_details"),action:#selector(copyRow(_:)),keyEquivalent:"")
             item.target=self;item.representedObject=displayed[row].message;menu.addItem(item);return menu
         }
         @objc func copyRow(_ sender:NSMenuItem) {
@@ -155,8 +155,8 @@ struct LogTableRow:View {
     var body:some View {
         HStack(alignment:.top,spacing:12) {
             Text(entry.date.formatted(date:.omitted,time:.standard)).monospacedDigit().foregroundStyle(.secondary).frame(width:72,alignment:.leading)
-            HStack(spacing:6) { Circle().fill(entry.level=="error" ? .red:entry.level=="warning" ? .orange:.green).frame(width:7,height:7); Text(entry.level=="error" ? "错误":entry.level=="warning" ? "警告":entry.level=="info" ? "信息":entry.level) }.frame(width:64,alignment:.leading)
-            Text(entry.source).foregroundStyle(.secondary).frame(width:90,alignment:.leading).lineLimit(1)
+            HStack(spacing:6) { Circle().fill(entry.level=="error" ? .red:entry.level=="warning" ? .orange:.green).frame(width:7,height:7); Text(entry.level=="error" ? L10n.t("logs.level.error") : entry.level=="warning" ? L10n.t("logs.level.warning") : entry.level=="info" ? L10n.t("logs.level.info") : entry.level) }.frame(width:92,alignment:.leading)
+            Text(entry.source).foregroundStyle(.secondary).frame(width:120,alignment:.leading).lineLimit(1)
             Text(entry.message).frame(maxWidth:.infinity,alignment:.leading).lineLimit(2)
         }.font(.system(size:12)).padding(.vertical,5).padding(.horizontal,8)
     }

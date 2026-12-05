@@ -36,8 +36,8 @@ struct LANShareSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("扫码导入").font(.title2.bold())
-                Text("手机代理客户端扫码即可添加节点")
+                Text(L10n.t("settings.lan.qr_import")).font(.title2.bold())
+                Text(L10n.t("lan.sheet.subtitle"))
                     .font(.system(size: 13)).foregroundStyle(.secondary)
             }
 
@@ -68,45 +68,45 @@ struct LANShareSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
             } else {
-                Text("未检测到可用局域网地址或凭据未填写完整。").font(.system(size: 13)).foregroundStyle(.orange)
+                Text(L10n.t("lan.sheet.unavailable")).font(.system(size: 13)).foregroundStyle(.orange)
             }
 
             SettingsGroup {
                 if localHostname != nil && lanIP != nil {
-                    NativeRow(title: "连接地址", compact: true) {
+                    NativeRow(title: L10n.t("lan.sheet.address"), compact: true) {
                         LumaPicker(
-                            "连接地址",
+                            L10n.t("lan.sheet.address"),
                             selection: $useLocalDomain,
-                            value: useLocalDomain ? "固定域名 (.local)" : "当前 IP"
+                            value: useLocalDomain ? L10n.t("lan.sheet.local_domain") : L10n.t("lan.sheet.current_ip")
                         ) {
-                            Text("固定域名 (.local)").tag(true)
-                            Text("当前 IP").tag(false)
+                            Text(L10n.t("lan.sheet.local_domain")).tag(true)
+                            Text(L10n.t("lan.sheet.current_ip")).tag(false)
                         }.frame(width: 200)
                     }
                     RowDivider()
                 }
-                NativeRow(title: "客户端格式", compact: true) {
-                    LumaPicker("客户端格式", selection: $format, value: format.shortLabel) {
+                NativeRow(title: L10n.t("lan.sheet.format"), compact: true) {
+                    LumaPicker(L10n.t("lan.sheet.format"), selection: $format, value: format.shortLabel) {
                         ForEach(LANShareLinkFormat.allCases) { Text($0.shortLabel).tag($0) }
                     }.frame(width: 200)
                 }
             }
 
             if useLocalDomain && localHostname != nil {
-                Text(lanIP != nil ? ".local 域名在常用 Wi-Fi 间自动更新 IP；无法解析时切为「当前 IP」" : ".local 域名在常用 Wi-Fi 间自动更新 IP")
+                Text(lanIP != nil ? L10n.t("lan.sheet.mdns_hint_with_ip") : L10n.t("lan.sheet.mdns_hint"))
                     .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if needsApply {
-                Label("请先点击底部「应用设置」生效后再扫码", systemImage: "exclamationmark.triangle.fill")
+                Label(L10n.t("lan.sheet.apply_hint"), systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 12)).foregroundStyle(.orange)
             }
 
             HStack {
                 Spacer()
-                Button("关闭") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.t("action.close")) { dismiss() }.keyboardShortcut(.cancelAction)
                 if let link {
-                    Button("复制链接") {
-                        onCopy(link, "已复制\(format.shortLabel)节点链接")
+                    Button(L10n.t("settings.lan.copy_link")) {
+                        onCopy(link, L10n.f("lan.sheet.copied", format.shortLabel))
                     }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 }
             }

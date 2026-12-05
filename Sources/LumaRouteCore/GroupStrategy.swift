@@ -4,7 +4,11 @@ public enum GroupStrategyMode: String, Codable, CaseIterable, Identifiable, Send
     case subscription, lowestLatency = "url-test", fallback
     public var id: String { rawValue }
     public var label: String {
-        switch self { case .subscription: return "保持订阅策略"; case .lowestLatency: return "自动选择最低延迟"; case .fallback: return "故障转移" }
+        switch self {
+        case .subscription: return L10n.t("strategy.mode.subscription")
+        case .lowestLatency: return L10n.t("strategy.mode.lowest_latency")
+        case .fallback: return L10n.t("strategy.mode.fallback")
+        }
     }
 }
 public struct GroupStrategy: Codable, Equatable, Sendable {
@@ -19,7 +23,7 @@ public struct GroupStrategy: Codable, Equatable, Sendable {
     }
     public static let japanFilter = "(?i)日本|东京|大阪|japan|tokyo|osaka|🇯🇵"
     public func validate() throws {
-        guard !group.isEmpty, (10...3600).contains(interval), (0...1000).contains(tolerance), candidateFilter.utf8.count <= 1024 else { throw LumaError.message("自动策略的测试间隔或切换容差无效") }
+        guard !group.isEmpty, (10...3600).contains(interval), (0...1000).contains(tolerance), candidateFilter.utf8.count <= 1024 else { throw LumaError.message(L10n.t("error.strategy.invalid_params")) }
         if !candidateFilter.isEmpty { _ = try NSRegularExpression(pattern:candidateFilter) }
     }
 }
@@ -38,7 +42,7 @@ extension ConfigComposer {
             }
             let providers = group["use"] as? [String] ?? []
             let includeAll = group["include-all"] as? Bool == true || group["include-all-providers"] as? Bool == true || group["include-all-proxies"] as? Bool == true
-            guard !members.isEmpty || !providers.isEmpty || includeAll else { throw LumaError.message("\(strategy.group) 没有匹配的代理节点；请调整候选范围，或设置其引用的策略组") }
+            guard !members.isEmpty || !providers.isEmpty || includeAll else { throw LumaError.message(L10n.f("error.strategy.no_candidates", strategy.group)) }
             group["proxies"] = members
             group["type"] = strategy.mode.rawValue
             group["url"] = settings.testURL

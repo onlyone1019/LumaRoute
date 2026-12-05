@@ -29,8 +29,8 @@ struct ConnectionsPage:View {
         @Bindable var state=state
         let snapshot=items
         return VStack(spacing:16) {
-            PageHeader(title:"连接",subtitle:"\(snapshot.count) 个连接") {
-                StatusPill(text:state.paused ? "已暂停刷新" : store.coreReady ? "实时更新":"未连接内核",color:state.paused ? .orange : store.coreReady ? .green:.secondary)
+            PageHeader(title:L10n.t("nav.connections"),subtitle:L10n.plural("count.connections", snapshot.count)) {
+                StatusPill(text:state.paused ? L10n.t("connections.status.paused") : store.coreReady ? L10n.t("connections.status.live") : L10n.t("connections.status.disconnected"),color:state.paused ? .orange : store.coreReady ? .green:.secondary)
                 Button {
                     if state.paused {
                         state.paused = false
@@ -39,30 +39,30 @@ struct ConnectionsPage:View {
                         state.snapshot = store.connections
                         state.paused = true
                     }
-                } label: { Label(state.paused ? "继续":"暂停",systemImage:state.paused ? "play":"pause") }
-                Button("刷新") {
+                } label: { Label(state.paused ? L10n.t("action.resume") : L10n.t("action.pause"),systemImage:state.paused ? "play":"pause") }
+                Button(L10n.t("action.refresh")) {
                     Task {
                         await store.refreshConnectionsSnapshot()
                         if state.paused { state.snapshot = store.connections }
                     }
                 }.disabled(store.busy || !store.coreReady)
-                Button("关闭全部") { confirmingCloseAll = true }.disabled(store.connections.isEmpty)
+                Button(L10n.t("connections.close_all")) { confirmingCloseAll = true }.disabled(store.connections.isEmpty)
             }
             HStack(spacing:12) {
-                SearchField(placeholder:"搜索域名、进程、IP 或规则",text:$state.search)
-                LumaPicker("协议",selection:$state.network,value:state.network == "all" ? "全部协议":state.network.uppercased()) { Text("全部协议").tag("all"); Text("TCP").tag("tcp"); Text("UDP").tag("udp") }.frame(width:155)
-                LumaPicker("策略",selection:$state.policy,value:state.policy == "all" ? "全部策略":state.policy) { Text("全部策略").tag("all"); ForEach(policies,id:\.self) { Text($0).tag($0) } }.frame(width:190)
+                SearchField(placeholder:L10n.t("connections.search_placeholder"),text:$state.search)
+                LumaPicker(L10n.t("connections.filter.protocol"),selection:$state.network,value:state.network == "all" ? L10n.t("connections.filter.all_protocols") : state.network.uppercased()) { Text(L10n.t("connections.filter.all_protocols")).tag("all"); Text("TCP").tag("tcp"); Text("UDP").tag("udp") }.frame(width:165)
+                LumaPicker(L10n.t("connections.filter.policy"),selection:$state.policy,value:state.policy == "all" ? L10n.t("connections.filter.all_policies") : L10n.displayGroupName(state.policy)) { Text(L10n.t("connections.filter.all_policies")).tag("all"); ForEach(policies,id:\.self) { Text(L10n.displayGroupName($0)).tag($0) } }.frame(width:195)
             }
             HStack(spacing:14) {
                 table(snapshot)
                 if let connection=snapshot.first(where:{$0.id == state.selection}) { ConnectionDetails(connection:connection,onClose:{ state.selection = nil }) { createRule(connection,application:$0) } }
             }
         }.sheet(item:$state.routingRule) { RoutingRuleSheet(rule:$0,profileID:store.database.activeProfileID) }
-        .alert("关闭全部 \(store.connections.count) 个连接？",isPresented:$confirmingCloseAll) {
-            Button("取消",role:.cancel) {}
-            Button("关闭全部",role:.destructive) { store.closeConnection(nil) }
+        .alert(L10n.f("connections.close_all.confirm_title", L10n.plural("count.connections", store.connections.count)),isPresented:$confirmingCloseAll) {
+            Button(L10n.t("action.cancel"),role:.cancel) {}
+            Button(L10n.t("connections.close_all"),role:.destructive) { store.closeConnection(nil) }
         } message: {
-            Text("正在进行的下载或长连接会被中断，应用通常会重新建立连接。")
+            Text(L10n.t("connections.close_all.confirm_message"))
         }
     }
     private func table(_ snapshot:[LiveConnection])->some View {
@@ -73,7 +73,7 @@ struct ConnectionsPage:View {
         .frame(maxWidth:.infinity,maxHeight:.infinity)
         .overlay {
             if snapshot.isEmpty {
-                EmptyMessage(icon:"network",title:store.connections.isEmpty ? "暂无连接":"没有匹配的连接",detail:store.connections.isEmpty ? "应用通过 LumaRoute 联网后，连接会显示在这里。":"试试其他关键词、协议或策略。")
+                EmptyMessage(icon:"network",title:store.connections.isEmpty ? L10n.t("connections.empty.title") : L10n.t("connections.empty.no_match"),detail:store.connections.isEmpty ? L10n.t("connections.empty.detail") : L10n.t("connections.empty.no_match_detail"))
             }
         }
         .background(LumaPalette.card,in:RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))

@@ -3,12 +3,19 @@ import Darwin
 
 /// Shared validation and deterministic preview for custom routing rules.
 public enum CompositionRouting {
-    public static let types: [(value:String,label:String,placeholder:String)] = [
-        ("DOMAIN-SUFFIX","域名后缀","example.com"),("DOMAIN","完整域名","api.example.com"),
-        ("DOMAIN-KEYWORD","域名关键词","example"),("IP-CIDR","IPv4 网段","192.168.0.0/16"),
-        ("IP-CIDR6","IPv6 网段","2001:db8::/32"),("GEOIP","国家/地区 IP (GEOIP)","CN"),
-        ("GEOSITE","域名集合 (GEOSITE)","cn"),("PROCESS-NAME","进程名称","curl"),
-        ("PROCESS-PATH","进程路径","/usr/bin/curl")]
+    public static var types: [(value:String,label:String,placeholder:String)] {
+        [
+            ("DOMAIN-SUFFIX",L10n.t("rule_type.domain_suffix_short"),"example.com"),
+            ("DOMAIN",L10n.t("rule_type.domain"),"api.example.com"),
+            ("DOMAIN-KEYWORD",L10n.t("rule_type.domain_keyword"),"example"),
+            ("IP-CIDR",L10n.t("rule_type.ip_cidr_short"),"192.168.0.0/16"),
+            ("IP-CIDR6",L10n.t("rule_type.ip_cidr6_short"),"2001:db8::/32"),
+            ("GEOIP",L10n.t("rule_type.geoip"),"CN"),
+            ("GEOSITE",L10n.t("rule_type.geosite"),"cn"),
+            ("PROCESS-NAME",L10n.t("rule_type.process_name"),"curl"),
+            ("PROCESS-PATH",L10n.t("rule_type.process_path_short"),"/usr/bin/curl")
+        ]
+    }
 
     public static func normalizedDomain(_ domain: String) throws -> String {
         var value = domain.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()

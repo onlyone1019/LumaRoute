@@ -28,47 +28,47 @@ struct RoutingRuleSheet: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            Text(isApplication ? "应用分流":"从连接创建分流").font(.title2.bold())
-            Text("生效配置："+(store.activeProfile?.name ?? "未选择")).foregroundStyle(.secondary)
-            LumaPicker("匹配方式",selection:$rule.type,value:CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type,showsLabel:true) {
-                if isApplication { Text("完整进程路径").tag("PROCESS-PATH"); Text("进程名称").tag("PROCESS-NAME") }
-                else { Text("完整域名").tag("DOMAIN"); Text("域名及子域名").tag("DOMAIN-SUFFIX"); Text("IPv4 地址 / 网段").tag("IP-CIDR"); Text("IPv6 地址 / 网段").tag("IP-CIDR6") }
+            Text(isApplication ? L10n.t("rules.tab.apps") : L10n.t("routing_sheet.title_from_conn")).font(.title2.bold())
+            Text(L10n.f("routing_sheet.active_profile", store.activeProfile?.name ?? L10n.t("status.not_selected"))).foregroundStyle(.secondary)
+            LumaPicker(L10n.t("routing_sheet.match_type"),selection:$rule.type,value:CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type,showsLabel:true) {
+                if isApplication { Text(L10n.t("rule_type.process_path")).tag("PROCESS-PATH"); Text(L10n.t("rule_type.process_name")).tag("PROCESS-NAME") }
+                else { Text(L10n.t("rule_type.domain")).tag("DOMAIN"); Text(L10n.t("rule_type.domain_suffix")).tag("DOMAIN-SUFFIX"); Text(L10n.t("rule_type.ip_cidr")).tag("IP-CIDR"); Text(L10n.t("rule_type.ip_cidr6")).tag("IP-CIDR6") }
             }
             HStack {
-                TextField(isApplication ? "可执行文件路径或进程名称":"域名或 IP 网段",text:$rule.payload).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel("分流匹配内容")
-                if isApplication { Button("选择应用…") { importing = true } }
+                TextField(isApplication ? L10n.t("routing_sheet.placeholder.app") : L10n.t("routing_sheet.placeholder.domain"),text:$rule.payload).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("rules.col.payload"))
+                if isApplication { Button(L10n.t("routing_sheet.choose_app")) { importing = true } }
             }
-            if isApplication { Text("选择应用会填入主进程路径。浏览器等应用可能使用辅助进程，请从实际连接创建对应规则，或填写辅助进程名称。").font(.system(size:12)).foregroundStyle(.secondary) }
-            LumaPicker("目标出口",selection:$rule.target,value:store.routingTargets.first { $0.name == rule.target }?.label ?? "原目标已不存在："+rule.target,showsLabel:true) {
+            if isApplication { Text(L10n.t("routing_sheet.app_helper_hint")).font(.system(size:12)).foregroundStyle(.secondary) }
+            LumaPicker(L10n.t("routing_sheet.target_outbound"),selection:$rule.target,value:store.routingTargets.first { $0.name == rule.target }?.label ?? L10n.f("routing_sheet.missing_target", L10n.displayGroupName(rule.target)),showsLabel:true) {
                 ForEach(store.routingTargets,id:\.name) { Text($0.label).tag($0.name) }
-                if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text("原目标已不存在："+rule.target).tag(rule.target) }
+                if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text(L10n.f("routing_sheet.missing_target", L10n.displayGroupName(rule.target))).tag(rule.target) }
             }
             if !store.currentCustomRuleGroups.isEmpty {
                 LumaPicker(
-                    "所属分组",
+                    L10n.t("routing_sheet.group"),
                     selection: Binding<UUID?>(
                         get: { resolvedGroupID },
                         set: { rule.groupID = $0 }
                     ),
-                    value: CustomRuleFolderLayout.groupName(for: rule, in: store.currentCustomRuleGroups) ?? "未分组",
+                    value: CustomRuleFolderLayout.groupName(for: rule, in: store.currentCustomRuleGroups) ?? L10n.t("routing_sheet.ungrouped"),
                     showsLabel: true
                 ) {
-                    Text("未分组").tag(Optional<UUID>.none)
+                    Text(L10n.t("routing_sheet.ungrouped")).tag(Optional<UUID>.none)
                     ForEach(store.currentCustomRuleGroups) { group in
                         Text(group.name).tag(Optional<UUID>.some(group.id))
                     }
                 }
             }
-            Toggle("启用规则",isOn:$rule.enabled).toggleStyle(.checkbox)
+            Toggle(L10n.t("routing_sheet.enable_rule"),isOn:$rule.enabled).toggleStyle(.checkbox)
             Text(resolvedGroupID == nil
-                 ? "保存后置于自定义规则首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。"
-                 : "保存后置于所属分组首位，优先于订阅规则。仅在规则模式下生效，新连接使用新规则。")
+                 ? L10n.t("routing_sheet.priority_hint_root")
+                 : L10n.t("routing_sheet.priority_hint_group"))
                 .font(.system(size:12)).foregroundStyle(.secondary)
-            if replaces { Text("已存在相同匹配条件，保存将替换它。").foregroundStyle(.orange) }
+            if replaces { Text(L10n.t("routing_sheet.replaces_hint")).foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
-                Spacer(); Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(replaces ? "保存并替换":"保存并应用") {
+                Spacer(); Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(replaces ? L10n.t("routing_sheet.save_replace") : L10n.t("routing_sheet.save_apply")) {
                     store.perform {
                         do {
                             var proposed = rule
@@ -85,7 +85,7 @@ struct RoutingRuleSheet: View {
          .fileImporter(isPresented:$importing,allowedContentTypes:[.applicationBundle]) { result in
              do {
                  let url = try result.get()
-                 guard let executable = Bundle(url:url)?.executableURL else { throw LumaError.message("无法读取该应用的主进程，请手动填写进程名称或路径") }
+                 guard let executable = Bundle(url:url)?.executableURL else { throw LumaError.message(L10n.t("routing_sheet.error.unreadable_app")) }
                  rule.type = "PROCESS-PATH"; rule.payload = executable.path; failure = nil
              } catch { failure = Redactor.clean(error.localizedDescription) }
          }
@@ -109,24 +109,24 @@ struct ApplicationRoutingView: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:14) {
-            Text("按实际联网进程匹配。流量需先进入 LumaRoute，应用规则与其他自定义规则按统一顺序生效。").font(.system(size:12)).foregroundStyle(.secondary)
+            Text(L10n.t("app_routing.intro")).font(.system(size:12)).foregroundStyle(.secondary)
             if !store.helperActive {
                 HStack {
-                    Text("本机进程识别需要已授权的后台服务；普通用户态内核可能无法匹配应用。").font(.system(size:12)).foregroundStyle(.orange)
-                    Button("前往网络设置") { store.settingsTab = "网络"; store.page = .settings }
+                    Text(L10n.t("app_routing.helper_warning")).font(.system(size:12)).foregroundStyle(.orange)
+                    Button(L10n.t("diag.action.network_settings")) { store.settingsTab = "网络"; store.page = .settings }
                 }
             }
             if store.database.settings.mode != .rule {
-                HStack { Text("当前不是规则模式，应用分流暂不生效。").foregroundStyle(.orange); Button("切换规则模式") { store.setMode(.rule) }.disabled(store.busy) }
+                HStack { Text(L10n.t("app_routing.mode_warning")).foregroundStyle(.orange); Button(L10n.t("app_routing.switch_rule_mode")) { store.setMode(.rule) }.disabled(store.busy) }
             }
-            if allRules.isEmpty { EmptyMessage(icon:"app.badge.checkmark",title:"暂无应用分流",detail:"选择一个应用，或从连接列表为实际进程创建规则。") }
-            else if rules.isEmpty { EmptyMessage(icon:"magnifyingglass",title:"没有匹配的应用分流",detail:"试试其他应用名称、路径或目标策略。") }
+            if allRules.isEmpty { EmptyMessage(icon:"app.badge.checkmark",title:L10n.t("app_routing.empty.title"),detail:L10n.t("app_routing.empty.detail")) }
+            else if rules.isEmpty { EmptyMessage(icon:"magnifyingglass",title:L10n.t("app_routing.empty.no_match"),detail:L10n.t("app_routing.empty.no_match_detail")) }
             else {
                 ScrollView {
                     VStack(spacing:8) {
                         ForEach(rules) { rule in
                             HStack(spacing:12) {
-                                Toggle("启用应用规则",isOn:Binding(get:{rule.enabled},set:{ enabled in
+                                Toggle(L10n.t("app_routing.toggle_label"),isOn:Binding(get:{rule.enabled},set:{ enabled in
                                     var updated = store.currentCustomRules
                                     if let index = updated.firstIndex(where:{$0.id == rule.id}) { updated[index].enabled = enabled }
                                     store.perform { try await store.applyRules(updated) }
@@ -144,13 +144,13 @@ struct ApplicationRoutingView: View {
                                             .fixedSize()
                                         }
                                     }
-                                    Text((rule.type == "PROCESS-PATH" ? "完整路径":"进程名称")+" → "+(store.routingTargets.first(where:{$0.name == rule.target})?.label ?? rule.target)).font(.system(size:12)).foregroundStyle(.secondary)
+                                    Text((rule.type == "PROCESS-PATH" ? L10n.t("rule_type.full_path") : L10n.t("rule_type.process_name"))+" → "+(store.routingTargets.first(where:{$0.name == rule.target})?.label ?? rule.target)).font(.system(size:12)).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button("编辑") { editing = rule }
+                                Button(L10n.t("profile.edit_composition")) { editing = rule }
                                 Button(role:.destructive) { deleting = rule } label: {
                                     Image(systemName:"trash").frame(width:28,height:LumaControl.height)
-                                }.buttonStyle(.borderless).help("删除应用分流").accessibilityLabel("删除应用分流")
+                                }.buttonStyle(.borderless).help(L10n.t("app_routing.delete_help")).accessibilityLabel(L10n.t("app_routing.delete_help"))
                             }.padding(.horizontal,14).padding(.vertical,10).disabled(store.busy)
                             .background(LumaPalette.card,in:RoundedRectangle(cornerRadius:12,style:.continuous))
                         }
@@ -162,19 +162,19 @@ struct ApplicationRoutingView: View {
             if store.activeProfile != nil { editing = CustomRule(type:"PROCESS-PATH") }
         }
         .sheet(item:$editing) { RoutingRuleSheet(rule:$0,profileID:store.database.activeProfileID) }
-        .alert("删除这条应用分流规则？",isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
-            Button("取消",role:.cancel) { deleting = nil }
-            Button("删除",role:.destructive) {
+        .alert(L10n.t("app_routing.delete_confirm"),isPresented:Binding(get:{deleting != nil},set:{ if !$0 { deleting = nil } })) {
+            Button(L10n.t("action.cancel"),role:.cancel) { deleting = nil }
+            Button(L10n.t("action.delete"),role:.destructive) {
                 guard let target = deleting else { return }
                 deleting = nil
                 var entries = CustomRuleFolderLayout.entries(rules: store.currentCustomRules, groups: store.currentCustomRuleGroups)
                 CustomRuleFolderLayout.removeRule(id: target.id, in: &entries)
                 let flat = CustomRuleFolderLayout.flatten(entries)
-                store.perform("正在删除应用分流…") { try await store.applyRules(flat.rules, groups: flat.groups) }
+                store.perform(L10n.t("app_routing.busy_deleting")) { try await store.applyRules(flat.rules, groups: flat.groups) }
             }
         } message: {
             if let target = deleting {
-                Text("将移除「\(target.payload)」的分流规则并立即生效。")
+                Text(L10n.f("app_routing.delete_message", target.payload))
             }
         }
     }

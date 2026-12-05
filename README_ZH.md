@@ -103,6 +103,14 @@ https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 | [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.34/LumaRoute-0.1.34-build.64-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
 | [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.34/SHA256SUMS.txt) | 核对下载文件的完整性 |
 
+也可通过 [Homebrew](https://github.com/onlyone1019/homebrew-tap) 安装：
+
+```bash
+brew tap onlyone1019/tap
+brew trust onlyone1019/tap # Homebrew 7+ 首次信任第三方 Tap
+brew install --cask onlyone1019/tap/lumaroute
+```
+
 更新旧版前先关闭系统代理与 TUN，再退出并在原安装位置替换应用。重新打开后会自动判断服务是否需要同步，点击“完成更新”并在 macOS 授权窗口确认即可。安装包包含内核、GEO 数据与后台服务资源，无需另外下载编译工具。
 
 0.1.34 新增完整繁体中文（`zh-Hant`）本地化支持（自动适配台湾/香港/澳门系统区域并在「设置 → 通用」可选切换），将三语本地化与 `.stringsdict` 复数格式校验接入 CI，并修复国际化后的回归测试与更新中英文介绍视频。

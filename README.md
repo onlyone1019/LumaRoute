@@ -99,6 +99,14 @@ Screenshots below are captured from the running app using demo data (both Englis
 | [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.34/LumaRoute-0.1.34-build.64-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
 | [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.34/SHA256SUMS.txt) | Verify download integrity |
 
+Or install via [Homebrew](https://github.com/onlyone1019/homebrew-tap):
+
+```bash
+brew tap onlyone1019/tap
+brew trust onlyone1019/tap # Required on Homebrew 7+
+brew install --cask onlyone1019/tap/lumaroute
+```
+
 Before replacing an older version manually, turn off System Proxy and TUN, quit LumaRoute, and replace the app in its original location. On relaunch, LumaRoute detects whether the background helper needs to sync—click **Complete Update** and confirm in the macOS authorization dialog. Packages bundle the Mihomo core, GEO data, and helper resources with no extra build tools required.
 
 ### Recent Highlights

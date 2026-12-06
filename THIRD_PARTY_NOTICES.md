@@ -29,9 +29,9 @@ Yams 的源文件中还包含 libyaml，MIT 许可，Copyright (c) 2017-2020 Ing
 
 [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules) 是应用提供的可选规则来源。规则由用户按需下载；并非 LumaRoute 自行编写的 MIT 规则。规则内容、更新、许可与原始数据来源以相应上游项目为准。用户自行导入的订阅及其内容不属于本仓库提供的授权范围。
 
-## 原创猫形菜单图标
+## 原创菜单栏图标
 
-当前源代码使用 `Resources/MenuBar/LumaRoute-menu-cat*.png`。主图通过内置 imagegen 从文字提示生成，未使用 ClashX 或其他现有标志作输入；菜单栏尺寸仅作透明边界裁切与缩放。生成说明及完整提示见 [MenuBar/README.md](Resources/MenuBar/README.md)。LumaRoute 自有素材所享有的可授权权利按 MIT 提供。
+当前源代码使用与 LumaRoute 应用图标一致的原创「`L` 路由折线 + 节点」纯矢量菜单栏图标，运行时由 `Sources/LumaRoute/App/MenuBarRateLayout.swift` 直接矢量绘制，并在 `Resources/MenuBar/LumaRoute-menu-icon*.png` 提供对应静态导出资源。说明见 [MenuBar/README.md](Resources/MenuBar/README.md)。LumaRoute 自有素材按根目录 MIT 提供。
 
 ## 历史 ClashX.Meta 素材
 

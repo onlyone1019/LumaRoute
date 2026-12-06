@@ -59,9 +59,9 @@ if [ "$ARCH" = x86_64 ]; then GO_ARCH=amd64; fi
 cp "$BUILD_DIR/LumaRouteHelper" "$APP_BUNDLE/Contents/Library/LaunchServices/LumaRouteHelper"
 cp "Resources/Core/mihomo-$ARCH" "$APP_BUNDLE/Contents/Resources/mihomo"
 install -m 644 Resources/Licenses/* "$APP_BUNDLE/Contents/Resources/Licenses/"
-cp Resources/MenuBar/LumaRoute-menu-cat*.png "$APP_BUNDLE/Contents/Resources/"
-# Existing output bundles may still contain the historical third-party icon.
-rm -f "$APP_BUNDLE/Contents/Resources/ClashX-menu-icon@2x.png"
+cp Resources/MenuBar/LumaRoute-menu-icon*.png "$APP_BUNDLE/Contents/Resources/"
+# Existing output bundles may still contain historical menu bar icons.
+rm -f "$APP_BUNDLE/Contents/Resources/ClashX-menu-icon@2x.png" "$APP_BUNDLE/Contents/Resources/LumaRoute-menu-cat.png" "$APP_BUNDLE/Contents/Resources/LumaRoute-menu-cat@2x.png"
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP_BUNDLE/Contents/Resources/Licenses/"
 cp script/install_local_service.sh script/install-local-service.command script/install-local-network-service.command script/uninstall-local-service.command "$APP_BUNDLE/Contents/Resources/"
 chmod +x "$APP_BUNDLE/Contents/Resources/"*.command

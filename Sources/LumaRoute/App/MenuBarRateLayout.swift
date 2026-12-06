@@ -19,6 +19,37 @@ import AppKit
         while value >= 999.5 && unit < units.count-1 { value /= 1024; unit += 1 }
         return String(format:unit > 0 && value < 9.95 ? "%.1f":"%.0f",value)+units[unit]
     }
+    static let defaultIcon:NSImage = {
+        let image = NSImage(size:NSSize(width:18,height:18),flipped:true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            let node = CGPoint(x:13.6,y:4.5)
+            let route = CGMutablePath()
+            route.move(to:CGPoint(x:4.0,y:5.5))
+            route.addLine(to:CGPoint(x:4.0,y:12.3))
+            route.addCurve(to:CGPoint(x:5.7,y:14.0),control1:CGPoint(x:4.0,y:13.5),control2:CGPoint(x:4.5,y:14.0))
+            route.addLine(to:CGPoint(x:7.9,y:14.0))
+            route.addCurve(to:CGPoint(x:10.2,y:11.0),control1:CGPoint(x:9.4,y:14.0),control2:CGPoint(x:10.2,y:12.9))
+            route.addCurve(to:node,control1:CGPoint(x:10.2,y:7.9),control2:CGPoint(x:12.1,y:6.6))
+            let outerR:CGFloat = 2.85, innerR:CGFloat = 1.35
+            ctx.saveGState()
+            ctx.beginTransparencyLayer(auxiliaryInfo:nil)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.setLineWidth(2.65)
+            ctx.setLineCap(.round)
+            ctx.setLineJoin(.round)
+            ctx.addPath(route)
+            ctx.strokePath()
+            ctx.fillEllipse(in:CGRect(x:node.x-outerR,y:node.y-outerR,width:outerR*2,height:outerR*2))
+            ctx.setBlendMode(.clear)
+            ctx.fillEllipse(in:CGRect(x:node.x-innerR,y:node.y-innerR,width:innerR*2,height:innerR*2))
+            ctx.endTransparencyLayer()
+            ctx.restoreGState()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }()
     static func image(up:String,down:String,icon:NSImage?,connected:Bool,showSpeed:Bool)->NSImage {
         let width:CGFloat = showSpeed ? self.width:25
         let attributes:[NSAttributedString.Key:Any] = [.font:font,.foregroundColor:NSColor.black]

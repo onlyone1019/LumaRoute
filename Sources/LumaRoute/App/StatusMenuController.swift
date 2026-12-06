@@ -47,7 +47,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     private var showSpeed: Bool {
         UserDefaults.standard.object(forKey:"menuBarShowSpeed") as? Bool ?? true
     }
-    private let icon = Bundle.main.url(forResource:"LumaRoute-menu-cat@2x",withExtension:"png").flatMap(NSImage.init(contentsOf:))
+    private let icon = MenuBarRateLayout.defaultIcon
 
     init(store:AppStore,openMainWindow:@escaping ()->Void) {
         self.store = store; self.openMainWindow = openMainWindow
@@ -79,8 +79,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             statusItem.length = width
             menuLogger.info("Status item width changed: \(width) showSpeed=\(self.showSpeed)")
         }
-        let icon = self.icon ?? NSImage(systemSymbolName:"network",accessibilityDescription:nil)
-        let image = MenuBarRateLayout.image(up:up,down:down,icon:icon,connected:store.connected,showSpeed:showSpeed)
+        let image = MenuBarRateLayout.image(up:up,down:down,icon:self.icon,connected:store.connected,showSpeed:showSpeed)
         statusItem.button?.image = image
         statusItem.button?.imageScaling = .scaleNone
         statusItem.button?.toolTip = L10n.f("menubar.tooltip", store.connected ? L10n.t("status.network_active") : L10n.t("status.network_inactive"), up, down, L10n.displayGroupName(store.activeNode))

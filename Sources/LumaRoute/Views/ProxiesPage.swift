@@ -55,7 +55,10 @@ struct ProxiesPage: View {
     var body: some View {
         VStack(spacing:14) {
             PageHeader(title:L10n.t("nav.proxies"),subtitle:store.isComposition ? L10n.f("proxies.subtitle.composition", store.groups.first.map { store.selectionChain(for:$0) } ?? store.activeNode) : store.database.settings.mode == .global ? L10n.t("proxies.subtitle.global") : L10n.f("proxies.subtitle.groups", store.groups.count)) {
-                Picker(L10n.t("proxies.tab.picker"),selection:$tab) { Text(L10n.t("proxies.tab.groups")).tag("groups"); Text(L10n.t("proxies.tab.chains")).tag("chains") }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                LumaSegmentedControl(L10n.t("proxies.tab.picker"),selection:$tab,options:[
+                    .init(L10n.t("proxies.tab.groups"),value:"groups"),
+                    .init(L10n.t("proxies.tab.chains"),value:"chains")
+                ])
                 if tab == "groups" {
                     Button(L10n.t("proxies.test_all")) { store.testNodes(testCandidates) }.buttonStyle(.borderedProminent).disabled(!store.coreReady || store.testRunning || testCandidates.isEmpty)
                 }

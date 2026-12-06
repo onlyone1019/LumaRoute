@@ -75,12 +75,12 @@ struct RulesPage: View {
             }
             HStack(spacing: 12) {
                 SearchField(placeholder: L10n.t("rules.search_placeholder"), text: $search)
-                Picker(L10n.t("rules.category"), selection: $tab) {
-                    Text(L10n.t("rules.tab.custom")).tag("custom")
-                    Text(L10n.t("rules.tab.apps")).tag("apps")
-                    Text(L10n.t("rules.tab.providers")).tag("providers")
-                    Text(L10n.t("rules.tab.live")).tag("live")
-                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                LumaSegmentedControl(L10n.t("rules.category"), selection: $tab, options: [
+                    .init(L10n.t("rules.tab.custom"), value: "custom"),
+                    .init(L10n.t("rules.tab.apps"), value: "apps"),
+                    .init(L10n.t("rules.tab.providers"), value: "providers"),
+                    .init(L10n.t("rules.tab.live"), value: "live")
+                ])
             }
             if tab != "custom" && hasUnsavedCustomRules {
                 HStack(spacing: 10) {

@@ -88,9 +88,11 @@ struct OverviewPage:View {
     private var modeControls:some View {
         HStack(spacing:12) {
             Text(L10n.t("overview.proxy_mode")).foregroundStyle(.secondary)
-            Picker(L10n.t("overview.proxy_mode"),selection:Binding(get:{store.database.settings.mode},set:{store.setMode($0)})) {
-                ForEach(RouteMode.allCases) { Text($0.label).tag($0) }
-            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+            LumaSegmentedControl(
+                L10n.t("overview.proxy_mode"),
+                selection:Binding(get:{store.database.settings.mode},set:{store.setMode($0)}),
+                options:RouteMode.allCases.map { .init($0.label,value:$0) }
+            )
         }
     }
     private var takeoverToggles:some View {

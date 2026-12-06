@@ -59,7 +59,11 @@ struct SettingsPage:View {
         let pending = hasPendingChanges
         VStack(spacing:16) {
             PageHeader(title:L10n.t("nav.settings")) {
-                Picker(L10n.t("settings.category"),selection:$store.settingsTab) { Text(L10n.t("settings.tab.general")).tag("通用"); Text(L10n.t("settings.tab.network")).tag("网络"); Text(L10n.t("settings.tab.maintenance")).tag("更新与备份") }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                LumaSegmentedControl(L10n.t("settings.category"),selection:$store.settingsTab,options:[
+                    .init(L10n.t("settings.tab.general"),value:"通用"),
+                    .init(L10n.t("settings.tab.network"),value:"网络"),
+                    .init(L10n.t("settings.tab.maintenance"),value:"更新与备份")
+                ])
             }
             ScrollView {
                 Group {

@@ -24,7 +24,12 @@ struct SubscriptionsPage:View {
             }
             HStack(spacing:12) {
                 SearchField(placeholder:L10n.t("subs.search_placeholder"),text:$search)
-                Picker(L10n.t("subs.filter.source"),selection:$source) { Text(L10n.t("subs.filter.all")).tag("all"); Text(L10n.t("subs.filter.remote")).tag("remote"); Text(L10n.t("subs.filter.local")).tag("local"); Text(L10n.t("subs.filter.composition")).tag("composition") }.labelsHidden().pickerStyle(.segmented).fixedSize()
+                LumaSegmentedControl(L10n.t("subs.filter.source"),selection:$source,options:[
+                    .init(L10n.t("subs.filter.all"),value:"all"),
+                    .init(L10n.t("subs.filter.remote"),value:"remote"),
+                    .init(L10n.t("subs.filter.local"),value:"local"),
+                    .init(L10n.t("subs.filter.composition"),value:"composition")
+                ])
                 Button(L10n.t("subs.import_file")) { importing=true }
             }
             if store.database.profiles.isEmpty { EmptyMessage(icon:"doc.badge.plus",title:L10n.t("overview.add_first_subscription_prompt"),detail:L10n.t("subs.empty.detail")) }

@@ -107,7 +107,7 @@ https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 
 ```bash
 brew tap onlyone1019/tap
-brew trust onlyone1019/tap # Homebrew 7+ 首次信任第三方 Tap
+brew trust onlyone1019/tap # Homebrew 6+ 首次信任第三方 Tap
 brew install --cask onlyone1019/tap/lumaroute
 ```
 

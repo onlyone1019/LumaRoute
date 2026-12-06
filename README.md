@@ -103,7 +103,7 @@ Or install via [Homebrew](https://github.com/onlyone1019/homebrew-tap):
 
 ```bash
 brew tap onlyone1019/tap
-brew trust onlyone1019/tap # Required on Homebrew 7+
+brew trust onlyone1019/tap # Required on Homebrew 6+
 brew install --cask onlyone1019/tap/lumaroute
 ```
 

@@ -74,13 +74,18 @@ public enum L10n {
         let base = resourceBundle
         let preferences = overrideLanguage.map { [$0] } ?? Locale.preferredLanguages
         let available = base.localizations.filter { $0 != "Base" }
-        return Bundle.preferredLocalizations(from: available, forPreferences: preferences).first ?? "en"
+        let matched = Bundle.preferredLocalizations(from: available, forPreferences: preferences).first ?? "en"
+        switch matched.lowercased() {
+        case "zh-hans": return "zh-Hans"
+        case "zh-hant": return "zh-Hant"
+        default: return matched
+        }
     }
 
     private static var activeBundle: Bundle {
         let base = resourceBundle
         let lang = activeLanguageCode
-        if let path = base.path(forResource: lang, ofType: "lproj"),
+        if let path = base.path(forResource: lang, ofType: "lproj") ?? base.path(forResource: lang.lowercased(), ofType: "lproj"),
            let localized = Bundle(path: path) {
             return localized
         }
@@ -115,6 +120,12 @@ public enum L10n {
         default:
             if name.hasPrefix("链式 · ") {
                 return f("group.builtin.chain_prefix", String(name.dropFirst("链式 · ".count)))
+            }
+            if name.hasPrefix("链路落地 · ") {
+                let rest = name.dropFirst("链路落地 · ".count)
+                if let sep = rest.range(of: " · ") {
+                    return String(rest[sep.upperBound...])
+                }
             }
             return name
         }

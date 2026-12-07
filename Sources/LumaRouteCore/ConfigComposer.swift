@@ -161,7 +161,19 @@ public enum ConfigComposer {
             }
             config["proxy-groups"] = groups
         }
-        return (try Yams.dump(object:config,allowUnicode:true,sortKeys:true),config,ConfigurationMetadata(nodeCount:nodeCount,configuration:config,nodeIdentities:identities,missingChains:missingChains,isComposition:isComposition))
+        return (
+            try Yams.dump(object:config,allowUnicode:true,sortKeys:true),
+            config,
+            ConfigurationMetadata(
+                nodeCount:nodeCount,
+                configuration:config,
+                nodeIdentities:identities,
+                missingChains:missingChains,
+                isComposition:isComposition,
+                rawProvider:raw,
+                rawProviders:rawProviders
+            )
+        )
     }
     private static func normalizeProviders(_ config: inout [String: Any], key: String, prefix: String, settings: NetworkSettings, resourceRoot: URL?) {
         guard var providers = config[key] as? [String: Any] else { return }

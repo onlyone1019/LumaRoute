@@ -44,11 +44,14 @@ struct PageHostView: NSViewRepresentable {
             return
         }
         window?.makeFirstResponder(nil)
-        if let current,let hosted=pages[current],current == .logs || current == .connections,
-           let scroll=scrollView(in:hosted) {
-            scrollPositions[current]=scroll.contentView.bounds.origin
-            if current == .connections,let table=scroll.documentView as? NSTableView {
-                connectionColumnWidths=table.tableColumns.map(\.width)
+        if let current,let hosted=pages[current] {
+            if current == .connections,let scroll=tableScrollView(in:hosted) {
+                scrollPositions[current]=scroll.contentView.bounds.origin
+                if let table=scroll.documentView as? NSTableView {
+                    connectionColumnWidths=table.tableColumns.map(\.width)
+                }
+            } else if current == .logs,let scroll=scrollView(in:hosted) {
+                scrollPositions[current]=scroll.contentView.bounds.origin
             }
         }
         subviews.forEach { $0.removeFromSuperview() }
@@ -71,7 +74,7 @@ struct PageHostView: NSViewRepresentable {
         current = page
         if rebuilding,let origin=scrollPositions[page],page == .connections || (page == .logs && !logsState.autoScroll) {
             hosted.layoutSubtreeIfNeeded()
-            if let scroll=scrollView(in:hosted) {
+            if let scroll=(page == .connections ? tableScrollView(in:hosted) : scrollView(in:hosted)) {
                 if page == .connections,let table=scroll.documentView as? NSTableView {
                     for (column,width) in zip(table.tableColumns,connectionColumnWidths) { column.width=width }
                 }
@@ -90,6 +93,10 @@ struct PageHostView: NSViewRepresentable {
         // The small state objects outlive these two disposable rendering trees.
         if current != .logs && !logsState.exporting { pages.removeValue(forKey:.logs) }
         if current != .connections && connectionsState.routingRule == nil { pages.removeValue(forKey:.connections) }
+    }
+    private func tableScrollView(in view:NSView) -> NSScrollView? {
+        if let scroll=view as? NSScrollView,scroll.documentView is NSTableView { return scroll }
+        return view.subviews.lazy.compactMap { self.tableScrollView(in:$0) }.first
     }
     private func scrollView(in view:NSView) -> NSScrollView? {
         if let scroll=view as? NSScrollView { return scroll }

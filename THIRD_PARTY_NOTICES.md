@@ -12,6 +12,7 @@ LumaRoute 自行编写的代码、文档与自有素材按根目录 [MIT License
 | [LumaRouteNodeSource](tools/node-source) | 独立运行的离线节点源解码器，链接 Mihomo v1.19.34 | GPL-3.0-only，见 [GPL v3 正文](Resources/Licenses/Mihomo-LICENSE) |
 | [regexp2](https://github.com/dlclark/regexp2/tree/v1.12.0) | 节点源解码器链接的正则表达式库，v1.12.0 | MIT，见 [regexp2-LICENSE](Resources/Licenses/regexp2-LICENSE) |
 | [meta-rules-dat](https://github.com/MetaCubeX/meta-rules-dat) | 预置 `GeoIP.dat`、`GeoSite.dat`、`geoip.metadb`；文件名、上游地址、更新时间与 SHA-256 见 [下载清单](Resources/GeoData/release.json) | 聚合仓库 GNU GPL v3；GeoIP 包含 CC BY-SA 4.0 数据，GeoSite 包含 MIT、GPL、LGPL、WTFPL 等不同来源；完整署名、正文及授权边界见 [GEO 专项声明](Resources/Licenses/GeoData-NOTICE.md)。另见 [许可](Resources/Licenses/Meta-rules-dat-LICENSE) 和 [来源及原始数据项目说明](Resources/Licenses/Meta-rules-dat-README.md)。聚合数据中各来源的权利和声明仍归原作者，不能统一改为 MIT。 |
+| [Natural Earth](https://www.naturalearthdata.com/) | 连接页离线链路地图内置 1:50m 陆地海岸线、内陆湖泊与国界矢量底图（`Sources/LumaRouteCore/Resources/world-50m.json`） | Public Domain（CC0 公共领域），无附加分发限制；由 Natural Earth 维护，经简化与差分编码后内置。 |
 
 Yams 的源文件中还包含 libyaml，MIT 许可，Copyright (c) 2017-2020 Ingy döt Net、Copyright (c) 2006-2016 Kirill Simonov。另保留 [LibYAML-LICENSE](Resources/Licenses/LibYAML-LICENSE)，具体源码以 Yams 锁定版本内的 CYaml 为准。
 

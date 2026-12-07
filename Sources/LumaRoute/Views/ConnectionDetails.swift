@@ -9,7 +9,8 @@ struct ConnectionDetails:View {
     private var canRouteApp:Bool { connection.metadata.process?.isEmpty == false || connection.metadata.processPath?.isEmpty == false }
     private var route:String {
         let subscription = RoutingTools.subscription(for:connection,profiles:store.database.profiles,activeID:store.database.activeProfileID)
-        return [connection.target,connection.rule ?? L10n.t("connections.unknown_rule"),subscription,connection.chains?.first ?? L10n.t("connections.unknown_node")].joined(separator:" → ")
+        let leaf = connection.chains?.first.map(L10n.displayGroupName) ?? L10n.t("connections.unknown_node")
+        return [connection.target,connection.rule ?? L10n.t("connections.unknown_rule"),subscription,leaf].joined(separator:" → ")
     }
     var body:some View {
         Panel {

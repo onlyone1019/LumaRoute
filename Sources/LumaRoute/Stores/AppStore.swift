@@ -412,7 +412,7 @@ final class AppStore: ObservableObject {
             compositionMissingChains = []
         }
         database.settings = proposed
-        groupOrder = prepared.metadata.groupOrder
+        groupOrder = prepared.metadata.groupOrder; runtime.nodeEndpoints = prepared.metadata.nodeEndpoints
         ruleTargetGroups = prepared.metadata.ruleTargetGroups
         guard !shuttingDown else { throw CancellationError() }
         coreReady = true
@@ -1387,7 +1387,7 @@ final class AppStore: ObservableObject {
                 compositionNodeIDs = prepared.metadata.nodeIdentities
                 compositionMissingChains = Set(prepared.metadata.missingChains)
             }
-            coreReady = true
+            coreReady = true; runtime.nodeEndpoints = prepared.metadata.nodeEndpoints
             canRollbackCore = try coreUpdates.selection().canRollback
             restartStreams()
             await refresh()

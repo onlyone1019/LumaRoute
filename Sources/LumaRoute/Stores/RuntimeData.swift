@@ -15,4 +15,5 @@ final class RuntimeData {
     var testTotal = 0
     var testRunning = false
     var nodeErrors:[String:String] = [:]
+    var nodeEndpoints:[String:ProxyNodeEndpoint] = [:]
 }

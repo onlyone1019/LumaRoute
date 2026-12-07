@@ -2,9 +2,17 @@ import SwiftUI
 import Observation
 import LumaRouteCore
 
+enum ConnectionsViewMode: String, CaseIterable, Sendable {
+    case list
+    case map
+}
+
 @Observable @MainActor final class ConnectionsPageState {
+    var viewMode: ConnectionsViewMode = .list
     var search=""
     var selection:String?
+    var focusedApp:String?
+    var originMode: MapOriginMode = MapOriginMode.currentPreference()
     var network = "all"
     var policy = "all"
     var paused = false
@@ -48,14 +56,25 @@ struct ConnectionsPage:View {
                 }.disabled(store.busy || !store.coreReady)
                 Button(L10n.t("connections.close_all")) { confirmingCloseAll = true }.disabled(store.connections.isEmpty)
             }
-            HStack(spacing:12) {
-                SearchField(placeholder:L10n.t("connections.search_placeholder"),text:$state.search)
-                LumaPicker(L10n.t("connections.filter.protocol"),selection:$state.network,value:state.network == "all" ? L10n.t("connections.filter.all_protocols") : state.network.uppercased()) { Text(L10n.t("connections.filter.all_protocols")).tag("all"); Text("TCP").tag("tcp"); Text("UDP").tag("udp") }.frame(width:165)
-                LumaPicker(L10n.t("connections.filter.policy"),selection:$state.policy,value:state.policy == "all" ? L10n.t("connections.filter.all_policies") : L10n.displayGroupName(state.policy)) { Text(L10n.t("connections.filter.all_policies")).tag("all"); ForEach(policies,id:\.self) { Text(L10n.displayGroupName($0)).tag($0) } }.frame(width:195)
+            HStack(spacing:10) {
+                LumaSegmentedControl(L10n.t("connections.view.picker"),selection:$state.viewMode,options:[
+                    LumaSegmentOption(L10n.t("connections.view.list"),value:.list),
+                    LumaSegmentOption(L10n.t("connections.view.map"),value:.map)
+                ])
+                SearchField(placeholder:L10n.t("connections.search_placeholder"),text:$state.search).frame(minWidth:150)
+                LumaPicker(L10n.t("connections.filter.protocol"),selection:$state.network,value:state.network == "all" ? L10n.t("connections.filter.all_protocols") : state.network.uppercased()) { Text(L10n.t("connections.filter.all_protocols")).tag("all"); Text("TCP").tag("tcp"); Text("UDP").tag("udp") }.frame(width:state.viewMode == .map ? 136 : 165)
+                LumaPicker(L10n.t("connections.filter.policy"),selection:$state.policy,value:state.policy == "all" ? L10n.t("connections.filter.all_policies") : L10n.displayGroupName(state.policy)) { Text(L10n.t("connections.filter.all_policies")).tag("all"); ForEach(policies,id:\.self) { Text(L10n.displayGroupName($0)).tag($0) } }.frame(width:state.viewMode == .map ? 158 : 195)
+                if state.viewMode == .map {
+                    originPicker
+                }
             }
             HStack(spacing:14) {
-                table(snapshot)
-                if let connection=snapshot.first(where:{$0.id == state.selection}) { ConnectionDetails(connection:connection,onClose:{ state.selection = nil }) { createRule(connection,application:$0) } }
+                if state.viewMode == .list {
+                    table(snapshot)
+                } else {
+                    ConnectionChainMapView(connections:snapshot,state:state)
+                }
+                if let connection=snapshot.first(where:{$0.id == state.selection}) { ConnectionDetails(connection:connection,onClose:{ state.selection = nil; state.focusedApp = nil }) { createRule(connection,application:$0) } }
             }
         }.sheet(item:$state.routingRule) { RoutingRuleSheet(rule:$0,profileID:store.database.activeProfileID) }
         .alert(L10n.f("connections.close_all.confirm_title", L10n.plural("count.connections", store.connections.count)),isPresented:$confirmingCloseAll) {
@@ -78,6 +97,43 @@ struct ConnectionsPage:View {
         }
         .background(LumaPalette.card,in:RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))
         .clipShape(RoundedRectangle(cornerRadius:LumaPalette.cardRadius,style:.continuous))
+    }
+    private var originPickerValueLabel: String {
+        switch state.originMode {
+        case .automatic:
+            let autoCity = GeoCoordinateCatalog.resolveOrigin(mode: .automatic)?.label ?? L10n.t("connections.map.node.local_mac")
+            return L10n.f("connections.map.origin.value_auto", autoCity)
+        case .hidden:
+            return L10n.t("connections.map.origin.value_hidden")
+        case .city(let id):
+            let city = GeoCoordinateCatalog.presetCities.first(where: { $0.id == id })?.label ?? id
+            return L10n.f("connections.map.origin.value_city", city)
+        }
+    }
+    private var originPicker: some View {
+        let autoCity = GeoCoordinateCatalog.resolveOrigin(mode: .automatic)?.label ?? L10n.t("connections.map.node.local_mac")
+        return LumaPicker(
+            L10n.t("connections.map.origin.title"),
+            selection: Binding(
+                get: { state.originMode.rawStorageValue },
+                set: { raw in
+                    let next = MapOriginMode(rawStorageValue: raw)
+                    state.originMode = next
+                    MapOriginMode.setPreference(next)
+                }
+            ),
+            value: originPickerValueLabel
+        ) {
+            Text(L10n.f("connections.map.origin.menu_auto", autoCity)).tag("auto")
+            Text(L10n.t("connections.map.origin.menu_hidden")).tag("hidden")
+            ForEach(MapOriginRegion.allCases, id: \.rawValue) { region in
+                Section(L10n.t(region.labelKey)) {
+                    ForEach(GeoCoordinateCatalog.presetCities.filter { $0.region == region }) { city in
+                        Text(city.label).tag("city:" + city.id)
+                    }
+                }
+            }
+        }.frame(width: 172)
     }
     private func createRule(_ connection: LiveConnection,application: Bool,target: String? = nil) {
         do {

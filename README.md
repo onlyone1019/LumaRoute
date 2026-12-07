@@ -87,17 +87,17 @@ Screenshots below are captured from the running app using demo data (both Englis
 
 ## Download
 
-**Current Stable Release: [v0.1.37 · Build 67](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.37)** · macOS 14+ · Apple Silicon / Intel
+**Current Stable Release: [v0.1.38 · Build 68](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.38)** · macOS 14+ · Apple Silicon / Intel
 
 > **Upgrade note:** Upgrading from Build 21 or later preserves your existing SQLite database. Upgrading from Build 20 or earlier does not migrate legacy JSON, subscription files, or Keychain entries; re-add your subscriptions (old files remain untouched).
 
 | Artifact | Installation |
 | --- | --- |
-| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.37/LumaRoute-0.1.37-build.67-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.37/LumaRoute-0.1.37-build.67-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
-| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.37/LumaRoute-0.1.37-build.67-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.37/LumaRoute-0.1.37-build.67-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
-| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.37/SHA256SUMS.txt) | Verify download integrity |
+| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.38/LumaRoute-0.1.38-build.68-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.38/LumaRoute-0.1.38-build.68-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
+| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.38/LumaRoute-0.1.38-build.68-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.38/LumaRoute-0.1.38-build.68-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
+| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.38/SHA256SUMS.txt) | Verify download integrity |
 
 Or install via [Homebrew](https://github.com/onlyone1019/homebrew-tap):
 
@@ -111,6 +111,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 
 ### Recent Highlights
 
+- **0.1.38**: Stabilized Chain Map camera experience—persists pan/zoom state across List/Map and sidebar switches, stops automatic viewport jumps when live connections briefly drop to zero, keeps map scale steady when opening or closing the 300pt Connection Details inspector, and ensures responsive Canvas redraws while paused or idle.
 - **0.1.37**: Added an offline **Chain Map** view to the Connections page (List / Chain Map toggle) powered by bundled Natural Earth 1:50m vector geography, zero-dependency offline `geoip.metadb` MMDB country lookup, global timezone-based origin detection with privacy-hiding & 24 preset cities, multi-hop relay/exit physical chain reconstruction, `O(N)` high-concurrency corridor bundling, and bidirectional Inspector sync; fully localized in English, Simplified Chinese, and Traditional Chinese.
 - **0.1.36**: Replaced native blue-tinted segmented pickers across Proxies, Overview, Rules, Settings, and Subscriptions with a unified neutral tonal `LumaSegmentedControl`, reserving accent blue strictly for primary action buttons; includes jitter-free label sizing, smooth reduce-motion-aware transitions, keyboard arrow navigation, focus rings, inactive-window styling, and VoiceOver segmented semantics.
 - **0.1.35**: Rebuilt the app icon as a crisp 1024×1024 macOS squircle vector icon with dimensional glass depth and replaced the menu bar bitmap cat with a pure CoreGraphics vector `L`-route template icon unified with the app brand; documented Homebrew Cask installation.

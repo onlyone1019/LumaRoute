@@ -13,6 +13,10 @@ enum ConnectionsViewMode: String, CaseIterable, Sendable {
     var selection:String?
     var focusedApp:String?
     var originMode: MapOriginMode = MapOriginMode.currentPreference()
+    var mapCamera: ConnectionMapCamera?
+    var mapProfileID: UUID?
+    var userAdjustedMapCamera = false
+    var hasFramedInitialCorridors = false
     var network = "all"
     var policy = "all"
     var paused = false
@@ -69,12 +73,13 @@ struct ConnectionsPage:View {
                 }
             }
             HStack(spacing:14) {
+                let selectedConnection = snapshot.first(where:{$0.id == state.selection})
                 if state.viewMode == .list {
                     table(snapshot)
                 } else {
-                    ConnectionChainMapView(connections:snapshot,state:state)
+                    ConnectionChainMapView(connections:snapshot,state:state,inspectorOpen:selectedConnection != nil)
                 }
-                if let connection=snapshot.first(where:{$0.id == state.selection}) { ConnectionDetails(connection:connection,onClose:{ state.selection = nil; state.focusedApp = nil }) { createRule(connection,application:$0) } }
+                if let connection = selectedConnection { ConnectionDetails(connection:connection,onClose:{ state.selection = nil; state.focusedApp = nil }) { createRule(connection,application:$0) } }
             }
         }.sheet(item:$state.routingRule) { RoutingRuleSheet(rule:$0,profileID:store.database.activeProfileID) }
         .alert(L10n.f("connections.close_all.confirm_title", L10n.plural("count.connections", store.connections.count)),isPresented:$confirmingCloseAll) {

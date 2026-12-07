@@ -10,16 +10,25 @@ struct ConnectionChainMapView: View {
 
     let connections: [LiveConnection]
     @Bindable var state: ConnectionsPageState
+    var inspectorOpen: Bool = false
 
     @State private var tileCache = ConnectionMapTileCache()
-    @State private var camera = ConnectionMapCamera(centerLon: 138.0, centerLat: 16.0, zoom: 1.12)
-    @State private var userAdjustedCamera = false
     @State private var dragStartCamera: ConnectionMapCamera?
     @State private var magnifyStartZoom: Double?
     @State private var baselineBytes: [String: Int64] = [:]
     @State private var latestSampleBytes: [String: Int64] = [:]
     @State private var mapSnapshot: ConnectionMapSnapshot?
     @State private var canvasSize: CGSize = .zero
+
+    private var activeCamera: ConnectionMapCamera {
+        if let saved = state.mapCamera { return saved }
+        if let origin = GeoCoordinateCatalog.resolveOrigin(mode: state.originMode) {
+            let centerLon = ConnectionChainGeometry.naturalCameraCenterLon(forOriginLon: origin.coordinate.lon)
+            let centerLat = min(26.0, max(-14.0, origin.coordinate.lat * 0.45))
+            return ConnectionMapCamera(centerLon: ConnectionChainGeometry.wrapLon(centerLon), centerLat: centerLat, zoom: 1.12)
+        }
+        return ConnectionMapCamera(centerLon: 15.0, centerLat: 16.0, zoom: 1.12)
+    }
 
     private enum BaselineUpdateMode {
         case resetToZero
@@ -51,6 +60,7 @@ struct ConnectionChainMapView: View {
     var body: some View {
         let snapshot = activeSnapshot
         let currentPalette = palette
+        let currentCamera = activeCamera
 
         ZStack {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: !shouldAnimate)) { timeline in
@@ -59,6 +69,7 @@ struct ConnectionChainMapView: View {
                         context: &context,
                         size: size,
                         time: timeline.date.timeIntervalSinceReferenceDate,
+                        camera: currentCamera,
                         snapshot: snapshot,
                         palette: currentPalette
                     )
@@ -104,10 +115,9 @@ struct ConnectionChainMapView: View {
                         zoomIn: { zoomBy(factor: 1.24) },
                         zoomOut: { zoomBy(factor: 1.0 / 1.24) },
                         resetView: {
-                            userAdjustedCamera = false
-                            withAnimation(reduceMotion ? nil : .snappy(duration: 0.22)) {
-                                camera = snapshot.recommendedCamera
-                            }
+                            state.userAdjustedMapCamera = false
+                            state.hasFramedInitialCorridors = !snapshot.corridors.isEmpty
+                            state.mapCamera = snapshot.recommendedCamera
                         }
                     )
                 }
@@ -130,14 +140,22 @@ struct ConnectionChainMapView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: LumaPalette.cardRadius, style: .continuous))
         .onAppear {
-            refreshTopology(mode: .resetToZero, resetCameraIfAuto: true)
+            let profileChanged = (state.mapProfileID != store.database.activeProfileID)
+            if profileChanged {
+                state.mapProfileID = store.database.activeProfileID
+                state.userAdjustedMapCamera = false
+                state.hasFramedInitialCorridors = false
+                state.mapCamera = nil
+            }
+            refreshTopology(mode: .resetToZero, resetCameraIfAuto: state.mapCamera == nil || profileChanged)
         }
         .onChange(of: connections) { _, _ in
-            let wasEmpty = (mapSnapshot?.corridors.isEmpty ?? true)
-            refreshTopology(mode: .advanceSample, resetCameraIfAuto: wasEmpty && !userAdjustedCamera)
+            let needsFirstCorridorFrame = !state.hasFramedInitialCorridors && !state.userAdjustedMapCamera
+            refreshTopology(mode: .advanceSample, resetCameraIfAuto: needsFirstCorridorFrame)
         }
         .onChange(of: state.originMode) { _, _ in
-            userAdjustedCamera = false
+            state.userAdjustedMapCamera = false
+            state.hasFramedInitialCorridors = false
             refreshTopology(mode: .preserveDelta, resetCameraIfAuto: true)
         }
         .onChange(of: state.paused) { _, _ in
@@ -149,8 +167,10 @@ struct ConnectionChainMapView: View {
         .onChange(of: store.runtime.nodeEndpoints) { _, _ in
             refreshTopology(mode: .preserveDelta, resetCameraIfAuto: false)
         }
-        .onChange(of: store.database.activeProfileID) { _, _ in
-            userAdjustedCamera = false
+        .onChange(of: store.database.activeProfileID) { _, newProfileID in
+            state.mapProfileID = newProfileID
+            state.userAdjustedMapCamera = false
+            state.hasFramedInitialCorridors = false
             refreshTopology(mode: .resetToZero, resetCameraIfAuto: true)
         }
     }
@@ -192,9 +212,12 @@ struct ConnectionChainMapView: View {
            !next.appSummaries.contains(where: { $0.processName == focused }) {
             state.focusedApp = nil
         }
-        if resetCameraIfAuto && !userAdjustedCamera {
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) {
-                camera = next.recommendedCamera
+        if resetCameraIfAuto && !state.userAdjustedMapCamera {
+            if !next.corridors.isEmpty || state.mapCamera == nil {
+                state.mapCamera = next.recommendedCamera
+            }
+            if !next.corridors.isEmpty {
+                state.hasFramedInitialCorridors = true
             }
         }
     }
@@ -202,12 +225,12 @@ struct ConnectionChainMapView: View {
     private var panGesture: some Gesture {
         DragGesture(minimumDistance: 3)
             .onChanged { value in
-                let start = dragStartCamera ?? camera
-                if dragStartCamera == nil { dragStartCamera = camera }
-                userAdjustedCamera = true
+                let start = dragStartCamera ?? activeCamera
+                if dragStartCamera == nil { dragStartCamera = start }
+                state.userAdjustedMapCamera = true
                 let effectiveSize = canvasSize.width > 10 ? canvasSize : CGSize(width: 800, height: 560)
-                let projection = ConnectionMapProjection(size: effectiveSize, camera: start)
-                camera = projection.pannedCamera(from: start, translation: value.translation)
+                let projection = ConnectionMapProjection(size: effectiveSize, camera: start, inspectorOpen: inspectorOpen)
+                state.mapCamera = projection.pannedCamera(from: start, translation: value.translation)
             }
             .onEnded { _ in
                 dragStartCamera = nil
@@ -217,10 +240,12 @@ struct ConnectionChainMapView: View {
     private var pinchZoomGesture: some Gesture {
         MagnifyGesture()
             .onChanged { value in
-                let base = magnifyStartZoom ?? camera.zoom
-                if magnifyStartZoom == nil { magnifyStartZoom = camera.zoom }
-                userAdjustedCamera = true
-                camera.zoom = min(4.8, max(1.0, base * Double(value.magnification)))
+                let base = magnifyStartZoom ?? activeCamera.zoom
+                if magnifyStartZoom == nil { magnifyStartZoom = base }
+                state.userAdjustedMapCamera = true
+                var updated = activeCamera
+                updated.zoom = min(4.8, max(1.0, base * Double(value.magnification)))
+                state.mapCamera = updated
             }
             .onEnded { _ in
                 magnifyStartZoom = nil
@@ -228,15 +253,15 @@ struct ConnectionChainMapView: View {
     }
 
     private func zoomBy(factor: Double) {
-        userAdjustedCamera = true
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.16)) {
-            camera.zoom = min(4.8, max(1.0, camera.zoom * factor))
-        }
+        state.userAdjustedMapCamera = true
+        var updated = activeCamera
+        updated.zoom = min(4.8, max(1.0, updated.zoom * factor))
+        state.mapCamera = updated
     }
 
     private func handleTap(at point: CGPoint, snapshot: ConnectionMapSnapshot) {
         guard canvasSize.width > 10 else { return }
-        let projection = ConnectionMapProjection(size: canvasSize, camera: camera)
+        let projection = ConnectionMapProjection(size: canvasSize, camera: activeCamera, inspectorOpen: inspectorOpen)
         if let hit = ConnectionMapHitTester.corridorAt(point: point, projection: projection, snapshot: snapshot) {
             if let current = state.selection, state.focusedApp == nil, hit.connectionIDs.contains(current) {
                 state.selection = nil
@@ -256,11 +281,12 @@ struct ConnectionChainMapView: View {
         context: inout GraphicsContext,
         size: CGSize,
         time: TimeInterval,
+        camera: ConnectionMapCamera,
         snapshot: ConnectionMapSnapshot,
         palette: ConnectionMapPalette
     ) {
         context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(palette.waterColor))
-        let projection = ConnectionMapProjection(size: size, camera: camera)
+        let projection = ConnectionMapProjection(size: size, camera: camera, inspectorOpen: inspectorOpen)
 
         // 1. Periodic 360° cached Natural Earth 1:50m base map tile
         if let cgTile = tileCache.tileImage(targetPointWidth: projection.tileWidth, backingScale: displayScale, palette: palette) {

@@ -56,12 +56,14 @@ struct ConnectionMapProjection {
     let centerMillerY: Double
     let scale: Double
 
-    init(size: CGSize, camera: ConnectionMapCamera) {
+    /// Keeps map scale anchored to the full content width when the 300pt (+14pt spacing)
+    /// ConnectionDetails inspector opens or closes, preventing sudden zoom jumps.
+    init(size: CGSize, camera: ConnectionMapCamera, inspectorOpen: Bool = false) {
         self.size = size
         self.centerLon = camera.centerLon
         self.centerMillerY = WorldMapData.millerProjectY(camera.centerLat)
-        let safeW = max(1.0, Double(size.width))
-        let baseScale = safeW / (2.0 * .pi)
+        let referenceWidth = max(1.0, Double(size.width) + (inspectorOpen ? 314.0 : 0.0))
+        let baseScale = referenceWidth / (2.0 * .pi)
         self.scale = baseScale * max(1.0, min(4.8, camera.zoom))
     }
 

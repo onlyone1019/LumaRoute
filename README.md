@@ -27,7 +27,7 @@
 
 <img src="docs/images/en/overview.png" alt="LumaRoute Overview: connection status, active node, and traffic graph using demo data" width="100%" />
 
-LumaRoute is built natively with **SwiftUI + AppKit**, powered by an isolated **[Mihomo](https://github.com/MetaCubeX/mihomo)** core for proxying and traffic routing. It preserves upstream proxy groups and rules from your subscriptions while adding local overrides, automatic selection strategies, multi-subscription composition, and a native menu bar interface.
+LumaRoute is built natively with **SwiftUI + AppKit**, powered by an isolated **[Mihomo](https://github.com/MetaCubeX/mihomo)** core for proxying and traffic routing. It preserves upstream proxy groups and rules from your subscriptions while adding local overrides, automatic selection strategies, multi-subscription composition, proxy chains, an offline **Chain Map**, and a native menu bar interface.
 
 > Prebuilt packages are available for both Apple Silicon and Intel Macs, and you can also build from source locally.
 

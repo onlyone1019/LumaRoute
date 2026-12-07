@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--products', type=Path)
 parser.add_argument('--locales', nargs='+', default=['en', 'zh-Hans'])
+parser.add_argument('--only', nargs='+', default=[])
 args = parser.parse_args()
 
 sdk = configure()
@@ -60,6 +61,13 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-screenshots-') as tmp:
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/en.lproj', resources / 'en.lproj')
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/zh-Hans.lproj', resources / 'zh-Hans.lproj')
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/zh-Hant.lproj', resources / 'zh-Hant.lproj')
+    for geo_candidate in [
+        ROOT / 'dist/arm64/LumaRoute.app/Contents/Resources/geoip.metadb',
+        ROOT / 'Resources/GeoData/geoip.metadb',
+    ]:
+        if geo_candidate.exists():
+            shutil.copy2(geo_candidate, resources / 'geoip.metadb')
+            break
 
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(dict(
         CFBundleIdentifier='app.lumaroute.demo-screenshots',
@@ -79,9 +87,12 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-screenshots-') as tmp:
         out_dir = ROOT / ('docs/images' if locale == 'zh-Hans' else f'docs/images/{locale}')
         out_dir.mkdir(parents=True, exist_ok=True)
         stderr = work / f'stderr-{locale}.log'
+        cmd_args = ['-AppleLanguages', f'({locale})', '--output', str(out_dir), '--locale', locale]
+        if args.only:
+            cmd_args += ['--only', ','.join(args.only)]
         subprocess.run(
             ['open', '-W', '-n', '--arch', arch, str(app), '--stderr', str(stderr),
-             '--args', '-AppleLanguages', f'({locale})', '--output', str(out_dir), '--locale', locale],
+             '--args', *cmd_args],
             check=True,
             timeout=90,
         )

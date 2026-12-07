@@ -54,7 +54,7 @@ https://github.com/user-attachments/assets/f9bd776f-babb-499d-baac-8aabd4fc7983
 | **Network Diagnostics** | Inspect controller API, proxy port, system proxy, TUN status, DNS, and real outbound connectivity; cancellable and read-only |
 | **Update Diffs** | Highlight added/removed nodes and groups, parameter changes, and warn when a previously selected node disappears |
 | **System Proxy & TUN** | Independent toggles; configurable stack, routing, DNS, MTU, IPv6, and LAN bypass |
-| **Connections & Logs** | Filter live connections by process, destination, protocol, or policy; close individual or all connections; search, pause, and export redacted diagnostic logs |
+| **Connections & Logs** | Switch between live table and offline vector **Chain Map** (multi-hop relay/exit topology, corridor bundling, and privacy-safe origin modes); filter by process, destination, protocol, or policy; close individual or all connections; search, pause, and export redacted diagnostic logs |
 | **Menu Bar Residency** | Native cascading menu, quick node switching, two-line real-time throughput display, latency testing, and System Proxy / TUN toggles |
 | **Bilingual UI (EN / 简体中文)** | Native English and Simplified Chinese interfaces; follows macOS system language by default (with English fallback) and supports in-app language switching in Settings → General |
 | **Maintenance & Recovery** | Core and GEO data updates with verification and rollback; local SQLite backup/restore; automatic service sync after privileged helper installation |
@@ -63,6 +63,11 @@ https://github.com/user-attachments/assets/f9bd776f-babb-499d-baac-8aabd4fc7983
 ## Screenshots
 
 Screenshots below are captured from the running app using demo data (both English and Simplified Chinese UIs are supported).
+
+<p><strong>Connections · Chain Map (Offline Vector Topology)</strong></p>
+<img src="docs/images/en/chain-map.png" alt="LumaRoute Chain Map: offline vector world map showing multi-hop proxy chains, relay and exit hops, and live connection filters" width="100%" />
+
+<br /><br />
 
 <table>
   <tr>

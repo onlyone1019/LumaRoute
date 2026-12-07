@@ -8,6 +8,11 @@ import LumaRouteCore
     var store: AppStore!
     var outputDir: URL!
     var localeCode = "en"
+    var onlyTargets: Set<String> = []
+
+    private func shouldCapture(_ name: String) -> Bool {
+        onlyTargets.isEmpty || onlyTargets.contains(name)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -18,6 +23,9 @@ import LumaRouteCore
         }
         if let idx = args.firstIndex(of: "--locale"), idx + 1 < args.count {
             localeCode = args[idx + 1]
+        }
+        if let idx = args.firstIndex(of: "--only"), idx + 1 < args.count {
+            onlyTargets = Set(args[idx + 1].split(separator: ",").map(String.init))
         }
         L10n.overrideLanguage = localeCode
         NSApp.appearance = NSAppearance(named: .aqua)
@@ -251,29 +259,76 @@ import LumaRouteCore
         window.makeKeyAndOrderFront(nil)
         await settle(250)
 
-        store.page = .overview; await settle(250); try capture("overview")
-        store.page = .subscriptions; await settle(250); try capture("subscriptions")
-        store.page = .proxies; await settle(300); try capture("proxies")
-
-        store.page = .rules; await settle(250); try capture("custom-rules")
-        if let seg = findAll(NSSegmentedControl.self, in: host).first(where: { $0.segmentCount == 4 }) {
-            seg.selectedSegment = 2
-            seg.sendAction(seg.action, to: seg.target)
-            await settle(250)
-            try capture("rule-subscriptions")
+        if shouldCapture("overview") {
+            store.page = .overview; await settle(250); try capture("overview")
+        }
+        if shouldCapture("subscriptions") {
+            store.page = .subscriptions; await settle(250); try capture("subscriptions")
+        }
+        if shouldCapture("proxies") {
+            store.page = .proxies; await settle(300); try capture("proxies")
         }
 
-        store.settingsTab = "网络"
-        store.page = .settings; await settle(250); try capture("tun-settings")
-
-        store.page = .connections; await settle(250)
-        if let container = find(PageContainerView.self, in: host) {
-            container.connectionsState.selection = "c1"
-            await settle(250)
+        if shouldCapture("custom-rules") || shouldCapture("rule-subscriptions") {
+            store.page = .rules; await settle(250)
+            if shouldCapture("custom-rules") { try capture("custom-rules") }
+            if shouldCapture("rule-subscriptions"),
+               let seg = findAll(NSSegmentedControl.self, in: host).first(where: { $0.segmentCount == 4 }) {
+                seg.selectedSegment = 2
+                seg.sendAction(seg.action, to: seg.target)
+                await settle(250)
+                try capture("rule-subscriptions")
+            }
         }
-        try capture("connections")
 
-        store.page = .logs; await settle(250); try capture("logs")
+        if shouldCapture("tun-settings") {
+            store.settingsTab = "网络"
+            store.page = .settings; await settle(250); try capture("tun-settings")
+        }
+
+        if shouldCapture("connections") || shouldCapture("chain-map") {
+            store.page = .connections; await settle(250)
+            if shouldCapture("connections") {
+                if let container = find(PageContainerView.self, in: host) {
+                    container.connectionsState.viewMode = .list
+                    container.connectionsState.selection = "c1"
+                    await settle(250)
+                }
+                try capture("connections")
+            }
+            if shouldCapture("chain-map") {
+                let iso = ISO8601DateFormatter()
+                let startStr = iso.string(from: Date().addingTimeInterval(-90))
+                let chainGroup = store.database.profiles.first?.proxyChains?.first?.groupName ?? SubscriptionComposition.mainGroup
+                let mapConns: [[String: Any]] = [
+                    ["id": "c1", "upload": 1_240_000, "download": 18_450_000, "start": startStr, "chains": ["SG-01 · Singapore", SubscriptionComposition.mainGroup], "rule": "DOMAIN-SUFFIX", "rulePayload": "github.com",
+                     "metadata": ["network": "tcp", "type": "TUN", "sourceIP": "198.18.0.1", "destinationIP": "140.82.121.4", "sourcePort": "54120", "destinationPort": "443", "host": "api.github.com", "process": "Xcode", "processPath": "/Applications/Xcode.app/Contents/MacOS/Xcode", "processSource": "macOS 本机查询"]],
+                    ["id": "c2", "upload": 640_000, "download": 8_920_000, "start": startStr, "chains": ["US-Static-01", "HK-01 · Hong Kong", chainGroup], "rule": "DOMAIN-SUFFIX", "rulePayload": "openai.com",
+                     "metadata": ["network": "tcp", "type": "TUN", "sourceIP": "198.18.0.1", "destinationIP": "104.18.32.47", "sourcePort": "54188", "destinationPort": "443", "host": "api.openai.com", "process": "Safari", "processPath": "/Applications/Safari.app/Contents/MacOS/Safari", "processSource": "macOS 本机查询"]],
+                    ["id": "c3", "upload": 310_000, "download": 5_420_000, "start": startStr, "chains": ["JP-01 · Tokyo", SubscriptionComposition.mainGroup], "rule": "MATCH", "rulePayload": "",
+                     "metadata": ["network": "tcp", "type": "HTTP", "sourceIP": "192.168.1.42", "destinationIP": "142.250.190.14", "sourcePort": "49812", "destinationPort": "443", "host": "www.google.com", "processSource": ConnectionProcesses.lanDeviceSource]],
+                    ["id": "c4", "upload": 490_000, "download": 3_180_000, "start": startStr, "chains": ["SG-01 · Singapore", SubscriptionComposition.mainGroup], "rule": "RULE-SET", "rulePayload": "telegramcidr",
+                     "metadata": ["network": "udp", "type": "TUN", "sourceIP": "198.18.0.1", "destinationIP": "149.154.167.91", "sourcePort": "61204", "destinationPort": "443", "host": "149.154.167.91", "process": "Telegram", "processPath": "/Applications/Telegram.app/Contents/MacOS/Telegram", "processSource": "macOS 本机查询"]],
+                    ["id": "c5", "upload": 84_000, "download": 12_300_000, "start": startStr, "chains": ["DIRECT"], "rule": "RULE-SET", "rulePayload": "apple",
+                     "metadata": ["network": "tcp", "type": "TUN", "sourceIP": "198.18.0.1", "destinationIP": "17.253.144.10", "sourcePort": "53890", "destinationPort": "443", "host": "swcdn.apple.com", "process": "softwareupdated", "processPath": "/System/Library/CoreServices/softwareupdated", "processSource": "macOS 本机查询"]],
+                    ["id": "c6", "upload": 420_000, "download": 6_840_000, "start": startStr, "chains": ["JP-01 · Tokyo", SubscriptionComposition.mainGroup], "rule": "DOMAIN-SUFFIX", "rulePayload": "npmjs.org",
+                     "metadata": ["network": "tcp", "type": "TUN", "sourceIP": "198.18.0.1", "destinationIP": "104.16.25.34", "sourcePort": "54210", "destinationPort": "443", "host": "registry.npmjs.org", "process": "node", "processPath": "/opt/homebrew/bin/node", "processSource": "macOS 本机查询"]],
+                ]
+                store.connections = try decodeJSON([LiveConnection].self, mapConns)
+                if let container = find(PageContainerView.self, in: host) {
+                    container.connectionsState.selection = nil
+                    container.connectionsState.focusedApp = nil
+                    container.connectionsState.originMode = .city("shanghai")
+                    container.connectionsState.viewMode = .map
+                    await settle(500)
+                }
+                try capture("chain-map")
+            }
+        }
+
+        if shouldCapture("logs") {
+            store.page = .logs; await settle(250); try capture("logs")
+        }
     }
 }
 

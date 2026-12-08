@@ -221,6 +221,65 @@ final class ConnectionPerformanceTests: XCTestCase {
         XCTAssertTrue(NetworkRouteSnapshot.shouldResetConnections(from: wifi, to: hotspot))
         XCTAssertTrue(NetworkRouteSnapshot.shouldResetConnections(from: wifi, to: ethernet))
         XCTAssertTrue(NetworkRouteSnapshot.shouldResetConnections(from: offline, to: wifi))
+
+        // Typed NWPath interface selection skips utun/virtual adapters and detects Wi-Fi <-> Ethernet route switch even on same gateway.
+        let wifiPrimary = NetworkRouteSnapshot.primaryPhysicalInterface(from: [
+            NetworkInterfaceDescriptor(name: "utun4", kind: .other),
+            NetworkInterfaceDescriptor(name: "en0", kind: .wifi),
+            NetworkInterfaceDescriptor(name: "en7", kind: .wiredEthernet)
+        ])
+        let wiredPrimary = NetworkRouteSnapshot.primaryPhysicalInterface(from: [
+            NetworkInterfaceDescriptor(name: "utun4", kind: .other),
+            NetworkInterfaceDescriptor(name: "en7", kind: .wiredEthernet),
+            NetworkInterfaceDescriptor(name: "en0", kind: .wifi)
+        ])
+        XCTAssertEqual(wifiPrimary, NetworkInterfaceDescriptor(name: "en0", kind: .wifi))
+        XCTAssertEqual(wiredPrimary, NetworkInterfaceDescriptor(name: "en7", kind: .wiredEthernet))
+        let wifiTyped = NetworkRouteSnapshot(satisfied: true, primaryInterface: wifiPrimary?.name, primaryKind: wifiPrimary?.kind, gateways: ["192.168.1.1"])
+        let wiredTyped = NetworkRouteSnapshot(satisfied: true, primaryInterface: wiredPrimary?.name, primaryKind: wiredPrimary?.kind, gateways: ["192.168.1.1"])
+        XCTAssertTrue(NetworkRouteSnapshot.shouldResetConnections(from: wifiTyped, to: wiredTyped))
+        // Even if fingerprints were equal, a primary interface switch on the same gateway must still schedule recovery.
+        let decision = NetworkRouteSnapshot.shouldScheduleRecovery(
+            previousFingerprint: "satisfied|en0,en7|192.168.1.1",
+            currentFingerprint: "satisfied|en0,en7|192.168.1.1",
+            previousRoute: wifiTyped,
+            currentRoute: wiredTyped
+        )
+        XCTAssertTrue(decision.schedule)
+        XCTAssertTrue(decision.resetConnections)
+    }
+
+    func testTimedReplyGateFastReplyBeforeArmTimeoutAndActualTimeout() async throws {
+        // Fast reply completing BEFORE armTimeout must never release a suspended DispatchSourceTimer.
+        let fastValue: String = try await withCheckedThrowingContinuation { continuation in
+            let gate = TimedReplyGate(continuation)
+            gate.finish("fast-reply")
+            gate.armTimeout(60) { LumaError.message("unexpected timeout") }
+        }
+        XCTAssertEqual(fastValue, "fast-reply")
+
+        // Fast error completing BEFORE armTimeout must also release cleanly.
+        do {
+            let _: String = try await withCheckedThrowingContinuation { continuation in
+                let gate = TimedReplyGate(continuation)
+                gate.fail(LumaError.message("fast-error"))
+                gate.armTimeout(60) { LumaError.message("unexpected timeout") }
+            }
+            XCTFail("expected fast-error")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "fast-error")
+        }
+
+        // Timeout fires cleanly when no reply arrives.
+        do {
+            let _: String = try await withCheckedThrowingContinuation { continuation in
+                let gate = TimedReplyGate(continuation)
+                gate.armTimeout(0.05) { LumaError.message("timed-out") }
+            }
+            XCTFail("expected timed-out")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "timed-out")
+        }
     }
 
     func testMihomoAPIDefaultSessionBypassesSystemProxyAndCache() {

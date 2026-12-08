@@ -15,6 +15,7 @@ import LumaRouteCore
 }
 @MainActor final class AppStore {
     var error:String?
+    var relaunchApp: (() -> Void)?
     var busy = false
     var checkingAppUpdate = false
     var appUpdateMessage:String?
@@ -57,7 +58,7 @@ import LumaRouteCore
     }
     func setMainWindowVisible(_ visible:Bool) {}
     func prepareForSleep() {}
-    func resumeAfterNetworkChange() async {}
+    func resumeAfterNetworkChange(resetConnections:Bool = false) async {}
     func shutdown() async { shuttingDown = true; Fixture.event("shutdown") }
     func report(_ error:Error,source:String) {
         self.error = error.localizedDescription

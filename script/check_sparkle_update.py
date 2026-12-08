@@ -36,7 +36,7 @@ frameworks = ROOT/'dist/LumaRoute.app/Contents/Frameworks'
 tools = ROOT/'.build/artifacts/sparkle/Sparkle/bin'
 source = (ROOT/'Sources/LumaRoute/App/LumaRouteApp.swift').read_text()
 delegate = source[source.index('@MainActor\nfinal class AppDelegate:'):source.index('/// Identifies only')]
-(work/'AppDelegate.swift').write_text('import AppKit\nimport OSLog\n'+delegate)
+(work/'AppDelegate.swift').write_text('import AppKit\nimport OSLog\nimport LumaRouteCore\n'+delegate)
 store = (ROOT/'Sources/LumaRoute/Stores/AppStore.swift').read_text()
 method = store[store.index('    func prepareAppUpdateRestart()'):store.index('    func shutdown()')]
 (work/'PrepareUpdate.swift').write_text('import Foundation\nimport LumaRouteCore\nextension AppStore {\n'+method+'\n}\n')

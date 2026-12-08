@@ -8,11 +8,23 @@ import argparse, hashlib, plistlib, platform, shutil, subprocess, tempfile
 from build_environment import configure
 
 ROOT = Path(__file__).resolve().parents[1]
+VALID_TARGETS = (
+    'overview', 'subscriptions', 'proxies', 'custom-rules',
+    'rule-subscriptions', 'tun-settings', 'connections', 'chain-map', 'logs',
+)
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--products', type=Path)
 parser.add_argument('--locales', nargs='+', default=['en', 'zh-Hans'])
 parser.add_argument('--only', nargs='+', default=[])
 args = parser.parse_args()
+if args.only:
+    requested = [item.strip() for raw in args.only for item in raw.split(',') if item.strip()]
+    if not requested:
+        parser.error(f"--only 不能为空；可选值: {', '.join(VALID_TARGETS)}")
+    invalid = [item for item in requested if item not in VALID_TARGETS]
+    if invalid:
+        parser.error(f"无效的 --only 目标: {', '.join(invalid)}；可选值: {', '.join(VALID_TARGETS)}")
+    args.only = requested
 
 sdk = configure()
 arch = platform.machine()
@@ -61,12 +73,16 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-screenshots-') as tmp:
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/en.lproj', resources / 'en.lproj')
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/zh-Hans.lproj', resources / 'zh-Hans.lproj')
     shutil.copytree(ROOT / 'Sources/LumaRouteCore/Resources/zh-Hant.lproj', resources / 'zh-Hant.lproj')
+    geo_dir = resources / 'GeoData'
+    geo_dir.mkdir(parents=True, exist_ok=True)
     for geo_candidate in [
-        ROOT / 'dist/arm64/LumaRoute.app/Contents/Resources/geoip.metadb',
         ROOT / 'Resources/GeoData/geoip.metadb',
+        ROOT / 'dist/LumaRoute.app/Contents/Resources/GeoData/geoip.metadb',
+        ROOT / f'dist/{arch}/LumaRoute.app/Contents/Resources/GeoData/geoip.metadb',
+        ROOT / 'dist/arm64/LumaRoute.app/Contents/Resources/GeoData/geoip.metadb',
     ]:
         if geo_candidate.exists():
-            shutil.copy2(geo_candidate, resources / 'geoip.metadb')
+            shutil.copy2(geo_candidate, geo_dir / 'geoip.metadb')
             break
 
     (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(dict(

@@ -97,9 +97,26 @@ final class CoreLogReaderTests: XCTestCase {
         let oversized = Data(repeating: 0x41, count: CoreLogReader.maxLineBytes + 12)
         reader.consume(oversized)
         XCTAssertEqual(logs.values.count, 1)
-        XCTAssertEqual(logs.values[0].utf8.count, CoreLogReader.maxLineBytes)
-        reader.consume(Data("tail\n".utf8))
+        XCTAssertTrue(logs.values[0].hasSuffix(CoreLogReader.truncationSuffix))
+        XCTAssertLessThanOrEqual(logs.values[0].utf8.count, CoreLogReader.maxLineBytes + CoreLogReader.truncationSuffix.utf8.count)
+        // Remainder of the oversized line is discarded until newline; the next line is delivered intact.
+        reader.consume(Data("discarded-tail\nnext-line\n".utf8))
         XCTAssertEqual(logs.values.count, 2)
-        XCTAssertEqual(logs.values[1], String(repeating: "A", count: 12) + "tail\n")
+        XCTAssertEqual(logs.values[1], "next-line\n")
+    }
+
+    func testOversizedLineDoesNotLeakSecretStraddling64KBBoundary() {
+        let secret = "supersecret987654321"
+        for offset in [-24, -12, -6, -3, -1, 0, 1, 4] {
+            let logs = Logs(), reader = CoreLogReader { logs.append($0.text) }
+            let prefixCount = CoreLogReader.maxLineBytes - 10 + offset
+            let line = String(repeating: "x", count: prefixCount) + " token=\(secret) password=\(secret) tail\nfollowing\n"
+            reader.consume(Data(line.utf8))
+            reader.consume(Data())
+            let joined = logs.values.joined()
+            XCTAssertFalse(joined.contains(secret), "secret leaked at boundary offset \(offset)")
+            XCTAssertFalse(joined.contains("987654321"), "secret tail leaked at boundary offset \(offset)")
+            XCTAssertEqual(logs.values.last, "following\n")
+        }
     }
 }

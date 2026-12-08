@@ -142,16 +142,14 @@ final class HelperClient {
         guard let connection else { throw LumaError.message(L10n.t("helper.error.cannot_connect")) }
         let data = try JSONEncoder().encode(request)
         let response: HelperResponse = try await withCheckedThrowingContinuation { continuation in
-            let gate = ReplyGate(continuation)
+            let gate = TimedReplyGate(continuation)
             let proxy = connection.remoteObjectProxyWithErrorHandler { error in gate.fail(HelperTransportError.connection(error.localizedDescription)) }
             guard let proxy = proxy as? LumaRouteHelperProtocol else { gate.fail(LumaError.message(L10n.t("helper.error.interface_unavailable"))); return }
             proxy.perform(data) { result in
                 do { gate.finish(try JSONDecoder().decode(HelperResponse.self,from:result)) } catch { gate.fail(error) }
             }
             let timeout: TimeInterval = responseTimeout ?? (["start","geo-update"].contains(request.action) ? 480 : (request.action == "apply-routing" ? 120 : 45))
-            let timeoutItem = DispatchWorkItem { gate.fail(HelperTransportError.timeout) }
-            gate.setTimeout(timeoutItem)
-            DispatchQueue.global().asyncAfter(deadline:.now()+timeout, execute:timeoutItem)
+            gate.armTimeout(timeout) { HelperTransportError.timeout }
         }
         guard response.success else { throw LumaError.message(response.message) }
         return response
@@ -167,34 +165,6 @@ final class HelperClient {
             return
         }
         guard supportsPrivilegedService else { throw LumaError.message(L10n.t("helper.error.not_configured_detail")) }
-    }
-}
-private final class ReplyGate: @unchecked Sendable {
-    let lock = NSLock()
-    var continuation: CheckedContinuation<HelperResponse, Error>?
-    var timeoutItem: DispatchWorkItem?
-    init(_ continuation: CheckedContinuation<HelperResponse, Error>) { self.continuation = continuation }
-    func setTimeout(_ item: DispatchWorkItem) {
-        lock.lock()
-        if continuation == nil { lock.unlock(); item.cancel(); return }
-        timeoutItem = item
-        lock.unlock()
-    }
-    func finish(_ value: HelperResponse) {
-        lock.lock()
-        let c = continuation; continuation = nil
-        let item = timeoutItem; timeoutItem = nil
-        lock.unlock()
-        item?.cancel()
-        c?.resume(returning:value)
-    }
-    func fail(_ error: Error) {
-        lock.lock()
-        let c = continuation; continuation = nil
-        let item = timeoutItem; timeoutItem = nil
-        lock.unlock()
-        item?.cancel()
-        c?.resume(throwing:error)
     }
 }
 

@@ -69,7 +69,14 @@ final class AppStore: ObservableObject {
     @Published var error: String?
     @Published var busyMessage: String?
     @Published var busy = false {
-        didSet { if !busy && refreshPending { requestRefresh() } }
+        didSet {
+            guard !busy else { return }
+            if pendingPostBusyNetworkResume,!sleeping {
+                let reset = pendingPostBusyConnectionReset; pendingPostBusyNetworkResume = false; pendingPostBusyConnectionReset = false
+                postBusyResumeTask?.cancel()
+                postBusyResumeTask = Task { [weak self] in guard !Task.isCancelled,let self,!self.sleeping else { return }; await self.resumeAfterNetworkChange(resetConnections:reset) }
+            } else if refreshPending { requestRefresh() }
+        }
     }
     @Published var serviceLabel = L10n.t("helper.status.not_installed")
     @Published var serviceRunning = false
@@ -125,12 +132,18 @@ final class AppStore: ObservableObject {
     private var testGeneration = UUID()
     var shuttingDown = false
     private var sleeping = false
+    private var sleepCycle = 0
+    private var lastConnectionResetUptime = -TimeInterval.infinity
     private var recovery = CoreRecoveryState()
     private var pathMonitor: NWPathMonitor?
     private var lastPathFingerprint: String?
     private var lastRouteSnapshot: NetworkRouteSnapshot?
     private var networkChangeTask: Task<Void,Never>?
+    private var postBusyResumeTask: Task<Void,Never>?
+    private var connectionResetTask: Task<Bool,Never>?
     private var pendingNetworkReset = false
+    private var pendingPostBusyNetworkResume = false
+    private var pendingPostBusyConnectionReset = false
     private var bootstrapping = false
     private var logStreamAvailable = false
     private var configurationRevision = UUID()
@@ -254,17 +267,18 @@ final class AppStore: ObservableObject {
             monitor.pathUpdateHandler = { [weak self] path in
                 Task { @MainActor in
                     guard let self else { return }
-                    let fingerprint = [String(describing:path.status),path.availableInterfaces.map(\.name).sorted().joined(separator:","),String(describing:path.gateways),String(path.supportsDNS),String(path.supportsIPv4),String(path.supportsIPv6)].joined(separator:"|")
-                    let route = NetworkRouteSnapshot(satisfied:path.status == .satisfied,primaryInterface:NetworkRouteSnapshot.primaryPhysicalInterface(from:path.availableInterfaces.map(\.name)),gateways:path.gateways.map { String(describing:$0) }.sorted())
-                    let previous = self.lastPathFingerprint; self.lastPathFingerprint = fingerprint
-                    let previousRoute = self.lastRouteSnapshot; self.lastRouteSnapshot = route
-                    let reset = NetworkRouteSnapshot.shouldResetConnections(from:previousRoute,to:route)
-                    if previous != nil,previous != fingerprint,path.status == .satisfied {
-                        self.pendingNetworkReset = self.pendingNetworkReset || reset
-                        self.networkChangeTask?.cancel()
+                    let fingerprint = [String(describing:path.status),path.availableInterfaces.map(\.name).joined(separator:","),String(describing:path.gateways),String(path.supportsDNS),String(path.supportsIPv4),String(path.supportsIPv6)].joined(separator:"|")
+                    let primary = NetworkRouteSnapshot.primaryPhysicalInterface(from:path.availableInterfaces.map { NetworkInterfaceDescriptor(name:$0.name,kind:$0.type == .wiredEthernet ? .wiredEthernet : $0.type == .wifi ? .wifi : $0.type == .cellular ? .cellular : $0.type == .loopback ? .loopback : .other) })
+                    let route = NetworkRouteSnapshot(satisfied:path.status == .satisfied,primaryInterface:primary?.name,primaryKind:primary?.kind,gateways:path.gateways.map { String(describing:$0) }.sorted())
+                    let previous = self.lastPathFingerprint,previousRoute = self.lastRouteSnapshot
+                    self.lastPathFingerprint = fingerprint; self.lastRouteSnapshot = route
+                    let decision = NetworkRouteSnapshot.shouldScheduleRecovery(previousFingerprint:previous,currentFingerprint:fingerprint,previousRoute:previousRoute,currentRoute:route)
+                    if decision.schedule {
+                        self.pendingNetworkReset = self.pendingNetworkReset || decision.resetConnections; self.networkChangeTask?.cancel()
                         self.networkChangeTask = Task { [weak self] in
                             try? await Task.sleep(for:.milliseconds(600))
-                            guard !Task.isCancelled,let self else { return }
+                            guard !Task.isCancelled,let self,!self.sleeping else { return }
+                            self.networkChangeTask = nil
                             let shouldReset = self.pendingNetworkReset; self.pendingNetworkReset = false
                             await self.resumeAfterNetworkChange(resetConnections:shouldReset)
                         }
@@ -511,8 +525,8 @@ final class AppStore: ObservableObject {
             if self.refreshPending { await self.refresh(force:false) }
         }
     }
-    private func canPublishRefresh(revision: UUID) -> Bool {
-        !busy && !shuttingDown && revision == configurationRevision
+    private func canPublishRefresh(revision: UUID,cycle: Int? = nil) -> Bool {
+        !busy && !sleeping && !shuttingDown && !Task.isCancelled && revision == configurationRevision && (cycle == nil || cycle == sleepCycle)
     }
     func refresh(force: Bool = true,now: Date = Date()) async {
         let label = helper.label
@@ -538,37 +552,34 @@ final class AppStore: ObservableObject {
             refreshing = false
             if refreshPending { requestRefresh() }
         }
-        let revision = configurationRevision
+        let revision = configurationRevision,cycle = sleepCycle
         let nodeInterval: TimeInterval = mainWindowVisible && (page == .overview || page == .proxies) ? 2:10
         let needsNodes = immediate || now.timeIntervalSince(lastNodeRefresh) >= nodeInterval
         let needsConnections = mainWindowVisible && page == .connections
         let needsRules = mainWindowVisible && page == .rules && (immediate || now.timeIntervalSince(lastRuleRefresh) >= 30)
         do {
-            // The lightweight controller and service checks stay on the 2s
-            // heartbeat even when the window is closed or covered.
             var versionError: Error?
             do {
                 let version = try await api.version(timeout:3)
-                guard canPublishRefresh(revision:revision) else { return }
+                guard canPublishRefresh(revision:revision,cycle:cycle) else { return }
                 if version != coreVersion { coreVersion = version }
-            } catch { versionError = error }
-            guard canPublishRefresh(revision:revision) else { return }
+            } catch is CancellationError { return }
+            catch let err as URLError where err.code == .cancelled { return }
+            catch { versionError = error }
+            guard canPublishRefresh(revision:revision,cycle:cycle) else { return }
             var confirmedStopped = false
             if helperActive {
-                // An XPC timeout alone does not mean a healthy controller died.
                 if let status = try? await helper.send(HelperRequest(action:"status"),responseTimeout:3) {
-                    guard canPublishRefresh(revision:revision) else { return }
+                    guard canPublishRefresh(revision:revision,cycle:cycle) else { return }
                     if status.networkOwnershipLost == true { throw NetworkOwnershipError.lost }
                     updateServiceSnapshot(running:status.running,canRollbackGeo:status.canRollbackGeo ?? false)
                     confirmedStopped = !status.running
                 }
             } else if let runner,versionError != nil { confirmedStopped = !(await runner.running) }
-            guard canPublishRefresh(revision:revision) else { return }
+            guard canPublishRefresh(revision:revision,cycle:cycle) else { return }
             if confirmedStopped { throw LumaError.message(L10n.t("app.error.helper_core_stopped")) }
             if let versionError {
                 healthFailures += 1
-                // Bound uncertain controller failures to three 2s heartbeats.
-                // A confirmed process exit above still restores networking now.
                 if healthFailures < 3 { return }
                 throw versionError
             }
@@ -609,7 +620,7 @@ final class AppStore: ObservableObject {
         } catch {
             // An observation started before a configuration change is stale.
             // It must never stop the new core or undo the user's new settings.
-            guard canPublishRefresh(revision:revision) else { return }
+            guard canPublishRefresh(revision:revision,cycle:cycle) else { return }
             busy = true
             defer { busy = false }
             await handleRuntimeInterruption(error)
@@ -751,7 +762,10 @@ final class AppStore: ObservableObject {
         }
     }
     func prepareForSleep() {
-        sleeping = true; networkChangeTask?.cancel(); pendingNetworkReset = false; trafficTask?.cancel(); logTask?.cancel()
+        sleeping = true; sleepCycle &+= 1
+        networkChangeTask?.cancel(); networkChangeTask = nil; pendingNetworkReset = false
+        postBusyResumeTask?.cancel(); postBusyResumeTask = nil; pendingPostBusyNetworkResume = false; pendingPostBusyConnectionReset = false
+        connectionResetTask?.cancel(); connectionResetTask = nil; trafficTask?.cancel(); logTask?.cancel()
     }
     func recheck() async {
         if runner == nil { await bootstrap(); return }
@@ -776,16 +790,23 @@ final class AppStore: ObservableObject {
     func resumeAfterNetworkChange(resetConnections: Bool = false) async {
         guard !shuttingDown,runner != nil else { return }
         sleeping = false; recovery.allowImmediateRetry()
-        if resetConnections,coreReady,!busy {
-            try? await api.closeConnection(nil)
-            connectionProcessCache.removeAll()
-            connections = []
+        let cycle = sleepCycle
+        if busy { pendingPostBusyNetworkResume = true; pendingPostBusyConnectionReset = pendingPostBusyConnectionReset || resetConnections; refreshPending = true; return }
+        if resetConnections,coreReady {
+            if let inFlight = connectionResetTask { _ = await inFlight.value; guard !Task.isCancelled,!sleeping,!shuttingDown,cycle == sleepCycle else { return } }
+            else if ProcessInfo.processInfo.systemUptime-lastConnectionResetUptime >= 2.5 {
+                networkChangeTask?.cancel(); networkChangeTask = nil; pendingNetworkReset = false
+                let client = api,task = Task<Bool,Never> { do { try await client.closeConnection(nil); return true } catch { return false } }
+                connectionResetTask = task; let closed = await task.value
+                if connectionResetTask == task { connectionResetTask = nil }
+                guard !Task.isCancelled,!sleeping,!shuttingDown,cycle == sleepCycle else { return }
+                if closed { lastConnectionResetUptime = ProcessInfo.processInfo.systemUptime; connectionProcessCache.removeAll(); connections = [] }
+            }
         }
         await refresh()
-        if coreReady,!busy {
-            restartStreams()
-            appendLog(source:L10n.t("log.source.network"),message:L10n.t("app.log.rechecked"))
-        }
+        guard !Task.isCancelled,!sleeping,!shuttingDown,cycle == sleepCycle else { return }
+        if coreReady,!busy { restartStreams(); appendLog(source:L10n.t("log.source.network"),message:L10n.t("app.log.rechecked")) }
+        else if busy { pendingPostBusyNetworkResume = true }
     }
     func restartStreams() {
         trafficTask?.cancel(); logTask?.cancel()
@@ -1139,13 +1160,7 @@ final class AppStore: ObservableObject {
         }
     }
     func cancelTests() { testTask?.cancel(); testTask = nil; testRunning = false; testGeneration = UUID() }
-    func closeConnection(_ id: String?) {
-        perform {
-            try await self.api.closeConnection(id)
-            if let id { self.connectionProcessCache.removeValue(forKey:id) } else { self.connectionProcessCache.removeAll() }
-            await self.refresh()
-        }
-    }
+    func closeConnection(_ id: String?) { perform { try await self.api.closeConnection(id); if let id { self.connectionProcessCache.removeValue(forKey:id) } else { self.connectionProcessCache.removeAll() }; await self.refresh() } }
     /// An explicit page entry/refresh is useful even while AppKit reports the
     /// window as occluded. Periodic polling retains its existing visibility gate.
     func refreshConnectionsSnapshot() async {
@@ -1484,7 +1499,8 @@ final class AppStore: ObservableObject {
     }
     func shutdown() async {
         guard !shuttingDown else { return }; shuttingDown = true
-        refreshTask?.cancel(); subscriptionTask?.cancel(); networkChangeTask?.cancel(); trafficTask?.cancel(); logTask?.cancel(); testTask?.cancel()
+        refreshTask?.cancel(); subscriptionTask?.cancel(); networkChangeTask?.cancel(); postBusyResumeTask?.cancel(); connectionResetTask?.cancel(); trafficTask?.cancel(); logTask?.cancel(); testTask?.cancel()
+        pendingPostBusyNetworkResume = false; pendingPostBusyConnectionReset = false
         connectionProcessCache.removeAll()
         if let subscriptionTask { await subscriptionTask.value }
         flushLogs()

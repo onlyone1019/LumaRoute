@@ -1,15 +1,20 @@
 import AppKit
 
+enum L10n {
+    static func t(_ key: String) -> String { key }
+}
+
 // Only external services are stubbed. The runner compiles AppDelegate directly
 // from production source so notification ordering and reopen behavior are real.
 @MainActor final class AppStore {
     var error:String?
+    var relaunchApp: (() -> Void)?
     func setMainWindowVisible(_ visible:Bool) {}
     func shutdown() async {}
     func prepareAppUpdateRestart() async throws {}
     func report(_ error:Error,source:String) {}
     func prepareForSleep() {}
-    func resumeAfterNetworkChange() async {}
+    func resumeAfterNetworkChange(resetConnections:Bool = false) async {}
 }
 @MainActor final class StatusMenuController {
     init(store:AppStore,openMainWindow:@escaping ()->Void) {}

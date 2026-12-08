@@ -92,17 +92,17 @@ Screenshots below are captured from the running app using demo data (both Englis
 
 ## Download
 
-**Current Stable Release: [v0.1.39 · Build 69](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.39)** · macOS 14+ · Apple Silicon / Intel
+**Current Stable Release: [v0.1.40 · Build 70](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.1.40)** · macOS 14+ · Apple Silicon / Intel
 
 > **Upgrade note:** Upgrading from Build 21 or later preserves your existing SQLite database. Upgrading from Build 20 or earlier does not migrate legacy JSON, subscription files, or Keychain entries; re-add your subscriptions (old files remain untouched).
 
 | Artifact | Installation |
 | --- | --- |
-| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.39/LumaRoute-0.1.39-build.69-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.39/LumaRoute-0.1.39-build.69-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
-| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.39/LumaRoute-0.1.39-build.69-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.39/LumaRoute-0.1.39-build.69-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
-| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.39/SHA256SUMS.txt) | Verify download integrity |
+| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.40/LumaRoute-0.1.40-build.70-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.40/LumaRoute-0.1.40-build.70-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
+| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.40/LumaRoute-0.1.40-build.70-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.40/LumaRoute-0.1.40-build.70-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
+| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.1.40/SHA256SUMS.txt) | Verify download integrity |
 
 Or install via [Homebrew](https://github.com/onlyone1019/homebrew-tap):
 
@@ -116,6 +116,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 
 ### Recent Highlights
 
+- **0.1.40**: Coordinates connection recovery after waking or switching networks, preserves settings when recovery is cancelled, and hardens background-service timeouts and log redaction.
 - **0.1.39**: Optimized connection performance and long-running stability—defaults `tcp-concurrent`, `unified-delay`, lazy health checks (`max-failed-times: 2`), `default-nameserver`, `fake-ip-filter`, and non-rewriting `sniffer`; resets stale connections on sleep wake or real primary uplink/gateway switches; tunes `find-process-mode` (`strict` for System Proxy, `always` for TUN) with per-connection-ID caching & negative caching; hardens `MihomoAPI` with a dedicated proxy-free `URLSession` (`httpMaximumConnectionsPerHost = 32`), cancellable XPC timeouts, 64 KB log line cap, and 5 s SQLite `busy_timeout`.
 - **0.1.38**: Stabilized Chain Map camera experience—persists pan/zoom state across List/Map and sidebar switches, stops automatic viewport jumps when live connections briefly drop to zero, keeps map scale steady when opening or closing the 300pt Connection Details inspector, and ensures responsive Canvas redraws while paused or idle.
 - **0.1.37**: Added an offline **Chain Map** view to the Connections page (List / Chain Map toggle) powered by bundled Natural Earth 1:50m vector geography, zero-dependency offline `geoip.metadb` MMDB country lookup, global timezone-based origin detection with privacy-hiding & 24 preset cities, multi-hop relay/exit physical chain reconstruction, `O(N)` high-concurrency corridor bundling, and bidirectional Inspector sync; fully localized in English, Simplified Chinese, and Traditional Chinese.
@@ -136,7 +137,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 - **0.1.22**: Added direct pasting of `socks5h://` and `socks5://` links as local nodes usable as chain landing exits.
 - **0.1.8**: Integrated Sparkle in-app updates (manual check, signature verification, automatic install & restart). See [In-App Updates Guide (zh-CN)](docs/guides/app-updates.md).
 
-> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. Intel (`x86_64`) builds are verified via Rosetta on Apple Silicon and have not yet undergone native Intel hardware verification. Full details in [v0.1.39 Release Notes](docs/releases/v0.1.39.md).
+> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. Intel (`x86_64`) builds are verified via Rosetta on Apple Silicon and have not yet undergone native Intel hardware verification. Full details in [v0.1.40 Release Notes](docs/releases/v0.1.40.md).
 
 ## Build from Source
 

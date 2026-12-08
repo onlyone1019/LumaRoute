@@ -3,6 +3,7 @@ import Foundation
 /// FileHandle may deliver a UTF-8 character or a sensitive value across reads.
 /// Decode and redact complete lines, and flush the final line only at EOF.
 final class CoreLogReader: @unchecked Sendable {
+    static let maxLineBytes = 64 * 1024
     private let lock = NSLock()
     private var pending = Data()
     private var finished = false
@@ -29,11 +30,22 @@ final class CoreLogReader: @unchecked Sendable {
         }
         var start = bytes.startIndex
         for index in bytes.indices where bytes[index] == 0x0a {
-            pending.append(contentsOf:bytes[start...index])
-            emitLine()
+            appendBounded(bytes[start...index])
+            if !pending.isEmpty { emitLine() }
             start = bytes.index(after:index)
         }
-        pending.append(contentsOf:bytes[start...])
+        appendBounded(bytes[start...])
+    }
+
+    private func appendBounded(_ slice: Data.SubSequence) {
+        var cursor = slice.startIndex
+        while cursor < slice.endIndex {
+            let remaining = Self.maxLineBytes - pending.count
+            let next = slice.index(cursor, offsetBy: remaining, limitedBy: slice.endIndex) ?? slice.endIndex
+            pending.append(contentsOf: slice[cursor..<next])
+            cursor = next
+            if pending.count >= Self.maxLineBytes { emitLine() }
+        }
     }
 
     private func emitLine() {

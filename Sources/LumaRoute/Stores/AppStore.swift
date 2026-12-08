@@ -128,6 +128,9 @@ final class AppStore: ObservableObject {
     private var recovery = CoreRecoveryState()
     private var pathMonitor: NWPathMonitor?
     private var lastPathFingerprint: String?
+    private var lastRouteSnapshot: NetworkRouteSnapshot?
+    private var networkChangeTask: Task<Void,Never>?
+    private var pendingNetworkReset = false
     private var bootstrapping = false
     private var logStreamAvailable = false
     private var configurationRevision = UUID()
@@ -140,6 +143,7 @@ final class AppStore: ObservableObject {
     private var lastProviderRefresh = Date.distantPast
     private var lastRuleRefresh = Date.distantPast
     private var cachedProviders: [String:Provider] = [:]
+    private var connectionProcessCache: [String:CachedConnectionProcess] = [:]
     private var observedServiceState: HelperClient.InstallationState?
     private var pendingServiceRefresh = false
     private var serviceRefreshAttempts = 0
@@ -251,8 +255,20 @@ final class AppStore: ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     let fingerprint = [String(describing:path.status),path.availableInterfaces.map(\.name).sorted().joined(separator:","),String(describing:path.gateways),String(path.supportsDNS),String(path.supportsIPv4),String(path.supportsIPv6)].joined(separator:"|")
+                    let route = NetworkRouteSnapshot(satisfied:path.status == .satisfied,primaryInterface:NetworkRouteSnapshot.primaryPhysicalInterface(from:path.availableInterfaces.map(\.name)),gateways:path.gateways.map { String(describing:$0) }.sorted())
                     let previous = self.lastPathFingerprint; self.lastPathFingerprint = fingerprint
-                    if previous != nil,previous != fingerprint,path.status == .satisfied { await self.resumeAfterNetworkChange() }
+                    let previousRoute = self.lastRouteSnapshot; self.lastRouteSnapshot = route
+                    let reset = NetworkRouteSnapshot.shouldResetConnections(from:previousRoute,to:route)
+                    if previous != nil,previous != fingerprint,path.status == .satisfied {
+                        self.pendingNetworkReset = self.pendingNetworkReset || reset
+                        self.networkChangeTask?.cancel()
+                        self.networkChangeTask = Task { [weak self] in
+                            try? await Task.sleep(for:.milliseconds(600))
+                            guard !Task.isCancelled,let self else { return }
+                            let shouldReset = self.pendingNetworkReset; self.pendingNetworkReset = false
+                            await self.resumeAfterNetworkChange(resetConnections:shouldReset)
+                        }
+                    }
                 }
             }
             monitor.start(queue:DispatchQueue(label:"app.lumaroute.network")); pathMonitor = monitor
@@ -329,7 +345,7 @@ final class AppStore: ObservableObject {
             // On failure, reconnect using the settings that remain committed.
             if streamGeneration == generation { restartStreams() }
         }
-        cachedProviders = [:]
+        cachedProviders = [:]; connectionProcessCache.removeAll()
         lastNodeRefresh = .distantPast; lastProviderRefresh = .distantPast; lastRuleRefresh = .distantPast
         cancelTests(); nodeErrors = [:]; testProgress = 0; testTotal = 0
         var state = configuration ?? database
@@ -580,9 +596,10 @@ final class AppStore: ObservableObject {
             }
             if needsConnections,let response = try? await api.connections() {
                 guard canPublishRefresh(revision:revision),mainWindowVisible,page == .connections else { return }
-                let enriched = await ConnectionProcesses.enrich(response.connections ?? [],mixedPort:database.settings.mixedPort)
+                let result = await ConnectionProcesses.enrich(response.connections ?? [],mixedPort:database.settings.mixedPort,cached:connectionProcessCache)
                 guard canPublishRefresh(revision:revision),mainWindowVisible,page == .connections else { return }
-                connections = enriched
+                connectionProcessCache = result.cache
+                connections = result.connections
             }
             if needsRules,let rules = try? await api.rules() {
                 guard canPublishRefresh(revision:revision) else { return }
@@ -610,6 +627,7 @@ final class AppStore: ObservableObject {
             helperActive = true
         }
         coreReady = false
+        connectionProcessCache.removeAll()
         recovery.schedule(.interrupted,now:Date())
         trafficTask?.cancel(); logTask?.cancel()
         appendLog(level:"error",source:L10n.t("log.source.core"),message:L10n.f("app.log.core_interrupted", Redactor.clean(error.localizedDescription)))
@@ -733,7 +751,7 @@ final class AppStore: ObservableObject {
         }
     }
     func prepareForSleep() {
-        sleeping = true; trafficTask?.cancel(); logTask?.cancel()
+        sleeping = true; networkChangeTask?.cancel(); pendingNetworkReset = false; trafficTask?.cancel(); logTask?.cancel()
     }
     func recheck() async {
         if runner == nil { await bootstrap(); return }
@@ -755,11 +773,19 @@ final class AppStore: ObservableObject {
             } catch { report(error,source:L10n.t("log.source.service")) }
         }
     }
-    func resumeAfterNetworkChange() async {
+    func resumeAfterNetworkChange(resetConnections: Bool = false) async {
         guard !shuttingDown,runner != nil else { return }
         sleeping = false; recovery.allowImmediateRetry()
+        if resetConnections,coreReady,!busy {
+            try? await api.closeConnection(nil)
+            connectionProcessCache.removeAll()
+            connections = []
+        }
         await refresh()
-        if coreReady { restartStreams(); appendLog(source:L10n.t("log.source.network"),message:L10n.t("app.log.rechecked")) }
+        if coreReady,!busy {
+            restartStreams()
+            appendLog(source:L10n.t("log.source.network"),message:L10n.t("app.log.rechecked"))
+        }
     }
     func restartStreams() {
         trafficTask?.cancel(); logTask?.cancel()
@@ -1113,16 +1139,23 @@ final class AppStore: ObservableObject {
         }
     }
     func cancelTests() { testTask?.cancel(); testTask = nil; testRunning = false; testGeneration = UUID() }
-    func closeConnection(_ id: String?) { perform { try await self.api.closeConnection(id); await self.refresh() } }
+    func closeConnection(_ id: String?) {
+        perform {
+            try await self.api.closeConnection(id)
+            if let id { self.connectionProcessCache.removeValue(forKey:id) } else { self.connectionProcessCache.removeAll() }
+            await self.refresh()
+        }
+    }
     /// An explicit page entry/refresh is useful even while AppKit reports the
     /// window as occluded. Periodic polling retains its existing visibility gate.
     func refreshConnectionsSnapshot() async {
         guard coreReady,!busy,!shuttingDown else { return }
         let revision = configurationRevision,port = database.settings.mixedPort
         guard let response = try? await api.connections() else { return }
-        let enriched = await ConnectionProcesses.enrich(response.connections ?? [],mixedPort:port)
+        let result = await ConnectionProcesses.enrich(response.connections ?? [],mixedPort:port,cached:connectionProcessCache)
         guard !Task.isCancelled,canPublishRefresh(revision:revision),page == .connections else { return }
-        connections = enriched
+        connectionProcessCache = result.cache
+        connections = result.connections
     }
     func applyRoutingConfiguration(source: String? = nil,rules: [CustomRule]? = nil,configuration: AppDatabase? = nil) async throws {
         try Task.checkCancellation()
@@ -1451,7 +1484,8 @@ final class AppStore: ObservableObject {
     }
     func shutdown() async {
         guard !shuttingDown else { return }; shuttingDown = true
-        refreshTask?.cancel(); subscriptionTask?.cancel(); trafficTask?.cancel(); logTask?.cancel(); testTask?.cancel()
+        refreshTask?.cancel(); subscriptionTask?.cancel(); networkChangeTask?.cancel(); trafficTask?.cancel(); logTask?.cancel(); testTask?.cancel()
+        connectionProcessCache.removeAll()
         if let subscriptionTask { await subscriptionTask.value }
         flushLogs()
         pathMonitor?.cancel()

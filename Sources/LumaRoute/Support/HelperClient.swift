@@ -149,7 +149,9 @@ final class HelperClient {
                 do { gate.finish(try JSONDecoder().decode(HelperResponse.self,from:result)) } catch { gate.fail(error) }
             }
             let timeout: TimeInterval = responseTimeout ?? (["start","geo-update"].contains(request.action) ? 480 : (request.action == "apply-routing" ? 120 : 45))
-            DispatchQueue.global().asyncAfter(deadline:.now()+timeout) { gate.fail(HelperTransportError.timeout) }
+            let timeoutItem = DispatchWorkItem { gate.fail(HelperTransportError.timeout) }
+            gate.setTimeout(timeoutItem)
+            DispatchQueue.global().asyncAfter(deadline:.now()+timeout, execute:timeoutItem)
         }
         guard response.success else { throw LumaError.message(response.message) }
         return response
@@ -170,8 +172,29 @@ final class HelperClient {
 private final class ReplyGate: @unchecked Sendable {
     let lock = NSLock()
     var continuation: CheckedContinuation<HelperResponse, Error>?
+    var timeoutItem: DispatchWorkItem?
     init(_ continuation: CheckedContinuation<HelperResponse, Error>) { self.continuation = continuation }
-    func finish(_ value: HelperResponse) { lock.lock(); let c = continuation; continuation = nil; lock.unlock(); c?.resume(returning:value) }
-    func fail(_ error: Error) { lock.lock(); let c = continuation; continuation = nil; lock.unlock(); c?.resume(throwing:error) }
+    func setTimeout(_ item: DispatchWorkItem) {
+        lock.lock()
+        if continuation == nil { lock.unlock(); item.cancel(); return }
+        timeoutItem = item
+        lock.unlock()
+    }
+    func finish(_ value: HelperResponse) {
+        lock.lock()
+        let c = continuation; continuation = nil
+        let item = timeoutItem; timeoutItem = nil
+        lock.unlock()
+        item?.cancel()
+        c?.resume(returning:value)
+    }
+    func fail(_ error: Error) {
+        lock.lock()
+        let c = continuation; continuation = nil
+        let item = timeoutItem; timeoutItem = nil
+        lock.unlock()
+        item?.cancel()
+        c?.resume(throwing:error)
+    }
 }
 

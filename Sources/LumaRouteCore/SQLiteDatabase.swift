@@ -31,7 +31,7 @@ final class SQLiteDatabase: @unchecked Sendable {
             throw failure(result)
         }
         do {
-            sqlite3_busy_timeout(handle,500)
+            sqlite3_busy_timeout(handle,5000)
             let version = try rows("PRAGMA user_version").first?.first.flatMap { Int(String(decoding:$0,as:UTF8.self)) } ?? -1
             guard version == 1 || (!readOnly && version == 0) else { throw LumaError.message("本地数据库版本不受支持") }
             if !readOnly {

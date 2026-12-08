@@ -1,10 +1,20 @@
 import Foundation
 
 public struct MihomoAPI: Sendable {
+    public static let directSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        configuration.httpMaximumConnectionsPerHost = 32
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        return URLSession(configuration: configuration)
+    }()
     public let port: Int
     public let secret: String
     public let session: URLSession
-    public init(port: Int, secret: String, session: URLSession = .shared) { self.port = port; self.secret = secret; self.session = session }
+    public init(port: Int, secret: String, session: URLSession = MihomoAPI.directSession) { self.port = port; self.secret = secret; self.session = session }
     public func url(_ segments: [String], query: [URLQueryItem] = []) -> URL {
         var components = URLComponents()
         components.scheme = "http"; components.host = "127.0.0.1"; components.port = port

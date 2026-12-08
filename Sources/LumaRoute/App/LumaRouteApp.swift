@@ -150,7 +150,7 @@ final class AppDelegate: NSObject,NSApplicationDelegate {
             Task { @MainActor in self?.store?.prepareForSleep() }
         })
         workspaceObservers.append(center.addObserver(forName:NSWorkspace.didWakeNotification,object:nil,queue:.main) { [weak self] _ in
-            Task { @MainActor in await self?.store?.resumeAfterNetworkChange() }
+            Task { @MainActor in await self?.store?.resumeAfterNetworkChange(resetConnections:true) }
         })
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool { false }

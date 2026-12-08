@@ -10,6 +10,31 @@ public enum ConfigComposer {
         "tcp-concurrent", "unified-delay", "keep-alive-idle", "keep-alive-interval", "disable-keep-alive",
         "geodata-mode", "geodata-loader", "geosite-matcher", "etag-support"
     ]
+    static let defaultNameservers = ["223.5.5.5", "119.29.29.29", "system"]
+    static let defaultFakeIPFilter = [
+        "*.lan", "*.local", "*.arpa",
+        "time.*.com", "time.*.gov", "time.*.edu.cn", "time.*.apple.com",
+        "ntp.*.com", "*.ntp.org.cn",
+        "+.msftconnecttest.com", "+.msftncsi.com",
+        "localhost.ptlogin2.qq.com",
+        "+.stun.*.*", "+.stun.*.*.*", "+.stun.*.*.*.*",
+        "+.srv.nintendo.net", "+.stun.playstation.net", "xbox.*.microsoft.com",
+        "+.push.apple.com"
+    ]
+    static var defaultSniffer: [String: Any] {
+        [
+            "enable": true,
+            "force-dns-mapping": true,
+            "parse-pure-ip": true,
+            "override-destination": false,
+            "sniff": [
+                "HTTP": ["ports": [80, "8080-8880"], "override-destination": false],
+                "TLS": ["ports": [443, 8443]],
+                "QUIC": ["ports": [443, 8443]]
+            ],
+            "skip-domain": ["Mijia Cloud", "+.push.apple.com"]
+        ]
+    }
     public static func parse(_ yaml: String) throws -> [String: Any] {
         guard yaml.utf8.count <= 8 * 1024 * 1024, !yaml.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { throw LumaError.message("配置为空或超过 8 MB") }
@@ -22,7 +47,7 @@ public enum ConfigComposer {
                 "proxy-providers": ["订阅节点": ["type": "file", "path": "providers/proxy-0.yaml"]],
                 "proxy-groups": [
                     ["name": "默认代理", "type": "select", "proxies": ["自动选择"], "use": ["订阅节点"]],
-                    ["name": "自动选择", "type": "url-test", "use": ["订阅节点"], "tolerance": 50]
+                    ["name": "自动选择", "type": "url-test", "use": ["订阅节点"], "interval": 300, "tolerance": 50, "lazy": true, "max-failed-times": 2]
                 ],
                 "rules": ["MATCH,默认代理"]
             ]
@@ -96,9 +121,12 @@ public enum ConfigComposer {
         config["mode"] = settings.mode.rawValue
         config["ipv6"] = settings.ipv6
         config["log-level"] = "info"
-        config["find-process-mode"] = "always"
+        config["find-process-mode"] = settings.tun ? "always" : "strict"
         config["geo-auto-update"] = false
         config["profile"] = ["store-selected": !isComposition, "store-fake-ip": true]
+        if config["tcp-concurrent"] == nil { config["tcp-concurrent"] = true }
+        if config["unified-delay"] == nil { config["unified-delay"] = true }
+        if config["sniffer"] == nil { config["sniffer"] = Self.defaultSniffer }
         if let raw, let resourceRoot {
             let directory = resourceRoot.appendingPathComponent("providers")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -126,7 +154,7 @@ public enum ConfigComposer {
                 config["proxy-groups"] = [["name":"默认代理","type":"select","proxies":["DIRECT"]]]
             } else { config["proxy-groups"] = [
                 ["name": "默认代理", "type": "select", "proxies": ["自动选择"] + names],
-                ["name": "自动选择", "type": "url-test", "proxies": names,"use":providers, "url": settings.testURL, "interval": 60, "tolerance": 50]
+                ["name": "自动选择", "type": "url-test", "proxies": names,"use":providers, "url": settings.testURL, "interval": 300, "tolerance": 50, "lazy": true, "max-failed-times": 2]
             ] }
             if config["rules"] == nil { config["rules"] = ["MATCH,默认代理"] }
         }
@@ -143,8 +171,13 @@ public enum ConfigComposer {
         dns["enable"] = true; dns["ipv6"] = settings.ipv6
         dns.removeValue(forKey: "listen")
         dns["enhanced-mode"] = settings.fakeIP ? "fake-ip" : "redir-host"
+        if dns["default-nameserver"] == nil { dns["default-nameserver"] = Self.defaultNameservers }
         if dns["nameserver"] == nil { dns["nameserver"] = ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"] }
         if dns["proxy-server-nameserver"] == nil { dns["proxy-server-nameserver"] = ["https://dns.alidns.com/dns-query"] }
+        let filterMode = (dns["fake-ip-filter-mode"] as? String)?.lowercased()
+        if settings.fakeIP && dns["fake-ip-filter"] == nil && filterMode != "whitelist" {
+            dns["fake-ip-filter"] = Self.defaultFakeIPFilter
+        }
         config["dns"] = dns
         try applyRuleSubscriptions(ruleSubscriptions,config:&config,resourceRoot:resourceRoot,isComposition:isComposition)
         let sourceRules = config["rules"] as? [String] ?? ["MATCH,DIRECT"]
@@ -182,7 +215,7 @@ public enum ConfigComposer {
             let relative = "providers/\(prefix)-\(index).yaml"
             provider["path"] = resourceRoot.map { $0.appendingPathComponent(relative).path } ?? relative
             if key == "proxy-providers" && provider["health-check"] == nil {
-                provider["health-check"] = ["enable": true, "url": settings.testURL, "interval": 60, "timeout": settings.testTimeout, "lazy": false]
+                provider["health-check"] = ["enable": true, "url": settings.testURL, "interval": 300, "timeout": settings.testTimeout, "lazy": true]
             }
             providers[name] = provider
         }

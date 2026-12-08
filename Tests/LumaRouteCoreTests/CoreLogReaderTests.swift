@@ -91,4 +91,15 @@ final class CoreLogReaderTests: XCTestCase {
         XCTAssertTrue(logs.values.isEmpty)
         XCTAssertFalse(task.isRunning)
     }
+
+    func testOversizedLineWithoutNewlineFlushesAtMaxLineBytes() {
+        let logs = Logs(), reader = CoreLogReader { logs.append($0.text) }
+        let oversized = Data(repeating: 0x41, count: CoreLogReader.maxLineBytes + 12)
+        reader.consume(oversized)
+        XCTAssertEqual(logs.values.count, 1)
+        XCTAssertEqual(logs.values[0].utf8.count, CoreLogReader.maxLineBytes)
+        reader.consume(Data("tail\n".utf8))
+        XCTAssertEqual(logs.values.count, 2)
+        XCTAssertEqual(logs.values[1], String(repeating: "A", count: 12) + "tail\n")
+    }
 }

@@ -82,10 +82,10 @@ public enum ProxyChainComposer {
             "type": "fallback",
             "hidden": true,
             "url": settings.testURL,
-            "interval": 60,
+            "interval": 180,
             "timeout": settings.testTimeout,
-            "lazy": false,
-            "max-failed-times": 1,
+            "lazy": true,
+            "max-failed-times": 2,
             "empty-fallback": "REJECT",
             "exclude-type": "Direct|Reject|Pass|Selector|URLTest|Fallback|LoadBalance"
         ]
@@ -111,7 +111,7 @@ public enum ProxyChainComposer {
         if config["proxy-groups"] == nil {
             groups = [
                 ["name":"默认代理","type":"select","proxies":["自动选择"]+nodeNames],
-                ["name":"自动选择","type":"url-test","proxies":nodeNames,"use":providers.keys.sorted(),"url":settings.testURL,"interval":60,"tolerance":50]
+                ["name":"自动选择","type":"url-test","proxies":nodeNames,"use":providers.keys.sorted(),"url":settings.testURL,"interval":300,"tolerance":50,"lazy":true,"max-failed-times":2]
             ]
             if config["rules"] == nil { config["rules"] = ["MATCH,默认代理"] }
         }

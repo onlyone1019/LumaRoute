@@ -49,8 +49,8 @@ extension ConfigComposer {
             group["interval"] = strategy.interval
             group["timeout"] = settings.testTimeout
             group["tolerance"] = strategy.tolerance
-            group["lazy"] = false
-            group["max-failed-times"] = 1
+            group["lazy"] = true
+            group["max-failed-times"] = 2
             group["empty-fallback"] = "REJECT"
             let excluded = group["exclude-type"] as? String ?? ""
             group["exclude-type"] = ([excluded,"Direct","Reject","Pass","Selector","URLTest","Fallback","LoadBalance"].filter { !$0.isEmpty }).joined(separator:"|")

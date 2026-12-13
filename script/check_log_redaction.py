@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-log-redaction-') as directory
     work = Path(directory)
     source = work / 'LogIngestion.swift'
     source.write_text('import Foundation\n' + models + '\n' + reader + '''
+enum L10n { static func t(_ key: String) -> String { key } }
 @MainActor final class AppStore {
     var pendingLogs: [LogEntry] = []
     var logs: [LogEntry] = []

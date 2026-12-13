@@ -1,7 +1,7 @@
 """Verify the production chain UI/store against two loopback CONNECT proxies.
 
 Requires a native SwiftPM debug build. --ui leaves an isolated preview open.
-Only the generated AppStore copy disables installed-service selection; no host
+The simulated Helper disables installed-service selection; no host
 proxy, TUN, service installation, or user's data is changed.
 """
 from build_environment import configure
@@ -90,16 +90,10 @@ landing = serve('landing')
 upstream = serve('upstream')
 sdk = configure()
 products = ROOT / '.build/arm64-apple-macosx/debug'
-source = (ROOT / 'Sources/LumaRoute/Stores/AppStore.swift').read_text()
-needle = 'let serviceBackend = helper.localInstallation.map { !$0.healthOnly } ?? (helper.status == .enabled)'
-assert source.count(needle) == 1
-generated = WORK / 'AppStore.swift'
-generated.write_text(source.replace(needle, 'let serviceBackend = false'))
-files = [generated, ROOT / 'script/check_proxy_chains.swift']
+files = [ROOT / 'Tests/Fixtures/stability_helper.swift', ROOT / 'script/check_proxy_chains.swift']
+files += sorted((ROOT / 'Sources/LumaRoute/Stores').glob('*.swift'))
 files += [ROOT / 'Sources/LumaRoute' / name for name in (
-    'Stores/RoutingStore.swift', 'Stores/RuleSubscriptionStore.swift',
-    'Stores/RuntimeData.swift', 'Stores/CoreRecoveryState.swift', 'Support/HelperClient.swift',
-    'Views/ProxiesPage.swift', 'Views/ProxyChainsView.swift',
+    'Views/NodePickerButton.swift', 'Views/ProxiesPage.swift', 'Views/ProxyChainsView.swift',
     'Views/ProxyGroupCard.swift', 'Views/GroupStrategySheet.swift',
     'Views/Components.swift', 'Views/Controls.swift', 'Views/Theme.swift')]
 objects = []

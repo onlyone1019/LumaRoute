@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sdk = configure()
 arch = platform.machine()
 products = ROOT/f'.build/{arch}-apple-macosx/release'
+if not products.exists():
+    products = ROOT/f'.build/{arch}/{arch}-apple-macosx/release'
 (ROOT/'work').mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='lumaroute-update-choices-',dir=ROOT/'work') as directory:
     work = Path(directory)
@@ -36,13 +38,13 @@ with tempfile.TemporaryDirectory(prefix='lumaroute-update-choices-',dir=ROOT/'wo
     resources = app/'Contents/Resources'
     resources.mkdir()
     shutil.copy2(ROOT/f'Resources/Core/mihomo-{arch}',resources/'mihomo')
-    shutil.copytree(ROOT/'dist/LumaRoute.app/Contents/Resources/GeoData',resources/'GeoData')
+    shutil.copytree(ROOT/f'dist/{arch}/LumaRoute.app/Contents/Resources/GeoData',resources/'GeoData')
     info = dict(CFBundleIdentifier='app.lumaroute.update-choices-check',CFBundleExecutable='UpdateChoices',
                 CFBundleName='UpdateChoices',CFBundlePackageType='APPL',CFBundleShortVersionString='9.9.1',
                 CFBundleVersion='1002',LumaRouteCoreVersion=json.loads((ROOT/'Resources/Core/release.json').read_text())['version'])
     (app/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
     command = ['xcrun','swiftc','-O','-parse-as-library','-swift-version','6','-sdk',sdk,'-target',arch+'-apple-macosx14.0',
-               '-I',str(products/'Modules'),'-I',str(ROOT/'.build/checkouts/Yams/Sources/CYaml/include'),
+               '-I',str(products/'Modules'),'-I',str(products.parent.parent/'checkouts/Yams/Sources/CYaml/include'),
                str(work/'HelperClient.swift'),str(ROOT/'script/check_app_update_choices.swift')]
     command += [str(p) for p in (ROOT/'Sources/LumaRoute/Stores').glob('*.swift')]
     command += [str(p) for name in ['LumaRouteCore','Yams','CYaml'] for p in (products/(name+'.build')).rglob('*.o')]

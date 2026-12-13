@@ -12,8 +12,8 @@ enum ConfigComposer {
         AppYAMLProbe.calls += 1
         return try LumaRouteCore.ConfigComposer.nodeCount(yaml)
     }
-    static func compose(source: String?,settings: NetworkSettings,rules: [CustomRule],secret: String) throws -> String {
-        try LumaRouteCore.ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret)
+    static func compose(source: String?,settings: NetworkSettings,rules: [CustomRule],secret: String,selections:[GroupSelection] = []) throws -> String {
+        try LumaRouteCore.ConfigComposer.compose(source:source,settings:settings,rules:rules,secret:secret,selections:selections)
     }
 }
 enum CompositionComposer {
@@ -54,7 +54,7 @@ enum CompositionComposer {
         app.database.profiles = [a,b,combined]; app.database.activeProfileID = combined.id
         let nodes = (0..<6000).map { "  - {name: node-\($0), type: http, server: node-\($0).example.org, port: 443}" }.joined(separator:"\n")
         let source = "proxies:\n"+nodes+"\nproxy-groups: [{name: choice, type: select, proxies: [node-0]}]\nrules: ['MATCH,choice']\n"
-        try app.store.commit(app.database,profiles:[a.id:source,b.id:source])
+        try app.store.commit(app.database,profiles:[a.id:source.replacingOccurrences(of:"example.org",with:"a.example.org"),b.id:source])
         let pulse = MainPulse()
         defer { pulse.task?.cancel() }
         await Task.yield()
@@ -95,16 +95,16 @@ enum CompositionComposer {
         await app.runner.configure("success")
         var next = app.database; next.activeProfileID = a.id
         next.savedChoices = ["choice":"node-0"]
-        try await app.applyConfiguration(source:small,profileID:a.id,configuration:next)
+        try await app.applyConfiguration(.init(source:small,profileID:a.id,configuration:next))
         require(app.groupOrder == ["choice"],"apply did not use prepared group order")
         require(AppYAMLProbe.calls == 0,"profile switch reparsed prepared YAML on MainActor")
         print("PASS profile switch uses prepared group order and selection metadata without reparsing")
 
-        let old = Task { try await app.applyConfiguration(selectionSnapshot:[],configuration:app.database) }
+        let old = Task { try await app.applyConfiguration(.init(selectionSnapshot:[],configuration:app.database)) }
         await Task.yield()
         var newest = app.database; newest.activeProfileID = a.id
-        try await app.applyConfiguration(source:small,profileID:a.id,selectionSnapshot:[],configuration:newest)
-        do { try await old.value; require(false,"superseded preparation was applied") } catch is CancellationError {}
+        try await app.applyConfiguration(.init(source:small,profileID:a.id,selectionSnapshot:[],configuration:newest))
+        do { _ = try await old.value; require(false,"superseded preparation was applied") } catch is CancellationError {}
         require(app.groupOrder == ["choice"],"superseded preparation replaced current metadata")
         print("PASS superseded background preparation cannot overwrite the newer configuration")
         await app.shutdown()

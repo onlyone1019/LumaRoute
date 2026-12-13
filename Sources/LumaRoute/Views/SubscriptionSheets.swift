@@ -31,8 +31,8 @@ struct ImportSubscriptionSheet:View {
             }
             if let failure { SubscriptionFailureMessage(message:failure) }
             HStack { Spacer(); Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction); Button(L10n.t("sub_sheet.import")) {
-                importing=true
                 store.perform {
+                    importing=true
                     defer { importing=false }
                     do {
                         failure=nil
@@ -43,7 +43,7 @@ struct ImportSubscriptionSheet:View {
                         if !isSOCKS5 { showAdvanced = true }
                     }
                 }
-            }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(link.isEmpty || importing) }
+            }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(link.isEmpty || importing || !store.initialized) }
             if importing { ProgressView(isSOCKS5 ? L10n.t("sub_sheet.verifying_node") : L10n.t("sub_sheet.downloading")) }
         }.padding(24).frame(width:520).disabled(store.busy)
     }

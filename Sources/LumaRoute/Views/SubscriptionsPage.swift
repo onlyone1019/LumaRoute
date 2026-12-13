@@ -18,7 +18,7 @@ struct SubscriptionsPage:View {
     var body:some View {
         VStack(spacing:16) {
             PageHeader(title:L10n.t("nav.subscriptions"),subtitle:L10n.f("subs.header.subtitle", store.database.profiles.count, store.activeProfile?.composition == nil ? L10n.t("subs.mode.single") : L10n.t("subs.mode.composition"))) {
-                Button(L10n.t("subs.compose")) { creatingComposition = true }.disabled(store.busy)
+                Button(L10n.t("subs.compose")) { creatingComposition = true }.disabled(store.busy || !store.initialized)
                 Button(L10n.t("subs.update_all")) { store.perform(L10n.t("busy.updating_all_subscriptions")) { try await store.updateAll() } }.disabled(store.busy)
                 Button { store.addingSubscription=true } label:{ Label(L10n.t("overview.add_subscription"),systemImage:"plus") }.buttonStyle(.borderedProminent)
             }

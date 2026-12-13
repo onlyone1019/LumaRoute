@@ -60,13 +60,13 @@ extension AppStore {
         var attemptedApply = false
         do {
             attemptedApply = true
-            let applied = try await applyConfiguration(source:source,configuration:next,persistNodeSources:false)
+            let applied = try await applyConfiguration(.init(source:source,configuration:next,persistNodeSources:false))
             next.settings = database.settings
             next.savedChoices = database.savedChoices
-            if isComposition { next.profiles[index].nodeCount = compositionNodeIDs.count }
+            if isComposition { next.profiles[index].nodeCount = applied.nodeCount }
             let contents = isComposition ? source.map { [profileID:$0] } ?? [:]:[:]
             try await store.commitAsync(next,profiles:contents,nodeSources:applied.nodeSources)
-            database = next
+            await coordinator.confirm(self,next)
             await refresh()
             if disableReferencingRules && !referencingSummaries.isEmpty {
                 notice = applied.warning ?? L10n.f("store.chain.saved_disabled_refs", referencingSummaries.count)
@@ -74,8 +74,7 @@ extension AppStore {
                 notice = applied.warning ?? L10n.t("store.chain.saved")
             }
         } catch {
-            database = previous
-            if attemptedApply { _ = try? await applyConfiguration(configuration:previous) }
+            if attemptedApply { try await self.coordinator.rollback(self, previous:previous, cause:error) }
             throw error
         }
     }

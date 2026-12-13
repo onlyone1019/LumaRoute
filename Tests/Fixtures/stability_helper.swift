@@ -49,7 +49,7 @@ enum HelperTransportError: Error {
         // Encoding the additive field also lets this test run against the old
         // contract, where the decoder ignores it and exposes the regression.
         let response: [String:Any] = ["success":true,"message":"","running":running,
-            "serviceUID":0,"protocolVersion":1,"networkOwnershipLost":ownershipLost]
+            "serviceUID":0,"protocolVersion":1,"supportsExtendedRouting":true,"networkOwnershipLost":ownershipLost]
         return try JSONDecoder().decode(HelperResponse.self,from:JSONSerialization.data(withJSONObject:response))
     }
     func requireSupportedSigning() throws {}

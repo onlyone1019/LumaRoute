@@ -32,18 +32,22 @@ work = args.output.resolve()
 work.mkdir(parents=True, exist_ok=True)
 arch = platform.machine()
 products = ROOT/f'.build/{arch}-apple-macosx/release'
-frameworks = ROOT/'dist/LumaRoute.app/Contents/Frameworks'
-tools = ROOT/'.build/artifacts/sparkle/Sparkle/bin'
+if not products.exists():
+    products = ROOT/f'.build/{arch}/{arch}-apple-macosx/release'
+frameworks = ROOT/f'dist/{arch}/LumaRoute.app/Contents/Frameworks'
+if not frameworks.exists():
+    frameworks = ROOT/'dist/LumaRoute.app/Contents/Frameworks'
+tools = products.parent.parent/'artifacts/sparkle/Sparkle/bin'
 source = (ROOT/'Sources/LumaRoute/App/LumaRouteApp.swift').read_text()
 delegate = source[source.index('@MainActor\nfinal class AppDelegate:'):source.index('/// Identifies only')]
 (work/'AppDelegate.swift').write_text('import AppKit\nimport OSLog\nimport LumaRouteCore\n'+delegate)
 store = (ROOT/'Sources/LumaRoute/Stores/AppStore.swift').read_text()
-method = store[store.index('    func prepareAppUpdateRestart()'):store.index('    func shutdown()')]
+method = store[store.index('    func prepareAppUpdateRestart()'):store.index('    func proxySourceName(')].replace('subscriptions.updatingProfiles','updatingProfiles')
 (work/'PrepareUpdate.swift').write_text('import Foundation\nimport LumaRouteCore\nextension AppStore {\n'+method+'\n}\n')
 binary = work/'SparkleUpdateCheck'
 command = ['xcrun', 'swiftc', '-O', '-parse-as-library', '-swift-version', '6', '-sdk', sdk,
            '-target', arch+'-apple-macosx14.0', '-I', str(products/'Modules'),
-           '-I', str(ROOT/'.build/checkouts/Yams/Sources/CYaml/include'),
+           '-I', str(products.parent.parent/'checkouts/Yams/Sources/CYaml/include'),
            '-F', str(frameworks), '-framework', 'Sparkle', '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks',
            str(ROOT/'Sources/LumaRoute/App/AppUpdater.swift'), str(ROOT/'script/check_sparkle_update.swift'),
            str(work/'AppDelegate.swift'), str(work/'PrepareUpdate.swift'),

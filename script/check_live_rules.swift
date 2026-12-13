@@ -121,6 +121,26 @@ import LumaRouteCore
         store.liveRules=try rules(ruleCount,generation:2);await settle()
         check(table.numberOfRows==ruleCount,"rules can repopulate after clearing")
         check(!table.usesAutomaticRowHeights,"data replacement keeps fixed row heights")
+        if CommandLine.arguments.contains("--extended") {
+            for round in 0..<100 {
+                for page in [AppPage.overview,.settings,.proxies,.rules] {
+                    let start = ContinuousClock.now
+                    store.page = page
+                    await settle()
+                    sample("cycle-\(round)-\(page.rawValue)",start)
+                    check(milliseconds(start) < 500,"cycle \(round) \(page.rawValue) under 500ms")
+                }
+            }
+            #if BACKUP_SHEET
+            for restoring in [false,true] {
+                let sheet = BackupPasswordSheet(restoring:restoring) { _ in }
+                host.rootView = AnyView(sheet.background(Color(nsColor:.windowBackgroundColor))
+                    .environment(\.colorScheme,restoring ? .dark : .light))
+                window.setContentSize(NSSize(width:530,height:370))
+                try await snapshot(restoring ? "backup-restore":"backup-create")
+            }
+            #endif
+        }
         sample("finished",.now)
         check(maximumMemory-initialMemory<160,"scroll and navigation footprint growth remains below 160 MiB")
         finish()

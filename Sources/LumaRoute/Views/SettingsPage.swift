@@ -6,7 +6,27 @@ struct SettingsPage:View {
     @EnvironmentObject var store:AppStore
     @State private var draft=NetworkSettings()
     @State private var lastSynced=NetworkSettings()
-    @State private var restoring=false
+    private struct Archive: Identifiable { let id: URL }
+    @State private var archive: Archive?
+
+    private func chooseBackup() {
+        let panel = NSOpenPanel()
+        panel.title = L10n.t("settings.maintenance.restore_backup")
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.folder,UTType(filenameExtension:EncryptedBackup.fileExtension) ?? .data]
+        guard panel.runModal() == .OK,let url = panel.url else { return }
+        if url.hasDirectoryPath { restore(url) }
+        else { archive = Archive(id:url) }
+    }
+
+    private func restore(_ url: URL,password: String? = nil) {
+        store.perform(L10n.t("busy.restoring_backup")) {
+            let missing = try await store.restoreBackup(url,password:password)
+            if !missing.isEmpty { missingLinksAfterRestore = missing }
+        }
+    }
     @State private var confirmingReset=false
     @State private var missingLinksAfterRestore:[String]=[]
     @State private var initialized=false
@@ -69,7 +89,7 @@ struct SettingsPage:View {
                 Group {
                     if store.settingsTab=="网络" { SettingsNetworkTab(draft:$draft) }
                     else if store.settingsTab=="通用" { SettingsGeneralTab(live:store.database.settings,busy:store.busy,draft:$draft,applyImmediate:applyImmediate,onRelaunch:{ store.relaunchApp?() }) }
-                    else { SettingsMaintenanceTab(restoring:$restoring) }
+                    else { SettingsMaintenanceTab(chooseBackup:chooseBackup) }
                 }.padding(.bottom,8)
             }
             if store.settingsTab != "更新与备份" {
@@ -114,11 +134,8 @@ struct SettingsPage:View {
         } message: {
             Text(L10n.t("settings.reset_confirm.message"))
         }
-        .fileImporter(isPresented:$restoring,allowedContentTypes:[.folder]) { result in
-            if case .success(let url)=result { store.perform(L10n.t("busy.restoring_backup")) {
-                let missing = try await store.restoreBackup(url)
-                if !missing.isEmpty { missingLinksAfterRestore = missing }
-            } } else if case .failure(let e)=result { store.report(e) }
+        .sheet(item:$archive) { selected in
+            BackupPasswordSheet(restoring:true) { password in restore(selected.id,password:password) }
         }
         .alert(L10n.t("settings.restore_missing_links.title"),isPresented:Binding(get:{!missingLinksAfterRestore.isEmpty},set:{ if !$0 { missingLinksAfterRestore = [] } })) {
             Button(L10n.t("settings.language.later"),role:.cancel) { missingLinksAfterRestore = [] }

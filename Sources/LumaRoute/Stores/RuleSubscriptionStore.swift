@@ -41,7 +41,7 @@ extension AppStore {
         do {
             let entry = try RuleCatalogEntry.entry(item.catalogID)
             let content = try await RuleSubscriptionDownload.fetch(entry,localProxyPort:coreReady ? database.settings.mixedPort:nil)
-            if background { try await waitForSubscriptionCommit(); busy = true; ownsLock = true }
+            if background { try await waitForSubscriptionCommit(); ownsLock = true }
             try Task.checkCancellation()
             guard !shuttingDown,database.profiles.contains(where:{$0.id == item.profileID}),
                   (database.ruleSubscriptions ?? []).first(where:{$0.id == item.id}) == existing else { return }
@@ -64,12 +64,15 @@ extension AppStore {
             appendLog(source:L10n.t("log.source.rule_sub"),message:notice!)
         } catch is CancellationError { throw CancellationError() }
         catch {
-            if background && !ownsLock { try await waitForSubscriptionCommit(); busy = true; ownsLock = true }
+            if background && !ownsLock { try await waitForSubscriptionCommit(); ownsLock = true }
             if let index = database.ruleSubscriptions?.firstIndex(where:{$0.id == item.id}),database.ruleSubscriptions?[index] == existing {
                 var next = database
                 next.ruleSubscriptions?[index].lastAttempt = Date()
                 next.ruleSubscriptions?[index].lastError = Redactor.clean(error.localizedDescription)
-                try? await store.saveAsync(next); database = next
+                do {
+                    try await store.saveAsync(next)
+                    database = next
+                } catch { appendLog(level:"warning",source:L10n.t("log.source.rule_sub"),message:Redactor.clean(error.localizedDescription)) }
             }
             appendLog(level:"warning",source:L10n.t("log.source.rule_sub"),message:L10n.f("store.rule_sub.update_failed_kept", Redactor.clean(error.localizedDescription)))
             throw error
@@ -109,16 +112,19 @@ extension AppStore {
         try Task.checkCancellation()
         guard !shuttingDown else { throw CancellationError() }
         let previous = database
+        var applied = ConfigurationApplication()
+        var attempted = false
         do {
             if apply {
-                let snapshots = try store.ruleSubscriptionSnapshots(next,profileID:next.activeProfileID,pendingContents:contents)
-                try await applyConfiguration(ruleSubscriptions:snapshots)
+                let snapshots = try await store.ruleSubscriptionSnapshotsAsync(next,profileID:next.activeProfileID,pendingContents:contents)
+                attempted = true
+                applied = try await applyConfiguration(.init(ruleSubscriptions:snapshots,waitsForCommit:true))
             }
-            try await store.commitAsync(next,profiles:[:],ruleContents:contents); database = next
+            try await store.commitAsync(next,profiles:[:],ruleContents:contents,nodeSources:applied.nodeSources)
+            await coordinator.confirm(self,next)
             await store.cleanRuleSubscriptionCacheAsync(next)
         } catch {
-            database = previous
-            if apply { _ = try? await applyConfiguration() }
+            if attempted { try await self.coordinator.rollback(self, previous:previous, cause:error) }
             await store.cleanRuleSubscriptionCacheAsync(previous)
             throw error
         }

@@ -11,6 +11,8 @@ struct CoreRecoveryState {
     private var retryAt = Date.distantPast
     private static let limit = 3
 
+    var exhausted: Bool { reason != nil && attempts >= Self.limit && !isRunning }
+
     mutating func schedule(_ reason: Reason, now: Date) {
         self.reason = reason
         attempts = 0

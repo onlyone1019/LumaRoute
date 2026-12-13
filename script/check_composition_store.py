@@ -1,5 +1,6 @@
 """Compile actual AppStore; use a private store and kernel validation without XPC/network takeover."""
 from build_environment import configure
+from store_build import store_inputs
 from pathlib import Path
 import subprocess
 import time
@@ -8,11 +9,8 @@ SDK = configure()
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT/'work/composition-2026-10-15'
 WORK.mkdir(parents=True,exist_ok=True)
-products = ROOT/'.build/out/Products/Release'
 binary = WORK/'appstore-check'
-command=['xcrun','swiftc','-O','-g','-parse-as-library','-target','arm64-apple-macosx14.0','-sdk',SDK,'-I',str(products),'-I',str(ROOT/'.build/checkouts/Yams/Sources/CYaml/include')]
-command += [str(ROOT/name) for name in ['script/check_composition_store.swift','Sources/LumaRoute/Stores/AppStore.swift','Sources/LumaRoute/Stores/RoutingStore.swift','Sources/LumaRoute/Stores/RuleSubscriptionStore.swift','Sources/LumaRoute/Stores/RuntimeData.swift', 'Sources/LumaRoute/Stores/CoreRecoveryState.swift','Sources/LumaRoute/Support/HelperClient.swift']]
-command += [str(products/name) for name in ['LumaRouteCore.o','Yams.o','CYaml.o']]
+command = store_inputs(ROOT, SDK, 'script/check_composition_store.swift')
 command += ['-o',str(binary)]
 subprocess.run(command,cwd=ROOT,check=True)
 subprocess.run([str(binary),str(WORK/('store-'+str(time.time_ns()))),str(ROOT/'Resources/Core/mihomo-arm64')],cwd=ROOT,check=True,timeout=60)

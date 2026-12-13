@@ -4,6 +4,7 @@ Build the package first; --products points to isolated Debug/Release products.
 Only the surrounding AppStore fields/network effects are replaced by a fixture.
 """
 from build_environment import configure
+from store_build import link_inputs
 from pathlib import Path
 import argparse
 import plistlib
@@ -18,7 +19,7 @@ parser.add_argument('--products', type=Path, default=ROOT / '.build/out/Products
 args = parser.parse_args()
 store = (ROOT / 'Sources/LumaRoute/Stores/AppStore.swift').read_text()
 versions = store[store.index('    var applicationVersion:'):store.index('    @Published var canRollbackCore')]
-export = store[store.index('    func exportDiagnostics('):store.index('    func shutdown(')]
+export = store[store.index('    func exportDiagnostics('):store.index('    var refreshing:')]
 page = (ROOT / 'Sources/LumaRoute/Views/LogsPage.swift').read_text()
 state = page[page.index('@Observable @MainActor final class LogsPageState'):page.index('\nstruct LogsPage:View')]
 document = page[page.index('struct DiagnosticsDocument:'):]
@@ -44,10 +45,8 @@ import LumaRouteCore
 ''' + state + document)
     binary = work / 'version-check'
     products = args.products.resolve()
-    command = ['xcrun', 'swiftc', '-sdk', SDK, '-O', '-parse-as-library', '-I', str(products),
-               '-I', str(ROOT / '.build/checkouts/Yams/Sources/CYaml/include'),
-               str(source), str(ROOT / 'script/check_version_info.swift')]
-    command += [str(products / name) for name in ['LumaRouteCore.o', 'Yams.o', 'CYaml.o']]
+    command = ['xcrun', 'swiftc', '-sdk', SDK, '-O', '-parse-as-library', str(source), str(ROOT / 'script/check_version_info.swift')]
+    command += link_inputs(ROOT, products)
     subprocess.run(command + ['-o', str(binary)], check=True)
     for version, build, core in [('9.8.7', '123', 'v1.88.4'), ('10.2.3', '456', 'v2.4.6')]:
         app = work / (version + '.app')

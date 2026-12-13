@@ -1,5 +1,6 @@
 """Measure real AppStore request counts against a private loopback fixture."""
 from build_environment import configure
+from store_build import store_inputs
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collections import Counter
@@ -51,12 +52,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 server = ThreadingHTTPServer(('127.0.0.1',0),Handler)
 threading.Thread(target=server.serve_forever,daemon=True).start()
-products = ROOT / '.build/out/Products/Release'
 binary = WORK / ('after-check' if optimized else 'before-check')
-command = ['xcrun','swiftc','-O','-parse-as-library','-target','arm64-apple-macosx14.0','-sdk',SDK,'-I',str(products),'-I',str(ROOT/'.build/checkouts/Yams/Sources/CYaml/include')]
+command = store_inputs(ROOT, SDK, 'script/check_preferences_refresh.swift')
 if optimized: command += ['-D','OPTIMIZED']
-command += [str(ROOT / name) for name in ['script/check_preferences_refresh.swift','Sources/LumaRoute/Stores/AppStore.swift','Sources/LumaRoute/Stores/RuleSubscriptionStore.swift','Sources/LumaRoute/Stores/RuntimeData.swift', 'Sources/LumaRoute/Stores/CoreRecoveryState.swift','Sources/LumaRoute/Support/HelperClient.swift']]
-command += [str(products/name) for name in ['LumaRouteCore.o','Yams.o','CYaml.o']]
 command += ['-o',str(binary)]
 subprocess.run(command,cwd=ROOT,check=True)
 try:

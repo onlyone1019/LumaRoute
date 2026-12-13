@@ -49,7 +49,7 @@ import LumaRouteCore
         do { for (index,source) in sources.enumerated() {
             let profile = Profile(name:["本地节点","提供器节点","URI 节点","远程提供器"][index],isRemote:false)
             app.database.profiles = [profile]; app.database.activeProfileID = profile.id
-            var chain = ProxyChain(); chain.name = "香港到美国 VPS"; chain.upstream = "Airport"; chain.landing = "VPS.(美国)+"
+            var chain = ProxyChain(); chain.upstreamMode = .manual; chain.name = "香港到美国 VPS"; chain.upstream = "Airport"; chain.landing = "VPS.(美国)+"
             if index == 1 { chain.upstream = "[P] HK"; chain.upstreamProvider = "Remote"; chain.landing = "[P] VPS.(美国)+"; chain.landingProvider = "Remote" }
             if index == 2 { chain.upstream = "HK"; chain.upstreamProvider = "订阅节点"; chain.landingProvider = "订阅节点" }
             if index == 3 { chain.landingProvider = "Remote" }

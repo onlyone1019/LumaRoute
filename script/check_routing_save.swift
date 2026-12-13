@@ -16,7 +16,7 @@ import LumaRouteCore
         try app.store.commit(app.database,profiles:[a.id:sourceA,b.id:sourceB,combo.id:source])
         app.runner=CoreRunner(binary:binary,home:root.appendingPathComponent("runtime"),secret:app.secret)
         // Exercise the real full applyConfiguration path first (including embedded default-selected).
-        try await app.applyConfiguration(source:source,profileID:combo.id,configuration:app.database,persistNodeSources:false)
+        try await app.applyConfiguration(.init(source:source,profileID:combo.id,configuration:app.database))
         let api=MihomoAPI(port:app.database.settings.controllerPort,secret:app.secret)
         // Pin default main outlet to B (osaka) so rules pointing to A (tokyo) are unambiguously verified.
         try await api.select(group:SubscriptionComposition.mainGroup,node:"[B] node")

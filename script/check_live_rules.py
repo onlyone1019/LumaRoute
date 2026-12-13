@@ -23,6 +23,7 @@ parser.add_argument('--source-root', type=Path, default=ROOT)
 parser.add_argument('--products', type=Path)
 parser.add_argument('--output', type=Path)
 parser.add_argument('--skip-build', action='store_true')
+parser.add_argument('--extended', action='store_true', help='run 100 navigation cycles and sample backup dialogs when available')
 parser.add_argument('--interactive', action='store_true')
 parser.add_argument('--rows', type=int, default=2000)
 parser.add_argument('--report-slow-dark-settings', action='store_true',
@@ -60,6 +61,8 @@ command = ['xcrun', 'swiftc', '-O', '-whole-module-optimization', '-parse-as-lib
 command += [str(p) for folder in ['Views', 'Stores', 'Support', 'App'] for p in sorted((source/folder).glob('*.swift'))
             if p.name not in ['RulesPage.swift', 'LumaRouteApp.swift', 'AppUpdater.swift']]
 command += [str(p) for name in ['LumaRouteCore', 'Yams', 'CYaml'] for p in sorted((products/(name+'.build')).rglob('*.o'))]
+if (source / 'Views/BackupPasswordSheet.swift').exists():
+    command += ['-D', 'BACKUP_SHEET']
 command += ['-o', str(binary)]
 if not args.skip_build:
     subprocess.run(command, check=True)
@@ -74,6 +77,8 @@ stderr = work/'stderr.log'
 for path in ([progress, stderr] if args.interactive else [report, progress, stderr]):
     path.unlink(missing_ok=True)
 launch = ['open', '-n', '--arch', arch, str(app), '--stderr', str(stderr), '--args', str(work), str(args.rows)]
+if args.extended:
+    launch.append('--extended')
 if args.report_slow_dark_settings:
     launch.append('--report-slow-dark-settings')
 if args.interactive:

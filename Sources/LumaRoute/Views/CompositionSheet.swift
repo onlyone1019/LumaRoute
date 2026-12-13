@@ -124,7 +124,7 @@ struct CompositionSheet: View {
                 outlets = [:]
                 nodeSourcesFailure = nil
                 do {
-                    nodeSources = try await store.configurationLoader.nodeSources(for:draft,profiles:store.database.profiles,store:store.store,owner:profile.id)
+                    nodeSources = try await store.configurationLoader.nodeSources(for:draft,profiles:store.database.profiles,store:store.initializedStore(),owner:profile.id)
                         .filter { $0.isFile || $0.needsDownloadRoute }
                 } catch { nodeSourcesFailure = Redactor.clean(error.localizedDescription) }
             }
@@ -137,7 +137,7 @@ struct CompositionSheet: View {
                     let loaded = try await store.configurationLoader.previewCompositionOutlets(
                         profile: candidate,
                         configuration: store.database,
-                        store: store.store,
+                        store: store.initializedStore(),
                         localProxyPort: store.coreReady ? store.database.settings.mixedPort : nil,
                         draftID: draftID
                     )

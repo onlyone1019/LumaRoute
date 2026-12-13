@@ -106,7 +106,7 @@ enum HelperTransportError: Error {}
             if phase == "helper" { app.helper.enabled = true; app.helperActive = true }
             var next = settings; next.mode = .global; next.controllerPort = port+1
             var failed = false
-            do { try await app.applyConfiguration(settings:next,source:phase == "parse" ? "proxies: [":nil,selectionSnapshot:[]) }
+            do { try await app.applyConfiguration(.init(settings:next,source:phase == "parse" ? "proxies: [":nil,selectionSnapshot:[])) }
             catch { failed = true }
             require(failed,"expected "+phase+" failure")
             require(app.database.settings == settings,"failed apply committed candidate settings")
@@ -119,7 +119,7 @@ enum HelperTransportError: Error {}
             try await progress(app,after:(0,""))
             let before = snapshot(app)
             await app.runner.configure(phase,delay:1_000_000_000)
-            let task = Task { try await app.applyConfiguration(selectionSnapshot:[]) }
+            let task = Task { try await app.applyConfiguration(.init(selectionSnapshot:[])) }
             for _ in 0..<100 {
                 let entered = phase == "validation" ? await app.runner.enteredValidation:await app.runner.enteredApply
                 if entered { break }
@@ -135,7 +135,7 @@ enum HelperTransportError: Error {}
             let app = try create(state)
             try await progress(app,after:(0,""))
             await app.runner.configure("apply",delay:600_000_000)
-            let task = Task { try await app.applyConfiguration(selectionSnapshot:[]) }
+            let task = Task { try await app.applyConfiguration(.init(selectionSnapshot:[])) }
             for _ in 0..<100 {
                 if await app.runner.enteredApply { break }
                 try await Task.sleep(nanoseconds:10_000_000)
@@ -158,7 +158,7 @@ enum HelperTransportError: Error {}
         try await progress(routingApp,after:(0,""))
         let routingBefore = snapshot(routingApp)
         await routingApp.runner.configure("apply",delay:300_000_000)
-        let routingTask = Task { try await routingApp.applyConfiguration(selectionSnapshot:[]) }
+        let routingTask = Task { try await routingApp.applyConfiguration(.init(selectionSnapshot:[])) }
         for _ in 0..<100 {
             if await routingApp.runner.enteredApply { break }
             try await Task.sleep(nanoseconds:10_000_000)
@@ -175,13 +175,73 @@ enum HelperTransportError: Error {}
         await app.runner.configure("success")
         let before = snapshot(app),prior = try await stats()
         var next = app.database.settings; next.mode = .global
-        try await app.applyConfiguration(settings:next,selectionSnapshot:[])
+        try await app.applyConfiguration(.init(settings:next,selectionSnapshot:[]))
         try await progress(app,after:before)
         let after = try await stats()
         require(app.database.settings == next,"successful apply lost candidate settings")
         require(after["/traffic",default:0] == prior["/traffic",default:0]+1 && after["/logs",default:0] == prior["/logs",default:0]+1,"successful apply started duplicate streams")
         await app.shutdown()
         print("PASS successful apply starts exactly one stream pair")
-        print("stream recovery suite passed: 12 scenarios")
+        #if CHECK_RECOVERY_MATRIX
+        for scenario in ["overlap","sleep","busy","cancelled","sequential","wake"] {
+            let next = try create(scenario)
+            next.busy = scenario == "busy"
+            if scenario == "wake" { next.prepareForSleep() }
+            let count = try await stats()["resets",default:0]
+            let first = Task { await next.resumeAfterNetworkChange(resetConnections:true) }
+            if scenario == "busy" {
+                await first.value
+                await next.resumeAfterNetworkChange(resetConnections:true)
+                let pending = try await stats()["resets",default:0]
+                require(pending == count,"reset bypassed busy operation")
+                next.busy = false
+            }
+            for _ in 0..<60 {
+                if try await stats()["resets",default:0] > count { break }
+                try await Task.sleep(for:.milliseconds(5))
+            }
+            switch scenario {
+            case "sleep": next.prepareForSleep()
+            case "cancelled": first.cancel()
+            case "sequential": await first.value
+            default: break
+            }
+            if scenario != "sleep" && scenario != "cancelled" {
+                await next.resumeAfterNetworkChange(resetConnections:true)
+            }
+            await first.value
+            try await Task.sleep(for:.milliseconds(320))
+            let result = try await stats()["resets",default:0]
+            require(result == count+1,scenario+" duplicated or dropped reset")
+            if scenario == "sleep" { require(next.phase == .sleeping && next.trafficTask?.isCancelled == true,"stale wake") }
+            await next.shutdown()
+            require(next.phase == .stopped,"shutdown incomplete")
+            print("PASS network",scenario)
+        }
+        let fallback = try create("unknown")
+        await fallback.runner.configure("success")
+        try await fallback.applyConfiguration(.init(selectionSnapshot:[]))
+        let original = fallback.database
+        var candidate = original.settings; candidate.mode = .global
+        try await fallback.applyConfiguration(.init(settings:candidate,selectionSnapshot:[]))
+        await fallback.runner.configure("validation")
+        do {
+            try await fallback.coordinator.rollback(fallback,previous:original,cause:LumaError.message("disk failure"))
+            fail("double failure was ignored")
+        } catch {
+            require(!fallback.coreReady && !fallback.connected && fallback.recovery.reason == .interrupted,"unsafe rollback status")
+            let stopped = await fallback.runner.running == false
+            require(stopped && !fallback.database.settings.tun && !fallback.database.settings.systemProxy,"unsafe fallback")
+            require(error.localizedDescription.contains("disk failure") && error.localizedDescription.contains("fixture validation rejected"),"lost causes")
+        }
+        await fallback.runner.configure("success")
+        fallback.recovery.allowImmediateRetry()
+        fallback.busy = false
+        await fallback.refresh()
+        require(fallback.coreReady && !fallback.connected && fallback.database.settings.mode == original.settings.mode,"old configuration recovery")
+        await fallback.shutdown()
+        print("PASS double failure stops unconfirmed core and recovers without takeover")
+        #endif
+        print("stream recovery suite passed")
     }
 }

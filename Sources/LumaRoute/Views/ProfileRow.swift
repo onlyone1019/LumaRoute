@@ -62,7 +62,7 @@ struct ProfileRow:View {
     }
     private var actions:some View {
         HStack(spacing:8) {
-            if profile.composition != nil { Button(L10n.t("profile.edit_composition")) { editingComposition = true } }
+            if profile.composition != nil { Button(L10n.t("profile.edit_composition")) { editingComposition = true }.disabled(!store.initialized) }
             if profile.isRemote { Button(L10n.t("settings.maintenance.update")) { store.perform(L10n.f("busy.updating_profile", profile.name)) { try await store.update(profile,refreshMemberSources:true) } } }
             if !active { Button(L10n.t("profile.enable")) { store.perform(L10n.f("busy.switching_profile", profile.name)) { try await store.activate(profile) } }.buttonStyle(.borderedProminent) }
             Menu {

@@ -62,8 +62,8 @@ struct SidebarStatus:View {
         HStack(alignment:.top,spacing:10) {
             StatusDot(active:store.connected).padding(.top,5)
             VStack(alignment:.leading,spacing:3) {
-                Text(store.connected ? L10n.t("status.connected") : L10n.t("status.network_inactive")).font(.system(size:13,weight:.medium))
-                Text(store.database.settings.tun ? L10n.t("status.tun_on") : store.database.settings.systemProxy ? L10n.t("status.system_proxy_on") : store.coreReady ? L10n.t("status.core_running") : L10n.t("status.core_not_ready")).font(.system(size:12)).foregroundStyle(.secondary)
+                Text(store.recoveryStatus ?? (store.connected ? L10n.t("status.connected") : L10n.t("status.network_inactive"))).font(.system(size:13,weight:.medium))
+                Text(!store.coreReady ? L10n.t("status.core_not_ready") : store.database.settings.tun ? L10n.t("status.tun_on") : store.database.settings.systemProxy ? L10n.t("status.system_proxy_on") : L10n.t("status.core_running")).font(.system(size:12)).foregroundStyle(.secondary)
             }
             Spacer(minLength:0)
         }.padding(.horizontal,14).padding(.vertical,12)

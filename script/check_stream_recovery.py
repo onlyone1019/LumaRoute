@@ -64,7 +64,24 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass  # Stream task cancellation intentionally closes the connection.
 
+    def do_DELETE(self):
+        if self.path != '/connections':
+            self.send_error(404)
+            return
+        with lock:
+            counts['resets'] += 1
+        stop.wait(.28)
+        self.send_response(204)
+        self.end_headers()
+
     def do_GET(self):
+        if self.path in ['/version', '/configs']:
+            body = b'{"mode":"rule"}' if self.path == '/configs' else b'{"version":"v1.19.34"}'
+            self.send_response(200)
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == '/subscription' and subscription_file is not None:
             body = subscription_file.read_bytes()
             self.send_response(200)
@@ -72,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == '/proxies' and args.preparation_check:
+        if self.path == '/proxies':
             body = b'{"proxies":{}}'
             self.send_response(200)
             self.send_header('Content-Length', str(len(body)))
@@ -126,6 +143,11 @@ try:
             raise SystemExit('Missing AppStore.swift in the selected Stores sources')
         binary = work / 'stream-recovery-check'
         fixture = ROOT / 'script/check_stream_recovery.swift'
+        if args.baseline:
+            original = fixture.read_text()
+            import re
+            fixture = work / 'Baseline.swift'
+            fixture.write_text(re.sub(r'applyConfiguration\(\.init\((.*?)\)\)', r'applyConfiguration(\1)', original))
         if args.preparation_check:
             fixture = work / 'PreparationCheck.swift'
             doubles = (ROOT / 'script/check_stream_recovery.swift').read_text().split('@main struct StreamRecoveryCheck', 1)[0]
@@ -142,6 +164,8 @@ try:
             if not objects or not all(obj.is_file() for obj in objects):
                 raise SystemExit('Missing build objects for ' + name)
             command.extend(map(str, objects))
+        if not args.baseline:
+            command.extend(['-D', 'CHECK_RECOVERY_MATRIX'])
         subprocess.run(command + ['-o', str(binary)], cwd=work, check=True)
         subprocess.run([str(binary), str(server.server_port), str(work / 'data')], cwd=work, check=True, timeout=45)
 finally:

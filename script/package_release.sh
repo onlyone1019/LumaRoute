@@ -68,8 +68,9 @@ macOS 仍不允许打开时，可从仓库按 README 在本机自行构建。
 ~/Library/Application Support/LumaRoute/lumaroute.sqlite，不再访问钥匙串。
 从 Build 21 及以后版本更新会保留现有 SQLite 业务数据。
 从 Build 20 或更早版本更新不自动迁移旧 JSON、订阅文件或钥匙串数据，
-需重新添加订阅，旧文件原样保留。普通备份不包含完整订阅链接和控制密钥，
-恢复时请选择包含 lumaroute.sqlite 的新版备份目录。
+需重新添加订阅，旧文件原样保留。手动备份默认导出密码加密的 .lumabackup 文件。
+请妥善保管密码，遗失后无法找回。恢复时也可选择包含 lumaroute.sqlite 的普通备份目录。
+普通备份可能含节点认证信息。两种格式均排除订阅地址密钥、控制密钥及局域网共享密码。
 
 项目：https://github.com/onlyone1019/LumaRoute
 EOF

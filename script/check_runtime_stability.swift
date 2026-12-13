@@ -86,6 +86,25 @@ import LumaRouteCore
         } catch {
             await app.shutdown(); throw error
         }
+        app.lifecycle.pendingTakeover = .init(systemProxy:true)
+        app.store = try LocalStore(root:root,readOnly:true)
+        app.busy = true
+        await app.refreshInstalledService()
+        expect(app.busy,"nested service authorization preserves the outer operation lock")
+        let committed = try store.load()
+        expect(app.coreReady && app.database.settings == database.settings && committed.settings == database.settings &&
+            app.helper.requests.last(where:{ ["start","apply"].contains($0.action) })?.settings?.systemProxy == false,
+            "post-install transaction failure rolls back candidate network settings")
+        app.busy = false
+        app.store = store
+        let (socket,unavailable) = try socketPort()
+        defer { close(socket) }
+        app.database.settings.controllerPort = unavailable
+        app.lifecycle.pendingTakeover = .init(systemProxy:true)
+        await app.refreshInstalledService()
+        let unchanged = try store.load()
+        expect(!app.coreReady && !app.helper.running && app.recovery.reason == .interrupted &&
+            !unchanged.settings.systemProxy,"unreachable service and rollback endpoint stops unconfirmed candidate")
         await app.shutdown()
     }
     @MainActor static func main() async throws {
@@ -100,9 +119,11 @@ import LumaRouteCore
         let disk = try LocalStore(root:dataRoot)
         var db = AppDatabase(); db.settings.controllerPort = controller; db.settings.mixedPort = mixed
         try disk.save(db)
+        try disk.secrets.write("stable-fixture-secret",key:"controller-secret")
         setenv("LUMAROUTE_DATA_DIR",dataRoot.path,1)
         let app = AppStore()
         await app.bootstrap()
+        expect(app.secret == "stable-fixture-secret","existing controller secret reused")
         expect(!app.coreReady && app.runner != nil && app.error != nil,"occupied port produces a recoverable startup failure")
         close(occupied)
         do {
@@ -118,7 +139,21 @@ import LumaRouteCore
             guard app.coreReady else { throw LumaError.message("fixture core did not start") }
             app.refreshTask?.cancel(); await app.refreshTask?.value
 
+            let geo = AppStore()
+            geo.helperActive = true
+            try await geo.updateGeoData()
+            try await geo.updateGeoData(rollback:true)
+            expect(geo.helper.calls == ["geo-update","geo-rollback"],"GEO requests preserve helper command names")
             try await checkServiceRetry(root:root.appendingPathComponent("service-retry"),database:db,secret:app.secret)
+
+            for startup in [false,true] {
+                try await checkFirstComposition(root:root.appendingPathComponent(startup ? "retry-composite":"service-composite"),
+                                                database:db,secret:app.secret,startup:startup)
+            }
+            try await checkDelayedApproval(root:root.appendingPathComponent("approval"),database:db,secret:app.secret)
+
+            try await checkApprovalExpiry(root:root.appendingPathComponent("expiry"),database:db,secret:app.secret)
+            try await checkFailedInitialization(root:root.appendingPathComponent("corrupt"))
 
             for scenario in ["transport","conflict","restore-failure","healthy"] {
                 let check = AppStore(); check.store = try LocalStore(root:root.appendingPathComponent(scenario))
@@ -142,6 +177,28 @@ import LumaRouteCore
                 }
                 await check.shutdown()
             }
+
+            let failedRoot = root.appendingPathComponent("startup-save-failure")
+            let storage = try LocalStore(root:failedRoot)
+            var initial = db
+            initial.settings.connectOnLaunch = true
+            initial.settings.systemProxy = true
+            try storage.save(initial)
+            try storage.secrets.write(app.secret,key:"controller-secret")
+            setenv("LUMAROUTE_DATA_DIR",failedRoot.path,1)
+            let failed = AppStore()
+            failed.helper.status = .enabled; failed.helper.networkSetup = .ready
+            failed.helper.startFailures = 1; failed.helper.running = false
+            await failed.bootstrap()
+            failed.refreshTask?.cancel(); await failed.refreshTask?.value
+            failed.store = try LocalStore(root:failedRoot,readOnly:true)
+            failed.recovery.allowImmediateRetry()
+            await failed.recoverLocalCore()
+            expect(!failed.coreReady && !failed.helper.running && failed.helper.calls.contains("stop"),
+                   "failed startup commit stops the unconfirmed helper core")
+            expect(!failed.database.settings.systemProxy && failed.recovery.reason == .interrupted,
+                   "failed startup commit disables takeover on remaining attempts")
+            await failed.shutdown()
 
             // Only the helper is simulated: production bootstrap, retry and
             // persistence run against the existing loopback controller.

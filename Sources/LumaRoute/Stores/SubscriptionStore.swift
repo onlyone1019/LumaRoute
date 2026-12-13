@@ -66,25 +66,23 @@ extension AppStore {
                 next.settings.tun = false
                 next.settings.systemProxy = false
                 attemptedApply = true
-                _ = try await applyConfiguration(
+                _ = try await applyConfiguration(.init(
                     settings: next.settings,
                     profileID: nil,
                     configuration: next,
                     persistNodeSources: false,
                     preserveLiveSelection: false
-                )
-                next.settings = database.settings
+                ))
             }
             try await store.commitAsync(next, profiles: [:], removingProfiles: [profile.id])
-            database = next
+            await coordinator.confirm(self,next)
             await store.cleanRuleSubscriptionCacheAsync(next)
             notice = wasActive
                 ? L10n.f("store.sub.deleted_stopped", profile.name)
                 : L10n.f("store.sub.deleted", profile.name)
         } catch {
-            database = previous
             if attemptedApply {
-                _ = try? await applyConfiguration(configuration: previous)
+                try await self.coordinator.rollback(self, previous:previous, cause:error)
             }
             throw error
         }

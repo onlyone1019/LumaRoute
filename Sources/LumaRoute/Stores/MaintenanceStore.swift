@@ -25,7 +25,7 @@ extension AppStore {
             var paused = database.settings
             paused.systemProxy = false
             paused.tun = false
-            try await applyConfiguration(settings: paused)
+            try await applyConfiguration(.init(settings: paused))
         }
         func restoredSettings() -> NetworkSettings {
             var restored = database.settings
@@ -36,38 +36,50 @@ extension AppStore {
         do {
             try await switchCore(to: artifact)
             if shouldRestore {
-                try await applyConfiguration(settings: restoredSettings())
+                try await applyConfiguration(.init(settings: restoredSettings()))
                 try await store.saveSettingsAsync(database.settings)
             }
         } catch {
-            if shouldRestore {
+            if shouldRestore, recovery.reason == nil {
+                let original = error
                 do {
-                    try await applyConfiguration(settings: restoredSettings())
-                    try? await store.saveSettingsAsync(database.settings)
-                } catch {
-                    database.settings.systemProxy = hadSystemProxy
-                    database.settings.tun = hadTUN
-                }
+                    try await applyConfiguration(.init(settings: restoredSettings()))
+                    try await store.saveSettingsAsync(database.settings)
+                } catch { throw await coordinator.unknown(self, original:original, rollback:error) }
             }
             throw error
         }
     }
 
-    func backup(to directory: URL? = nil) async throws {
-        let access = directory?.startAccessingSecurityScopedResource() ?? false
-        defer { if access { directory?.stopAccessingSecurityScopedResource() } }
-        let path = try await store.backupAsync(database, destinationDirectory: directory)
+    func backup(to directory: URL, password: String? = nil) async throws {
+        let store = try initializedStore()
+        let access = directory.startAccessingSecurityScopedResource()
+        defer { if access { directory.stopAccessingSecurityScopedResource() } }
+        let path: URL
+        if let password { path = try await store.exportEncrypted(database,to:directory,password:password) }
+        else { path = try await store.backupAsync(database, destinationDirectory: directory) }
         NSWorkspace.shared.activateFileViewerSelecting([path])
         notice = L10n.f("store.backup.saved", path.lastPathComponent)
     }
 
     @discardableResult
-    func restoreBackup(_ url: URL) async throws -> [String] {
+    func restoreBackup(_ url: URL, password: String? = nil) async throws -> [String] {
+        let store = try initializedStore()
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
-        let (backupDatabase, contents) = try store.readBackup(url)
-        let restored = backupDatabase
-        let source = try await activeSource(configuration: restored, overrides: contents, sourceStore: LocalStore(root: url, readOnly: true))
+        return try await store.withBackupDirectory(url,password:password) { directory in
+            try await restoreSnapshot(directory,store:store)
+        }
+    }
+
+    private func restoreSnapshot(_ url: URL,store: LocalStore) async throws -> [String] {
+        let storage = store
+        let (restored,contents,sourceStore) = try await Task.detached {
+            let (database,contents) = try storage.readBackup(url)
+            return (database,contents,try LocalStore(root:url,readOnly:true))
+        }.value
+        try Task.checkCancellation()
+        let source = try await activeSource(configuration: restored, overrides: contents, sourceStore: sourceStore)
         let strategies = (restored.groupStrategies ?? []).filter { $0.profileID == restored.activeProfileID }
         let profile = restored.profiles.first { $0.id == restored.activeProfileID }
         let snapshots = try await store.ruleSubscriptionSnapshotsAsync(restored, profileID: restored.activeProfileID, from: url)
@@ -75,12 +87,12 @@ extension AppStore {
         let (_, file) = try await runner.prepare(source: source, settings: restored.settings, rules: rules, strategies: strategies, ruleSubscriptions: snapshots)
         try await runner.validate(file: file)
         let previous = database
-        let previousSelections: [GroupSelection]? = coreReady ? GroupSelection.capture((try? await api.proxies()) ?? proxies) : nil
         _ = try await store.backupAsync(previous, automatic: true, preserving: url)
         do {
-            let applied = try await applyConfiguration(settings: restored.settings, source: source, strategies: strategies, profileID: restored.activeProfileID, ruleSubscriptions: snapshots, configuration: restored, persistNodeSources: false, preserveLiveSelection: false)
+            let applied = try await applyConfiguration(.init(settings: restored.settings, source: source, strategies: strategies, profileID: restored.activeProfileID, ruleSubscriptions: snapshots, configuration: restored, persistNodeSources: false, preserveLiveSelection: false))
             try await store.commitBackupAsync(restored, profiles: contents, from: url, nodeSources: applied.nodeSources)
-            database = restored
+            lifecycle.cancelApproval(self)
+            await coordinator.confirm(self,restored)
             var missingLinks: [String] = []
             for item in restored.profiles where item.isRemote {
                 let saved = try? await store.secrets.readAsync("subscription-\(item.id.uuidString)")
@@ -90,8 +102,7 @@ extension AppStore {
             appendLog(source: L10n.t("log.source.backup"), message: L10n.t("store.backup.restored"))
             return missingLinks
         } catch {
-            database = previous
-            _ = try? await applyConfiguration(selectionSnapshot: previousSelections, preserveLiveSelection: false)
+            try await self.coordinator.rollback(self, previous:previous, cause:error)
             throw error
         }
     }

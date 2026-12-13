@@ -37,7 +37,7 @@ struct OverviewPage:View {
                             .font(.system(size:24,weight:.semibold)).foregroundStyle(store.connected ? Color.white:LumaPalette.accent)
                             .frame(width:56,height:56).background(store.connected ? Color.green:LumaPalette.accent.opacity(0.14),in:Circle())
                         VStack(alignment:.leading,spacing:5) {
-                            Text(store.connected ? L10n.t("overview.status.connected") : store.coreReady ? L10n.t("overview.status.core_ready") : L10n.t("status.core_not_ready")).font(.system(size:20,weight:.semibold))
+                            Text(store.recoveryStatus ?? (store.connected ? L10n.t("overview.status.connected") : store.coreReady ? L10n.t("overview.status.core_ready") : L10n.t("status.core_not_ready"))).font(.system(size:20,weight:.semibold))
                             Text(L10n.f("overview.current_profile", store.activeProfile?.name ?? L10n.t("overview.no_subscription"))).font(.system(size:13)).foregroundStyle(.secondary).lineLimit(1)
                         }
                         Spacer(minLength:12)

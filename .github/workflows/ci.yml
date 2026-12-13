@@ -87,6 +87,9 @@ jobs:
         run: |
           python3 script/check_runtime_stability.py --products .build/arm64/arm64-apple-macosx/release --core dist/arm64/LumaRoute.app/Contents/Resources/mihomo --output work/runtime-stability
           python3 script/check_apply_recovery.py --products .build/arm64/arm64-apple-macosx/release
+          python3 script/check_stream_recovery.py --products .build/arm64/arm64-apple-macosx/release
+          python3 script/check_store_scenarios.py --case rollback --products .build/arm64/arm64-apple-macosx/release --core dist/arm64/LumaRoute.app/Contents/Resources/mihomo --output work/rollback
+          python3 script/check_latency_batch.py
       - name: Check log page navigation and native table warnings
         if: matrix.arch == 'arm64'
         run: python3 script/check_logs_page.py --products .build/arm64/arm64-apple-macosx/release --output work/logs-page-gui

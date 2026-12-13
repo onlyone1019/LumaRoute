@@ -285,7 +285,8 @@ struct SettingsNetworkTab:View {
 struct SettingsMaintenanceTab:View {
     private enum PendingCoreAction { case update, rollback }
     @EnvironmentObject var store:AppStore
-    @Binding var restoring:Bool
+    let chooseBackup: () -> Void
+    @State private var creatingBackup = false
     @State private var pendingCoreAction: PendingCoreAction?
     var body:some View {
         VStack(spacing:18) {
@@ -325,9 +326,14 @@ struct SettingsMaintenanceTab:View {
             }
             SettingsGroup(title:L10n.t("settings.maintenance.backup_group")) {
                 NativeRow(title:L10n.t("settings.maintenance.backup_restore"),detail:L10n.t("settings.maintenance.backup_restore.detail")) {
-                    Button(L10n.t("settings.maintenance.create_backup")) { chooseBackupFolder() }.disabled(store.busy)
-                    Button(L10n.t("settings.maintenance.restore_backup")) { restoring=true }.disabled(store.busy)
+                    Button(L10n.t("settings.maintenance.create_backup")) { creatingBackup = true }.disabled(store.busy || !store.initialized)
+                    Button(L10n.t("settings.maintenance.restore_backup")) { chooseBackup() }.disabled(store.busy || !store.initialized)
                 }
+            }
+        }
+        .sheet(isPresented:$creatingBackup) {
+            BackupPasswordSheet(restoring:false) { password in
+                DispatchQueue.main.async { chooseBackupFolder(password) }
             }
         }
         .alert(pendingCoreAction == .rollback ? L10n.t("settings.maintenance.core_rollback_alert") : L10n.t("settings.maintenance.core_update_alert"),
@@ -346,7 +352,7 @@ struct SettingsMaintenanceTab:View {
             Text(L10n.t("settings.maintenance.core_switch_message"))
         }
     }
-    private func chooseBackupFolder() {
+    private func chooseBackupFolder(_ password: String?) {
         let panel = NSOpenPanel()
         panel.title = L10n.t("settings.maintenance.backup_panel_title")
         panel.prompt = L10n.t("settings.maintenance.backup_panel_prompt")
@@ -356,6 +362,6 @@ struct SettingsMaintenanceTab:View {
         panel.allowsMultipleSelection = false
         panel.directoryURL = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask).first
         guard panel.runModal() == .OK, let folder = panel.url else { return }
-        store.perform(L10n.t("busy.creating_backup")) { try await store.backup(to:folder) }
+        store.perform(L10n.t("busy.creating_backup")) { try await store.backup(to:folder,password:password) }
     }
 }

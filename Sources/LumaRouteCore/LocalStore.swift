@@ -44,10 +44,24 @@ public final class LocalStore: Sendable {
         if let custom = ProcessInfo.processInfo.environment["LUMAROUTE_DATA_DIR"] { return URL(fileURLWithPath:custom) }
         return FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("LumaRoute")
     }
-    public func load() throws -> AppDatabase {
+    public func load() throws -> AppDatabase { try load(requireState:false) }
+
+    private func load(requireState: Bool) throws -> AppDatabase {
         try sqlite.transaction(write:false) {
-            guard let data = try sqlite.rows("SELECT payload FROM app_state WHERE id=1").first?.first else { return AppDatabase() }
-            let state = try JSONDecoder().decode(State.self,from:data)
+            let state: State
+            if let data = try sqlite.rows("SELECT payload FROM app_state WHERE id=1").first?.first {
+                state = try JSONDecoder().decode(State.self,from:data)
+            } else {
+                if requireState { throw LumaError.message(L10n.t("backup.invalid")) }
+                // A first launch may already have a secret and a standalone DIRECT choice.
+                // Never treat orphaned profile or rule data as a fresh library.
+                for table in ["profiles","custom_rules","group_strategies","rule_subscriptions","profile_contents","rule_contents"] {
+                    if try !sqlite.rows("SELECT 1 FROM \(table) LIMIT 1").isEmpty {
+                        throw LumaError.message(L10n.t("app.error.missing_state"))
+                    }
+                }
+                state = State(settings:NetworkSettings(),hasStrategies:false,hasRuleSubscriptions:false)
+            }
             var database = AppDatabase()
             database.settings = state.settings; database.activeProfileID = state.activeProfileID
             database.profiles = try records(Profile.self,table:"profiles")
@@ -102,9 +116,10 @@ public final class LocalStore: Sendable {
         }
     }
     public func saveAsync(_ database: AppDatabase) async throws { try await io { try self.save(database) } }
-    public func saveSettingsAsync(_ settings: NetworkSettings) async throws {
+    public func saveSettingsAsync(_ settings: NetworkSettings,nodeSources: [UUID:NodeSourceChanges] = [:]) async throws {
         try await io {
             try self.sqlite.transaction {
+                for (id,changes) in nodeSources { try self.writeNodeSources(changes,profileID:id) }
                 let data = try self.sqlite.rows("SELECT payload FROM app_state WHERE id=1").first?.first
                 var state = try data.map { try JSONDecoder().decode(State.self,from:$0) } ?? State(settings:settings,hasStrategies:false,hasRuleSubscriptions:false)
                 state.settings = settings
@@ -276,9 +291,9 @@ public final class LocalStore: Sendable {
         } else {
             destination = root.appendingPathComponent("backups/\(automatic ? "auto-":"")\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(6))")
         }
-        let staging = root.appendingPathComponent("backups/.pending-\(UUID().uuidString)")
-        let target = try LocalStore(root:staging)
+        let staging = privateBackupWork("snapshot")
         do {
+            let target = try LocalStore(root:staging)
             // Build a consistent, filtered snapshot through SQL transactions.
             // Never copy the live database: backups exclude secret rows.
             try sqlite.transaction(write:false) {
@@ -345,7 +360,9 @@ public final class LocalStore: Sendable {
             throw LumaError.message("请选择包含 lumaroute.sqlite 的新版备份目录")
         }
         let source = try LocalStore(root:backup,readOnly:true)
-        let database = try source.load()
+        var database = try source.load(requireState:true)
+        database.settings.allowLAN = false
+        database.settings.lanPassword = ""
         var contents: [UUID:String] = [:]
         for profile in database.profiles {
             let content = try source.profileContent(profile.id)

@@ -3,7 +3,7 @@ import LumaRouteCore
 
 actor HelperController {
     private(set) var calls = 0
-    func execute(_ request: HelperRequest,uid: uid_t) async throws -> HelperResponse {
+    func execute(_ request: HelperRequest,uid: uid_t,connected:@escaping @Sendable () -> Bool) async throws -> HelperResponse {
         calls += 1
         await Task.yield()
         if request.action == "fail" { throw LumaError.message("fixture password=private") }

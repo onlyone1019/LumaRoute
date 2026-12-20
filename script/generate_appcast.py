@@ -52,7 +52,13 @@ def generate(app, archive, tag, output, tools):
     ET.SubElement(item, f'{{{SPARKLE}}}shortVersionString').text = version
     ET.SubElement(item, f'{{{SPARKLE}}}minimumSystemVersion').text = info['LSMinimumSystemVersion']
     ET.SubElement(item, 'link').text = f'https://github.com/onlyone1019/LumaRoute/releases/tag/{tag}'
-    ET.SubElement(item, 'description').text = '下载完成后点击“安装并重新启动”。更新会保留配置；如需同步后台服务，请在 macOS 授权窗口中确认。'
+    ET.SubElement(item, 'description').text = (
+        '更新前请关闭系统代理和 TUN，并确认混合端口空闲。冷启动可能强制结束占用该端口的其他服务，'
+        '即使关闭「启动时连接」也会执行，未保存的数据可能丢失。更新后请同步后台服务。修改 DNS 或 IP 前请先关闭系统代理。'
+        '\n\nTurn off System Proxy and TUN before updating. Free the mixed port first. Cold launches can forcibly '
+        'stop other services using it, even with Connect on Launch off. Unsaved work can be lost. '
+        'Sync the helper after updating. Turn off System Proxy before editing DNS or IP settings.'
+    )
     ET.SubElement(item, 'enclosure', {
         'url': f'https://github.com/onlyone1019/LumaRoute/releases/download/{tag}/{archive.name}',
         'length': str(archive.stat().st_size), 'type': 'application/octet-stream',

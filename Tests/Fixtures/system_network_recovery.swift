@@ -2,11 +2,20 @@ import Foundation
 
 // In-memory SystemConfiguration double; the production SystemNetwork methods
 // below never see live preferences or require real administrator privileges.
+enum StartupPorts { static func hasReplacement(_ port:Int,host:String) -> Bool { false } }
+enum PendingPAC {
+    static func capture(_ prefs:SCPreferences,journal:URL) -> [PendingPAC] { [] }
+    static func reconcile(_ pending:[PendingPAC]) {}
+}
 enum LumaError: Error { case message(String) }
 public struct NetworkSettings { var systemProxy=false,tun=false,dnsHijack=true;var mixedPort=19790;var bypass:[String]=[] }
 final class FixtureProtocol { var configuration:[String:Any]?;init(_ value:[String:Any]?) { configuration=value } }
 final class SCNetworkService { let identifier:String;var protocols:[String:FixtureProtocol];init(_ id:String,_ protocols:[String:FixtureProtocol]) { identifier=id;self.protocols=protocols } }
 final class FixturePreferences {}
+typealias SCPreferences = FixturePreferences
+func SCDynamicStoreCopyValue(_ store:Any?,_ key:CFString)->CFPropertyList? { nil }
+func SCDynamicStoreCopyProxies(_ store:Any?)->CFDictionary? { nil }
+func SCPreferencesSynchronize(_ prefs:FixturePreferences) {}
 nonisolated(unsafe) var fixtureServices:[SCNetworkService]=[]
 nonisolated(unsafe) var fixtureCommit=true
 nonisolated(unsafe) var fixtureWrites=0
@@ -15,7 +24,12 @@ nonisolated(unsafe) let kSCNetworkProtocolTypeDNS="DNS" as CFString
 func geteuid()->uid_t { 0 }
 func SCPreferencesCreate(_ allocator:CFAllocator?,_ name:CFString,_ id:CFString?)->FixturePreferences? { FixturePreferences() }
 func SCPreferencesLock(_ prefs:FixturePreferences,_ wait:Bool)->Bool { true }
-func SCPreferencesUnlock(_ prefs:FixturePreferences) {}
+@discardableResult func SCPreferencesUnlock(_ prefs:FixturePreferences) -> Bool { true }
+enum LocalDiagnostics {
+    enum Result { case begin, ok, failed, lost, timeout }
+    static func record(_ event:StaticString,_ result:Result = .ok,since:TimeInterval? = nil,
+                       port:Int? = nil,code:Int? = nil) {}
+}
 func SCNetworkServiceCopyAll(_ prefs:FixturePreferences)->NSArray? { fixtureServices as NSArray }
 func SCNetworkServiceGetServiceID(_ service:SCNetworkService)->CFString? { service.identifier as CFString }
 func SCNetworkServiceGetEnabled(_ service:SCNetworkService)->Bool { true }
@@ -73,6 +87,35 @@ func SCPreferencesApplyChanges(_ prefs:FixturePreferences)->Bool { true }
         try SystemNetwork(journal:overwritten).restore()
         guard try saved(overwritten).isEmpty,fixtureWrites==0,NSDictionary(dictionary:live.configuration!).isEqual(to:foreign) else { throw LumaError.message("another application's settings must remain intact") }
         print("PASS another application's proxy settings remain intact")
+
+        var partial = applied
+        partial["ExceptionsList"] = ["external.test"]
+        partial["HTTPSProxy"] = "external.test"
+        partial["HTTPSEnable"] = 1
+        let modified = FixtureProtocol(partial)
+        fixtureServices = [SCNetworkService("live",["Proxies":modified])]
+        let modifiedJournal = try journal("partial",["live:Proxies":record])
+        try SystemNetwork(journal:modifiedJournal).restore()
+        guard modified.configuration?["HTTPEnable"] as? Int == 0,
+              modified.configuration?["ExceptionsList"] as? [String] == ["external.test"],
+              modified.configuration?["HTTPSProxy"] as? String == "external.test"
+        else { throw LumaError.message("partial ownership restore lost external settings") }
+        print("PASS external bypass changes preserve independent endpoint restoration")
+
+        let oldPAC:[String:Any] = ["ProxyAutoConfigEnable":1,"ProxyAutoConfigURLString":"https://old.example/a.pac"]
+        for (index,payload) in [["ProxyAutoConfigURLString":"https://old.example/a.pac"],[:],
+                                ["ProxyAutoConfigURLString":"https://old.example/a.pac","ProxyAutoConfigJavaScript":"external"]].enumerated() {
+            var current:[String:Any] = payload
+            current["ProxyAutoConfigEnable"] = 0
+            let changed = FixtureProtocol(current)
+            fixtureServices = [SCNetworkService("live",["Proxies":changed])]
+            let pac = try journal("pac-\(index)",["live:Proxies":["original":oldPAC,"applied":current]])
+            try SystemNetwork(journal:pac).restore()
+            guard changed.configuration?["ProxyAutoConfigEnable"] as? Int == (index == 0 ? 1 : 0) else {
+                throw LumaError.message("restored an enable bit onto the wrong PAC")
+            }
+        }
+        print("PASS PAC enable follows the original URL and script")
 
         let failed=try journal("failed-commit",["deleted:Proxies":record]);fixtureCommit=false
         var commitRejected=false

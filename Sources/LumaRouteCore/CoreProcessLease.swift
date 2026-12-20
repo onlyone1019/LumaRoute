@@ -3,7 +3,7 @@ import Darwin
 
 /// Records an exact process incarnation, so a reused PID can never be killed.
 final class CoreProcessLease {
-    private struct Identity: Codable, Equatable {
+    struct Identity: Codable, Equatable {
         var pid: Int32
         var uid: UInt32
         var startedSeconds: UInt64
@@ -66,13 +66,13 @@ final class CoreProcessLease {
         if descriptor >= 0 { flock(descriptor,LOCK_UN); close(descriptor); descriptor = -1 }
     }
     private static func parentPID(_ pid: Int32) -> UInt32? { info(pid)?.pbi_ppid }
-    private static func info(_ pid: Int32) -> proc_bsdinfo? {
+    static func info(_ pid: Int32) -> proc_bsdinfo? {
         var value = proc_bsdinfo()
         let size = MemoryLayout<proc_bsdinfo>.size
         guard proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&value,Int32(size)) == size else { return nil }
         return value
     }
-    private static func identity(_ pid: Int32) throws -> Identity? {
+    static func identity(_ pid: Int32) throws -> Identity? {
         guard let value = info(pid) else {
             if kill(pid,0) == -1 && errno == ESRCH { return nil }
             throw LumaError.message("无法读取内核进程身份，未终止进程")

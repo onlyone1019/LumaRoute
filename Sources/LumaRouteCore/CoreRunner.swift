@@ -45,6 +45,8 @@ public actor CoreRunner {
         self.reloadTimeout = reloadTimeout
         self.lease = CoreProcessLease(home:home,binary:binary)
     }
+    private var stopping = false
+    public var unexpectedExit: Bool { !stopping && process?.isRunning == false }
     public var running: Bool { process?.isRunning ?? false }
     public func setLogHandler(_ handler: @escaping @Sendable (RedactedLogMessage) -> Void) { onLog = handler }
     public func prepare(source: String?, settings: NetworkSettings, rules: [CustomRule], strategies: [GroupStrategy] = [], ruleSubscriptions: [RuleSubscriptionSnapshot] = [], selections: [GroupSelection] = []) throws -> (String, URL) {
@@ -255,14 +257,18 @@ public actor CoreRunner {
             try await validation.value
         } onCancel: { validation.cancel() }
     }
-    public func start(yaml: String, settings: NetworkSettings) async throws {
+    public func ownsListener(_ port:Int) -> Bool {
+        guard let process,process.isRunning else { return false }
+        return StartupPorts.listens(pid:process.processIdentifier,port:port)
+    }
+    public func start(yaml: String, settings: NetworkSettings,reclaim:PortReclamation? = nil) async throws {
         guard !settings.tun || geteuid() == 0 else { throw LumaError.message("TUN 需要通过已授权的后台服务运行") }
         if running { return }
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         try lease.acquire()
         do { try await CoreProcessLease.recoverOrphan(home:home,binary:binary) }
         catch { lease.release(); throw error }
-        do { try assertPortAvailable(settings.controllerPort); try assertPortAvailable(settings.mixedPort) }
+        do { _ = try await StartupPorts.prepare(settings,reclaim:reclaim) }
         catch { lease.release(); throw error }
         let file = home.appendingPathComponent("active.yaml")
         do {
@@ -277,16 +283,23 @@ public actor CoreRunner {
         CoreLogReader { callback?($0) }.attach(to:pipe.fileHandleForReading)
         outputPipe = pipe
         do {
+            try Task.checkCancellation()
             try task.run()
             process = task
+            LocalDiagnostics.record("core.spawn",code:Int(task.processIdentifier))
             try lease.record(task.processIdentifier)
         } catch { await stop(); throw error }
         let api = MihomoAPI(port:settings.controllerPort,secret:secret)
         do { for _ in 0..<60 {
             if !task.isRunning { throw LumaError.message("内核启动失败；请检查端口占用和日志") }
             if (try? await api.version()) != nil {
+                if reclaim != nil && !ownsListener(settings.mixedPort) {
+                    try await Task.sleep(nanoseconds:100_000_000)
+                    continue
+                }
                 do { try await verifyProviders(yaml:yaml,api:api) }
                 catch { await stop(); throw error }
+                LocalDiagnostics.record("core.ready",port:settings.mixedPort)
                 currentYAML = yaml; currentSettings = settings; return
             }
             try await Task.sleep(nanoseconds:100_000_000)
@@ -302,7 +315,7 @@ public actor CoreRunner {
         guard let before = try? listeners(previous), let after = try? listeners(candidate) else { return true }
         return !before.isEqual(to: after)
     }
-    public func apply(yaml: String, settings: NetworkSettings,force: Bool = true) async throws {
+    public func apply(yaml: String, settings: NetworkSettings,force: Bool = true,reclaim:PortReclamation? = nil) async throws {
         if reloadStatePoisoned {
             guard await stop() else {
                 throw CoreApplyError(recovery:.stateUnknown,original:LumaError.message("原内核退出尚未确认"))
@@ -312,7 +325,7 @@ public actor CoreRunner {
             return
         }
         if !running {
-            do { try await start(yaml:yaml,settings:settings) }
+            do { try await start(yaml:yaml,settings:settings,reclaim:reclaim) }
             catch { throw CoreApplyError(recovery:.stateUnknown,original:error) }
             return
         }
@@ -469,6 +482,8 @@ public actor CoreRunner {
         }
     }
     @discardableResult public func stop() async -> Bool {
+        stopping = true
+        defer { stopping = false }
         if let process, process.isRunning {
             process.terminate()
             for _ in 0..<40 {
@@ -514,6 +529,7 @@ public actor CoreRunner {
         else {
             let downloaded: [String:Data]
             if let payloads { downloaded = try policy.protect(payloads) } else { downloaded = try await GeoAsset.download(policy:policy) }
+            try Task.checkCancellation()
             try files.beginUpdate(downloaded)
         }
         let expected = try files.fingerprints()
@@ -523,6 +539,7 @@ public actor CoreRunner {
             guard try files.fingerprints() == expected else { throw LumaError.message("内核校验时改变了待更新的 GEO 文件，已保留原版本") }
             try Task.checkCancellation()
             await stop(); stopped = true
+            try Task.checkCancellation()
             try await start(yaml:yaml,settings:settings)
             try await Self.restoreAndVerify(selections,api:api,strict:storeDisabled)
             guard try files.fingerprints() == expected else { throw LumaError.message("内核启动时改变了 GEO 文件，已保留原版本") }
@@ -531,7 +548,7 @@ public actor CoreRunner {
             let original = error
             if stopped { await stop() }
             try files.cancel()
-            if stopped {
+            if stopped && !Task.isCancelled {
                 do {
                     try await start(yaml:yaml,settings:settings)
                     try await Self.restoreAndVerify(selections,api:api,strict:storeDisabled)
@@ -577,23 +594,6 @@ public actor CoreRunner {
         }
     }
 
-    private func assertPortAvailable(_ port: Int) throws {
-        guard (1...65535).contains(port) else { throw LumaError.message("代理端口超出有效范围") }
-        let fd = socket(AF_INET,SOCK_STREAM,0)
-        guard fd >= 0 else { throw LumaError.message("无法检查内核端口") }
-        defer { close(fd) }
-        var reuse: Int32 = 1
-        setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,&reuse,socklen_t(MemoryLayout<Int32>.size))
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = UInt16(port).bigEndian
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let result = withUnsafePointer(to:&address) { pointer in
-            pointer.withMemoryRebound(to:sockaddr.self,capacity:1) { bind(fd,$0,socklen_t(MemoryLayout<sockaddr_in>.size)) }
-        }
-        guard result == 0 else { throw LumaError.message("端口 \(port) 已被占用，请在设置中修改端口") }
-    }
     public static func bundledBinary() -> URL {
         if let override = ProcessInfo.processInfo.environment["LUMAROUTE_CORE"] { return URL(fileURLWithPath:override) }
         return Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/mihomo")

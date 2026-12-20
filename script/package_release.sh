@@ -40,6 +40,14 @@ LumaRoute $VERSION · Build $BUILD · $ARCH
 
 需要 macOS 14 或更新版本。arm64 适用于 Apple Silicon，x86_64 适用于 Intel。
 
+启动前请确认混合端口（默认 19790，以已保存的配置为准）可用。即使关闭「启动时连接」，
+每次冷启动也可能直接结束占用该端口的本用户进程，包括无关服务，未保存的数据可能丢失。
+开启系统代理后，DNS 和 IP 设置写入可能等待。修改前请先关闭系统代理。
+
+Before opening LumaRoute, free the configured mixed port (default 19790). Each cold launch
+may forcibly stop other services using it, even with Connect on Launch off. Unsaved work
+can be lost. Turn off System Proxy before changing DNS or IP settings.
+
 安装：
 1. 更新旧版前，关闭 LumaRoute 的系统代理和 TUN，再退出应用。
 2. 把 LumaRoute.app 放到 /Applications/LumaRoute.app；更新时替换该位置的应用，然后打开。

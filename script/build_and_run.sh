@@ -33,6 +33,9 @@ if [ -n "${LUMAROUTE_ARCH:-}" ]; then
   SCRATCH_DIR="$ROOT_DIR/.build/$ARCH"
   BUILD_ARGS+=(--scratch-path "$SCRATCH_DIR")
 fi
+if [ "${LUMAROUTE_LOCAL_DIAGNOSTICS:-0}" = 1 ]; then
+  BUILD_ARGS+=(-Xswiftc -DLUMAROUTE_LOCAL_DIAGNOSTICS)
+fi
 swift build "${BUILD_ARGS[@]}"
 BUILD_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 python3 script/verify_macos_sdk.py "$BUILD_DIR/LumaRoute" "$BUILD_DIR/LumaRouteHelper" "$BUILD_DIR/LumaRouteCLI"
@@ -85,8 +88,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string><string>zh-Hant</string></array>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.1</string>
-<key>CFBundleVersion</key><string>72</string>
+<key>CFBundleShortVersionString</key><string>0.2.2</string>
+<key>CFBundleVersion</key><string>73</string>
 <key>NSHumanReadableCopyright</key><string>Copyright © 2026 onlyone1019</string>
 <key>LSUIElement</key><false/>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -103,7 +106,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 python3 - "$APP_BUNDLE/Contents/Info.plist" "$ROOT_DIR/Resources/Core/release.json" "$ROOT_DIR/Resources/Sparkle/public-key.txt" "$ARCH" <<'PY'
-import json, plistlib, re, sys
+import json, os, plistlib, re, sys
 from pathlib import Path
 path = Path(sys.argv[1])
 version = json.loads(Path(sys.argv[2]).read_text())["version"]
@@ -111,6 +114,8 @@ if not isinstance(version, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", 
     raise SystemExit("Invalid bundled core version")
 info = plistlib.loads(path.read_bytes())
 info["LumaRouteCoreVersion"] = version
+if os.environ.get("LUMAROUTE_LOCAL_DIAGNOSTICS") == "1":
+    info["LumaRouteLocalDiagnostics"] = True
 import base64
 key = Path(sys.argv[3]).read_text().strip()
 if len(base64.b64decode(key, validate=True)) != 32:

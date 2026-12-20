@@ -155,19 +155,35 @@ import LumaRouteCore
             try await checkApprovalExpiry(root:root.appendingPathComponent("expiry"),database:db,secret:app.secret)
             try await checkFailedInitialization(root:root.appendingPathComponent("corrupt"))
 
-            for scenario in ["transport","conflict","restore-failure","healthy"] {
+            for scenario in ["transport","expired-transport","conflict","restore-failure","healthy","lease-lost"] {
                 let check = AppStore(); check.store = try LocalStore(root:root.appendingPathComponent(scenario))
                 check.database.settings.controllerPort = controller; check.secret = app.secret
                 check.database.settings.systemProxy = true; check.database.settings.tun = true
                 check.coreReady = true; check.helperActive = true
                 check.helper.status = .enabled; check.helper.networkSetup = .ready
-                check.helper.statusUnavailable = scenario == "transport"
+                check.helper.statusUnavailable = scenario.hasSuffix("transport")
+                if scenario == "expired-transport" { check.monitor.leaseUnconfirmedSince = ProcessInfo.processInfo.systemUptime - 11 }
+                check.helper.denyRelease = scenario == "expired-transport"
+                check.helper.exclusiveProxyActive = scenario != "lease-lost"
                 check.helper.ownershipLost = ["conflict","restore-failure"].contains(scenario)
                 check.helper.stopUnavailable = scenario == "restore-failure"
                 try await check.store.saveAsync(check.database)
                 let hasConflict = check.helper.ownershipLost
                 await check.refresh()
-                if hasConflict {
+                if scenario == "lease-lost" || scenario == "expired-transport" {
+                    let saved = try check.store.load()
+                    expect(check.coreReady && !check.database.settings.systemProxy && check.database.settings.tun &&
+                           !saved.settings.systemProxy && saved.settings.tun && !check.helper.calls.contains("stop"),
+                           "lost lease disables only system proxy and preserves TUN and core")
+                    if scenario == "expired-transport" {
+                        expect(check.monitor.pendingProxyRelease,"unconfirmed release remains pending")
+                        check.helper.denyRelease = false
+                        await check.refresh()
+                        expect(!check.monitor.pendingProxyRelease && !check.helper.exclusiveProxyActive &&
+                               check.helper.calls.filter { $0 == "release-proxy" }.count == 2,
+                               "failed proxy release is retried even with UI off")
+                    }
+                } else if hasConflict {
                     expect(!check.coreReady && !check.database.settings.systemProxy && !check.database.settings.tun && check.helper.calls.contains("stop"),"\(scenario): explicit ownership conflict stops takeover")
                     expect(check.helperActive == check.helper.stopUnavailable,"\(scenario): failed restoration remains pending for retry")
                     let saved = try check.store.load()
@@ -177,6 +193,22 @@ import LumaRouteCore
                 }
                 await check.shutdown()
             }
+
+            let preflightRoot = root.appendingPathComponent("preflight")
+            let preflightStorage = try LocalStore(root:preflightRoot)
+            try preflightStorage.save(db)
+            try preflightStorage.secrets.write(app.secret,key:"controller-secret")
+            setenv("LUMAROUTE_DATA_DIR",preflightRoot.path,1)
+            let early = AppStore()
+            early.helper.status = .enabled; early.helper.networkSetup = .ready
+            early.helper.preflightFailures = 1; early.helper.running = false
+            await early.bootstrap()
+            early.refreshTask?.cancel(); await early.refreshTask?.value
+            expect(early.lifecycle.coldStartPending,"capability probe failure does not consume launch")
+            await early.resumeAfterNetworkChange()
+            expect(early.helper.requests.first { $0.action == "start" }?.coldStart == true &&
+                   !early.lifecycle.coldStartPending,"first dispatched start after failed preflight retains reclamation")
+            await early.shutdown()
 
             let failedRoot = root.appendingPathComponent("startup-save-failure")
             let storage = try LocalStore(root:failedRoot)
@@ -192,6 +224,7 @@ import LumaRouteCore
             await failed.bootstrap()
             failed.refreshTask?.cancel(); await failed.refreshTask?.value
             failed.store = try LocalStore(root:failedRoot,readOnly:true)
+            failed.helper.exclusiveProxyActive = false
             failed.recovery.allowImmediateRetry()
             await failed.recoverLocalCore()
             expect(!failed.coreReady && !failed.helper.running && failed.helper.calls.contains("stop"),
@@ -220,6 +253,8 @@ import LumaRouteCore
                 await startup.resumeAfterNetworkChange()
                 let saved = try startup.store.load()
                 let request = startup.helper.requests.last { ["start","apply"].contains($0.action) }
+                expect(startup.helper.requests.filter { $0.coldStart == true }.count == 1 && request?.coldStart == false,
+                       "\(name): only the first launch requests port reclamation")
                 expect(startup.coreReady && request?.settings?.tun == tun && request?.settings?.systemProxy == proxy,"\(name): startup retry restores the requested takeover")
                 expect(saved.settings.connectOnLaunch && saved.settings.tun == tun && saved.settings.systemProxy == proxy,"\(name): startup retry preserves saved auto-connect settings")
                 let stops = startup.helper.calls.filter { $0 == "stop" }.count

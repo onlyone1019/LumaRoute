@@ -45,6 +45,7 @@ final class RuntimeCoordinator {
         serviceInstallationDeadline = nil
     }
     var bootstrapping = false
+    var coldStartPending = false
     var observedServiceState: HelperClient.InstallationState?
     var pendingServiceRefresh = false
     var serviceRefreshAttempts = 0
@@ -56,6 +57,11 @@ final class RuntimeCoordinator {
     func bootstrap(_ app: AppStore) async {
         guard !self.bootstrapping,app.runner == nil else { return }
         self.bootstrapping = true; app.busy = true
+        let started = ProcessInfo.processInfo.systemUptime
+        LocalDiagnostics.record("startup",.begin)
+        let deadline = LocalDiagnostics.startupDeadline(since:started)
+        defer { deadline?.cancel() }
+        coldStartPending = true
         defer { self.bootstrapping = false; app.busy = false }
         do {
             let root = LocalStore.applicationRoot()
@@ -73,6 +79,9 @@ final class RuntimeCoordinator {
             } else if !app.database.settings.connectOnLaunch {
                 app.database.settings.tun = false; app.database.settings.systemProxy = false
             }
+            LocalDiagnostics.record("startup.preferences",since:started,port:app.database.settings.mixedPort)
+            if app.database.settings.systemProxy { LocalDiagnostics.record("startup.proxyRequested") }
+            if app.database.settings.tun { LocalDiagnostics.record("startup.tunRequested") }
             let key = "controller-secret"
             if let existing = try await app.store.secrets.readAsync(key) { app.secret = existing }
             else { app.secret = UUID().uuidString + UUID().uuidString; try await app.store.secrets.writeAsync(app.secret,key:key) }
@@ -82,6 +91,7 @@ final class RuntimeCoordinator {
             app.canRollbackGeo = try GeoDataUpdates(home:app.store.root.appendingPathComponent("runtime")).canRollback
             app.runner = CoreRunner(binary:try app.coreUpdates.currentBinary(),home:app.store.root.appendingPathComponent("runtime"),secret:app.secret)
             await app.runner.setLogHandler { [weak app] text in Task { @MainActor in app?.captureKernelOutput(text) } }
+            LocalDiagnostics.record("startup.runner",since:started)
             app.serviceLabel = app.helper.label
             self.observedServiceState = app.helper.installationState
             // Keep watching even when the first core start fails because the
@@ -91,17 +101,22 @@ final class RuntimeCoordinator {
             if updateRestart != nil,app.serviceSetup == .update {
                 // The new build needs its own approval. Cancel leaves the existing
                 // service banner available for a manual retry, without changing preferences.
+                LocalDiagnostics.record("startup.serviceUpdate",.pending,since:started)
                 do { try await app.authorizeService(networkReady:app.helper.localInstallation?.healthOnly != true) }
                 catch is CancellationError {} catch { app.report(error,source:L10n.t("log.source.update_service")) }
                 return
             }
             if app.serviceSetup == .update ||
                 (app.serviceSetup != .ready && (app.database.settings.tun || app.database.settings.systemProxy)) {
+                LocalDiagnostics.record("startup.serviceRequired",.pending,since:started)
                 app.notice = app.serviceSetup == .update ? L10n.t("app.notice.finish_update") : L10n.t("app.notice.enable_network")
                 return
             }
+            LocalDiagnostics.record("startup.apply",.begin,since:started)
             try await app.applyConfiguration(.init(settings:app.database.settings))
+            LocalDiagnostics.record("startup",app.coreReady ? .ok : .pending,since:started)
         } catch {
+            LocalDiagnostics.record("startup",.failed,since:started,code:(error as NSError).code)
             if app.helper.status != .enabled { self.serviceFailureMessage = Redactor.clean(error.localizedDescription) }
             // Runtime observation is already active once runner exists. Retry
             // transient startup failures with the original connection intent;
@@ -152,6 +167,7 @@ final class RuntimeCoordinator {
             try Task.checkCancellation()
             guard !app.shuttingDown else { return }
             if status.networkOwnershipLost == true { throw NetworkOwnershipError.lost }
+            if await app.monitor.checkLease(app,status:status) { return }
             let selections = app.proxies.isEmpty ? nil:GroupSelection.capture(app.proxies)
             let fullService = app.helper.localInstallation?.healthOnly != true
             if pendingTakeover != nil && (!fullService || app.helper.networkSetup != .ready) {
@@ -391,9 +407,15 @@ final class RuntimeCoordinator {
     }
     func shutdown(_ app: AppStore) async {
         guard !app.shuttingDown else { return }; app.shuttingDown = true
+        let started = ProcessInfo.processInfo.systemUptime
+        LocalDiagnostics.record("shutdown",.begin)
         app.refreshTask?.cancel(); app.subscriptions.subscriptionTask?.cancel(); app.network.networkChangeTask?.cancel(); app.network.postBusyResumeTask?.cancel(); app.network.connectionResetTask?.cancel(); app.trafficTask?.cancel(); app.logTask?.cancel(); app.testTask?.cancel()
         app.network.pendingPostBusyNetworkResume = false; app.network.pendingPostBusyConnectionReset = false
         app.monitor.connectionProcessCache.removeAll()
+        if app.helperActive || (app.coordinator.applying && app.helper.status == .enabled) {
+            let reply = try? await app.helper.send(HelperRequest(action:"release-network"),responseTimeout:3)
+            LocalDiagnostics.record("shutdown.releaseReply",reply?.success == true ? .ok : .pending,since:started)
+        }
         if let task = app.refreshTask { await task.value }
         if let task = app.subscriptions.subscriptionTask { await task.value }
         if let operation = app.operation { await operation.value }
@@ -405,7 +427,8 @@ final class RuntimeCoordinator {
                 app.helperActive = false
             } catch { app.report(error,source:L10n.t("log.source.network_recovery")) }
         }
-        _ = await app.runner?.stop()
+        let stoppedLocal = await app.runner?.stop()
+        LocalDiagnostics.record("shutdown",app.helperActive || stoppedLocal == false ? .pending : .ok,since:started)
         app.helper.disconnect()
         app.coreReady = false; stopped = true
     }

@@ -100,5 +100,10 @@ if observe:
 print(app, flush=True)
 if '--prepare' in sys.argv:
     sys.exit(0)
+termination = subprocess.run([str(binary), '--terminate-with-sheet'], check=True,
+                             stdout=subprocess.PIPE, text=True, timeout=10)
+if 'shutdown completed' not in termination.stdout.splitlines():
+    raise RuntimeError('SIGTERM exited before shutdown completed')
+print('PASS SIGTERM with an attached modal sheet')
 subprocess.run(['open', '-n', str(app)], check=True)
 observe_until_complete()

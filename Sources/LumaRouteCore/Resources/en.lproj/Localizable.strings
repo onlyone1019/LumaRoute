@@ -1150,3 +1150,7 @@
 "backup.destination" = "Choose Folder…";
 "recovery.running" = "Recovering";
 "recovery.failed" = "Recovery failed";
+"proxy.exclusive_failed" = "Could not lock network settings. System proxy remains off.";
+"proxy.exclusive_lost" = "Exclusive access was lost. System proxy is off. The local core is still running.";
+"proxy.release_unconfirmed" = "The helper did not confirm release. Check the system proxy before reconnecting.";
+"proxy.update_helper" = "Exclusive system proxy and startup port recovery require an updated background service. Sync it in Settings → Network.";

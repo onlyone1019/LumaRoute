@@ -24,6 +24,25 @@ final class HelperClient {
     }
     private lazy var service = SMAppService.daemon(plistName:HelperConstants.plistName)
     private var connection: NSXPCConnection?
+    private var pulseTask: Task<Void,Never>?
+    private var leaseSupported = false
+    private var cancellingLease = false
+
+    // Independent of store.busy and long-running configuration and GEO requests.
+    private func observeLease(_ channel:NSXPCConnection) {
+        pulseTask?.cancel()
+        pulseTask = Task { [weak self,weak channel] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.seconds(2)) } catch { return }
+                guard let self,let channel,self.connection === channel else { return }
+                guard self.leaseSupported else { continue }
+                // Once cancellation starts, retries replace renewal, even while
+                // ordinary UI refresh is busy or disconnected.
+                let action = self.cancellingLease ? "release-proxy" : "lease-pulse"
+                _ = try? await self.send(HelperRequest(action:action),responseTimeout:1)
+            }
+        }
+    }
     private var cachedLocalRecord:LocalServiceInstallation?
     private var cachedLocalStamp:Date?
     private var cachedLocalAccepted = false
@@ -123,7 +142,28 @@ final class HelperClient {
     func openApproval() {
         SMAppService.openSystemSettingsLoginItems()
     }
-    func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil) async throws -> HelperResponse {
+    func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil,onDispatch:(() -> Void)? = nil) async throws -> HelperResponse {
+        let event:StaticString? = switch request.action {
+        case "start": "xpc.start"
+        case "apply-routing": "xpc.applyRouting"
+        case "stop": "xpc.stop"
+        case "system-proxy" where request.systemProxyEnabled == true: "xpc.proxyOn"
+        case "system-proxy": "xpc.proxyOff"
+        case "release-proxy": "xpc.releaseProxy"
+        case "release-network": "xpc.releaseNetwork"
+        case "status" where !leaseSupported: "xpc.capabilities"
+        default: nil
+        }
+        let started = ProcessInfo.processInfo.systemUptime
+        var outcome = LocalDiagnostics.Result.failed
+        if let event { LocalDiagnostics.record(event,.begin) }
+        defer { if let event { LocalDiagnostics.record(event,outcome,since:started) } }
+        var request = request
+        if request.coldStart == true && !PortReclamation.permitsAppLaunch { request.coldStart = false }
+        if request.action == "release-proxy" { cancellingLease = true }
+        if cancellingLease && (request.systemProxyEnabled == true || request.settings?.systemProxy == true) {
+            throw LumaError.message(L10n.t("proxy.release_unconfirmed"))
+        }
         try requireAvailableService()
         guard status == .enabled else { throw LumaError.message(L10n.t("helper.error.install_required")) }
         if connection == nil {
@@ -138,6 +178,13 @@ final class HelperClient {
             }
             new.interruptionHandler = { [weak new] in new?.invalidate() }
             new.resume(); connection = new
+            leaseSupported = false
+            observeLease(new)
+        }
+        let needsLease = request.systemProxyEnabled == true || request.settings?.systemProxy == true || request.coldStart == true
+        if needsLease && !leaseSupported {
+            let capabilities = try await send(HelperRequest(action:"status"))
+            guard capabilities.supportsProxyLease == true,leaseSupported else { throw LumaError.message(L10n.t("proxy.update_helper")) }
         }
         guard let connection else { throw LumaError.message(L10n.t("helper.error.cannot_connect")) }
         let data = try JSONEncoder().encode(request)
@@ -145,6 +192,7 @@ final class HelperClient {
             let gate = TimedReplyGate(continuation)
             let proxy = connection.remoteObjectProxyWithErrorHandler { error in gate.fail(HelperTransportError.connection(error.localizedDescription)) }
             guard let proxy = proxy as? LumaRouteHelperProtocol else { gate.fail(LumaError.message(L10n.t("helper.error.interface_unavailable"))); return }
+            onDispatch?()
             proxy.perform(data) { result in
                 do { gate.finish(try JSONDecoder().decode(HelperResponse.self,from:result)) } catch { gate.fail(error) }
             }
@@ -152,6 +200,20 @@ final class HelperClient {
             gate.armTimeout(timeout) { HelperTransportError.timeout }
         }
         guard response.success else { throw LumaError.message(response.message) }
+        if self.connection === connection {
+            if request.action == "status" { leaseSupported = response.supportsProxyLease == true }
+            if request.action == "stop" || response.confirmedProxyRelease && ["release-proxy","status"].contains(request.action) {
+                cancellingLease = false
+            }
+        }
+        if request.systemProxyEnabled == true && response.exclusiveProxyActive != true {
+            throw LumaError.message(L10n.t("proxy.exclusive_failed"))
+        }
+        if request.settings?.systemProxy == true || request.systemProxyEnabled == true {
+            let confirmation = LocalDiagnostics.proxyConfirmation(action:request.action,exclusive:response.exclusiveProxyActive)
+            LocalDiagnostics.record("proxy.confirmed",confirmation)
+        }
+        outcome = .ok
         return response
     }
     func disconnect() { connection?.invalidate(); connection = nil }

@@ -18,13 +18,21 @@ enum HelperTransportError: Error {
     var requests: [HelperRequest] = []
     var startFailures = 0
     var statusFailures = 0
+    var preflightFailures = 0
     private(set) var disconnectCount = 0
     var running = true
     var enforceOwnership = false
     var ownershipLost = false
+    var exclusiveProxyActive = true
     var statusUnavailable = false
+    var denyRelease = false
     var stopUnavailable = false
-    func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil) async throws -> HelperResponse {
+    func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil,onDispatch:(() -> Void)? = nil) async throws -> HelperResponse {
+        if preflightFailures > 0,request.action == "start" {
+            preflightFailures -= 1
+            throw LumaError.message("fixture not yet ready for dispatch")
+        }
+        onDispatch?()
         calls.append(request.action)
         requests.append(request)
         if request.action == "status" {
@@ -33,6 +41,10 @@ enum HelperTransportError: Error {
                 throw LumaError.message("fixture service is still restoring")
             }
             if statusUnavailable { throw HelperTransportError.connection }
+        }
+        if request.action == "release-proxy" {
+            if denyRelease { throw HelperTransportError.connection }
+            exclusiveProxyActive = false
         }
         if request.action == "stop",stopUnavailable { throw LumaError.message("fixture restore unavailable") }
         if ["start","apply"].contains(request.action) {
@@ -49,7 +61,7 @@ enum HelperTransportError: Error {
         // Encoding the additive field also lets this test run against the old
         // contract, where the decoder ignores it and exposes the regression.
         let response: [String:Any] = ["success":true,"message":"","running":running,
-            "serviceUID":0,"protocolVersion":1,"supportsExtendedRouting":true,"networkOwnershipLost":ownershipLost]
+            "serviceUID":0,"protocolVersion":1,"supportsExtendedRouting":true,"exclusiveProxyActive":exclusiveProxyActive,"networkOwnershipLost":ownershipLost]
         return try JSONDecoder().decode(HelperResponse.self,from:JSONSerialization.data(withJSONObject:response))
     }
     func requireSupportedSigning() throws {}

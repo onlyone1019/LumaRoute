@@ -68,8 +68,23 @@ final class NetworkRecoveryCoordinator {
             }
         }
     }
+    // A lost proxy lease alone does not invalidate the core or its TUN.
+    func handleLeaseLoss(_ app:AppStore,unconfirmed:Bool = false) async {
+        LocalDiagnostics.record("proxy.lease",unconfirmed ? .pending : .lost)
+        let wasBusy = app.busy
+        app.busy = true
+        defer { app.busy = wasBusy }
+        app.monitor.pendingProxyRelease = unconfirmed
+        app.database.settings.systemProxy = false
+        app.lifecycle.pendingTakeover = nil
+        do { try await app.store.saveSettingsAsync(app.database.settings) }
+        catch { app.report(error) }
+        app.report(LumaError.message(unconfirmed ? L10n.t("proxy.release_unconfirmed") : L10n.t("proxy.exclusive_lost")))
+    }
+
     // Both heartbeat and service-refresh callers hold the operation lock.
     func handleRuntimeInterruption(_ app: AppStore, _ error: Error) async {
+        LocalDiagnostics.record("runtime.interruption",.failed,code:(error as NSError).code)
         app.lifecycle.cancelApproval(app)
         let ownershipLost = error is NetworkOwnershipError
         if ownershipLost {
@@ -118,6 +133,7 @@ final class NetworkRecoveryCoordinator {
         app.busy = true
         defer { app.recovery.end(); app.busy = false }
         let starting = reason == .startup
+        LocalDiagnostics.record("recovery",.retry)
         do {
             if app.helperActive {
                 _ = try await app.helper.send(HelperRequest(action:"stop"))
@@ -135,6 +151,7 @@ final class NetworkRecoveryCoordinator {
             try await app.store.saveSettingsAsync(app.database.settings)
             retrySnapshot = nil
             app.recovery.complete()
+            LocalDiagnostics.record("recovery")
             app.notice = applied.warning ?? (starting ? L10n.t("app.notice.startup_recovered") : L10n.t("app.notice.core_recovered"))
             app.appendLog(source:L10n.t("log.source.recovery"),message:starting ? L10n.t("app.log.startup_recovered") : L10n.t("app.log.core_recovered"))
         } catch {
@@ -158,12 +175,14 @@ final class NetworkRecoveryCoordinator {
                 app.appendLog(level:"error",source:L10n.t("log.source.recovery"),message:L10n.t("app.error.local_core_not_stopped"))
             }
             let exhausted = app.recovery.recordFailure(now:Date())
+            LocalDiagnostics.record("recovery",exhausted ? .failed : .pending,code:(error as NSError).code)
             app.appendLog(level:"error",source:L10n.t("log.source.recovery"),message:Redactor.clean(error.localizedDescription))
             if exhausted { app.error = L10n.t("app.error.core_recovery_failed") }
         }
     }
     func prepareForSleep(_ app: AppStore) {
         app.cancelTests()
+        LocalDiagnostics.record("network.sleep")
         self.sleeping = true; self.sleepCycle &+= 1
         self.networkChangeTask?.cancel(); self.networkChangeTask = nil; self.pendingNetworkReset = false
         self.postBusyResumeTask?.cancel(); self.postBusyResumeTask = nil; self.pendingPostBusyNetworkResume = false; self.pendingPostBusyConnectionReset = false
@@ -191,6 +210,7 @@ final class NetworkRecoveryCoordinator {
     }
     func resumeAfterNetworkChange(_ app: AppStore, resetConnections: Bool = false) async {
         guard !app.shuttingDown,app.runner != nil else { return }
+        LocalDiagnostics.record("network.resume",.begin)
         self.sleeping = false; app.recovery.allowImmediateRetry()
         let cycle = self.sleepCycle, revision = app.coordinator.configurationRevision
         if app.busy { self.pendingPostBusyNetworkResume = true; self.pendingPostBusyConnectionReset = self.pendingPostBusyConnectionReset || resetConnections; app.monitor.refreshPending = true; return }

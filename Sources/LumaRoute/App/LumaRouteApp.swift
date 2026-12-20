@@ -140,7 +140,11 @@ final class AppDelegate: NSObject,NSApplicationDelegate {
             Task { @MainActor in
                 self.store?.error = nil
                 await self.store?.shutdown()
+                self.store?.error = nil
                 NSApp.terminate(nil)
+                // A modal sheet can veto termination before AppKit calls the
+                // delegate. SIGTERM has already completed shutdown at this point.
+                exit(EXIT_SUCCESS)
             }
         }
         source.resume()

@@ -1150,3 +1150,7 @@
 "backup.destination" = "選擇資料夾…";
 "recovery.running" = "正在復原";
 "recovery.failed" = "復原失敗";
+"proxy.exclusive_failed" = "無法獨占網路設定，系統代理未開啟。";
+"proxy.exclusive_lost" = "獨占已失效，系統代理已關閉，本機核心仍在執行。";
+"proxy.release_unconfirmed" = "背景服務未確認釋放，請檢查系統代理設定後再連線。";
+"proxy.update_helper" = "系統代理獨占和啟動連接埠清理需要新版背景服務，請在「設定 → 網路」重新同步服務。";

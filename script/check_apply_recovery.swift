@@ -7,6 +7,7 @@ actor CoreRunner {
     let secret: String
     let home: URL
     var running = false
+    var unexpectedExit:Bool { !running }
     var stopCount = 0
     var failure: String?
     private var routingEntered = false
@@ -29,7 +30,8 @@ actor CoreRunner {
         return (yaml,file)
     }
     func validate(file: URL) {}
-    func start(yaml: String,settings: NetworkSettings) throws {
+    func ownsListener(_ port:Int) -> Bool { running }
+    func start(yaml: String,settings: NetworkSettings,reclaim:PortReclamation? = nil) throws {
         if failure == "restart-request" { throw CoreApplyError(recovery:.rolledBack,original:LumaError.message("fixture start failure")) }
         running = true
     }
@@ -49,17 +51,30 @@ actor CoreRunner {
             await withCheckedContinuation { routingRelease = $0 }
         }
     }
-    func updateGeoData(rollback: Bool) {}
+    func updateGeoData(rollback: Bool) async throws {
+        routingEntered = true
+        routingEnterWaiter?.resume(); routingEnterWaiter = nil
+        try await Task.sleep(for:.seconds(15))
+    }
     static func recoverAbandonedProcess(binary: URL,home: URL) async throws {}
 }
 
-final class SystemNetwork {
+typealias SystemNetwork = ManagedNetwork
+final class ManagedNetwork {
+    static func snapshot(_ journal:URL,port:Int) throws {}
+    var exclusive = true
+    func heartbeat() throws {}
+    func recoverProxy() throws { exclusive = false }
     var applyCount = 0
     var restoreCount = 0
     var ownsSettings = true
     var failApply = false
     var failRestoreOnce = false
-    init(journal: URL) {}
+    init(journal: URL) throws {
+        if FileManager.default.fileExists(atPath:journal.path) {
+            throw LumaError.message("fixture corrupt journal")
+        }
+    }
     func verifyOwnership() throws { if !ownsSettings { throw NetworkOwnershipError.lost } }
     func apply(settings: NetworkSettings) throws {
         applyCount += 1
@@ -151,6 +166,7 @@ final class SystemNetwork {
             do { _ = try await controller.execute(HelperRequest(action:"status"),uid:uid) } catch { busyRejected = true }
             guard busyRejected else { fail("concurrent status during apply-routing should report busy") }
             await controller.clientDisconnected(uid:uid)
+            guard network.restoreCount > 0 else { fail("in-flight operation delayed network release") }
             await original.releaseRouting()
             var lateFailed = false
             do { _ = try await inflight.value } catch { lateFailed = true }
@@ -185,6 +201,135 @@ final class SystemNetwork {
             }
             print("PASS retried stop clears pending restore ownership after initial stop failure")
         }
-        print("helper apply recovery suite passed: 12 scenarios")
+        #if HELPER_RECOVERY_TEST
+        do {
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:root.appendingPathComponent("service/users"))
+            await controller.prepareHealthOnly()
+            let session = UUID()
+            var tun = previous
+            tun.systemProxy = false
+            var start = HelperRequest(action:"start",settings:tun,secret:secret)
+            start.clientSession = session
+            _ = try await controller.execute(start,uid:uid)
+            guard let network = await controller.networks[uid],let original = await controller.runners[uid] else { fail("TUN fixture not started") }
+            network.failApply = true
+            var enable = HelperRequest(action:"system-proxy",systemProxyEnabled:true)
+            enable.clientSession = session
+            var rejected = false
+            do { _ = try await controller.execute(enable,uid:uid) } catch { rejected = true }
+            await controller.clientDisconnected(uid:uid,session:UUID())
+            let state = try await controller.execute(HelperRequest(action:"status"),uid:uid)
+            guard rejected,state.supportsProxyLease == true,state.exclusiveProxyActive == false,
+                  await original.running,await controller.appliedSettings[uid] == tun,
+                  await controller.networkOwner == uid else { fail("denied proxy interfered with TUN") }
+            await controller.clientDisconnected(uid:uid,session:session)
+            guard !(await original.running) else { fail("verified client disconnect left core running") }
+            print("PASS denied lease preserves TUN and ignores stale XPC disconnect")
+        }
+        do {
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:root.appendingPathComponent("service/users"))
+            await controller.prepareHealthOnly()
+            var tun = previous
+            tun.systemProxy = false
+            var delayed = HelperRequest(action:"start",settings:tun,secret:secret)
+            let session = UUID()
+            delayed.clientSession = session
+            await controller.clientDisconnected(uid:uid,session:session)
+            do {
+                _ = try await controller.execute(delayed,uid:uid,connected:{ false })
+                fail("late start from invalidated session accepted")
+            } catch is CancellationError {}
+            guard await controller.runners[uid] == nil else { fail("late TUN started") }
+            print("PASS disconnect before first request prevents late TUN startup")
+        }
+        do {
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:root.appendingPathComponent("service/users"))
+            await controller.prepareHealthOnly()
+            _ = try await controller.execute(HelperRequest(action:"start",settings:previous,secret:secret),uid:uid)
+            guard let runner = await controller.runners[uid],let network = await controller.networks[uid] else { fail("missing busy fixture") }
+            await runner.setFailure("routing-late-success")
+            let op = Task { try await controller.execute(HelperRequest(action:"apply-routing",settings:previous,secret:secret),uid:uid) }
+            await runner.waitUntilRoutingEntered()
+            _ = await runner.stop()
+            await controller.watchdog()
+            guard network.restoreCount > 0 else { fail("core crash kept proxy locked during busy operation") }
+            await runner.releaseRouting()
+            do { _ = try await op.value; fail("late operation accepted after crash") } catch {}
+            print("PASS busy operation does not mask core crash")
+        }
+        do {
+            let users = root.appendingPathComponent("service/users")
+            let directory = users.appendingPathComponent(String(uid))
+            let journal = directory.appendingPathComponent("network-journal.plist")
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:users)
+            try Data("invalid".utf8).write(to:journal)
+            await controller.recoverStartup()
+            await controller.watchdog()
+            guard await controller.pendingRestores.contains(uid),await controller.networkOwner == uid else {
+                fail("missing recovery instance discarded a pending journal")
+            }
+            try FileManager.default.removeItem(at:journal)
+            await controller.watchdog()
+            guard await controller.pendingRestores.isEmpty,await controller.networks[uid]?.restoreCount == 1 else {
+                fail("journal retry never reached restored network")
+            }
+            print("PASS corrupt journal remains pending until recovery instance rebuilt")
+        }
+        do {
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:root.appendingPathComponent("service/users"))
+            await controller.prepareHealthOnly()
+            var tun = previous
+            tun.systemProxy = false
+            _ = try await controller.execute(HelperRequest(action:"start",settings:tun,secret:secret),uid:uid)
+            guard let runner = await controller.runners[uid],let network = await controller.networks[uid] else { fail("missing GEO fixture") }
+            let op = Task { try await controller.execute(HelperRequest(action:"geo-update"),uid:uid) }
+            await runner.waitUntilRoutingEntered()
+            let before = ProcessInfo.processInfo.systemUptime
+            await controller.clientDisconnected(uid:uid)
+            guard network.restoreCount > 0 else { fail("TUN DNS still configured after GUI death") }
+            do { _ = try await op.value; fail("GEO restarted after disconnect") } catch {}
+            guard ProcessInfo.processInfo.systemUptime-before < 3,!(await runner.running) else {
+                fail("GEO cancellation failed to release TUN promptly")
+            }
+            print("PASS GUI death cancels GEO download and releases TUN without proxy")
+        }
+        do {
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:root.appendingPathComponent("service/users"))
+            await controller.prepareHealthOnly()
+            let start = HelperRequest(action:"start",settings:previous,secret:secret)
+            _ = try await controller.execute(start,uid:uid)
+            guard let runner = await controller.runners[uid],let network = await controller.networks[uid] else { fail("missing shutdown fixture") }
+            let restores = network.restoreCount
+            await controller.shutdown()
+            guard network.restoreCount > restores,!(await runner.running),
+                  await controller.networkOwner == nil,await controller.pendingRestores.isEmpty else {
+                fail("shutdown returned before network and core cleanup")
+            }
+            do { _ = try await controller.execute(start,uid:uid); fail("restart accepted after shutdown") } catch {}
+            print("PASS helper shutdown restores network, stops core and rejects restart")
+        }
+        do {
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:root.appendingPathComponent("service/users"))
+            await controller.prepareHealthOnly()
+            _ = try await controller.execute(HelperRequest(action:"start",settings:previous,secret:secret),uid:uid)
+            guard let runner = await controller.runners[uid],let network = await controller.networks[uid] else { fail("missing routing fixture") }
+            let routing = HelperRequest(action:"apply-routing",settings:previous,secret:secret)
+            let applies = network.applyCount, restores = network.restoreCount, stops = await runner.stopCount
+            let active = try await controller.execute(routing,uid:uid)
+            guard active.running,active.exclusiveProxyActive == true else { fail("routing reply omitted active lease") }
+            await runner.setFailure("routing-late-success")
+            let pending = Task { try await controller.execute(routing,uid:uid) }
+            await runner.waitUntilRoutingEntered()
+            network.exclusive = false
+            await runner.releaseRouting()
+            let lost = try await pending.value
+            guard lost.running,lost.exclusiveProxyActive == false else { fail("routing reply missed lease loss during reload") }
+            guard network.applyCount == applies,network.restoreCount == restores,await runner.stopCount == stops else {
+                fail("routing status changed network or stopped core")
+            }
+            print("PASS routing reports live lease state after reload without reapplying network settings")
+        }
+        print("helper apply recovery suite passed: 19 scenarios")
+        #endif
     }
 }

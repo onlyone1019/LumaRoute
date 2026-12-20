@@ -30,6 +30,14 @@ final class ClientVerifier {
     }
 }
 final class ClientHandler: NSObject, LumaRouteHelperProtocol, Sendable {
+    final class Lifetime: @unchecked Sendable {
+        private let lock = NSLock()
+        private var connected = true
+        func invalidate() { lock.withLock { connected = false } }
+        var valid:Bool { lock.withLock { connected } }
+    }
+    let lifetime = Lifetime()
+    let session = UUID()
     let uid: uid_t
     let controller: HelperController
     let healthOnly:Bool
@@ -39,9 +47,11 @@ final class ClientHandler: NSObject, LumaRouteHelperProtocol, Sendable {
         Task {
             let response: HelperResponse
             do {
-                let value = try JSONDecoder().decode(HelperRequest.self,from:request)
+                var value = try JSONDecoder().decode(HelperRequest.self,from:request)
+                value.clientSession = session
                 guard !healthOnly || value.action == "status" else { throw LumaError.message("本机服务正在进行启动验证，暂未启用网络接管") }
-                response = try await controller.execute(value,uid:uid)
+                if value.action == "release-network" { lifetime.invalidate() }
+                response = try await controller.execute(value,uid:uid,connected:{ [lifetime] in lifetime.valid })
             }
             catch { response = HelperResponse(success:false,message:Redactor.clean(error.localizedDescription)) }
             reply((try? JSONEncoder().encode(response)) ?? Data())
@@ -57,15 +67,28 @@ final class ListenerDelegate: NSObject, NSXPCListenerDelegate {
         guard verifier.accepts(connection) else { return false }
         let uid = connection.effectiveUserIdentifier
         connection.exportedInterface = NSXPCInterface(with:LumaRouteHelperProtocol.self)
-        connection.exportedObject = ClientHandler(uid:uid,controller:controller,healthOnly:healthOnly)
-        connection.invalidationHandler = { [controller] in Task { await controller.clientDisconnected(uid:uid) } }
+        let handler = ClientHandler(uid:uid,controller:controller,healthOnly:healthOnly)
+        connection.exportedObject = handler
+        connection.invalidationHandler = { [controller,session = handler.session,lifetime = handler.lifetime] in
+            lifetime.invalidate()
+            Task { await controller.clientDisconnected(uid:uid,session:session) }
+        }
         connection.resume()
         return true
     }
 }
 do {
     guard geteuid() == 0 else { throw LumaError.message("后台服务需要 launchd 管理员授权") }
+    signal(SIGPIPE,SIG_IGN)
     let app = try containingApp()
+    if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--proxy-lease" {
+        let journal = URL(fileURLWithPath:CommandLine.arguments[2])
+        guard journal.lastPathComponent == "network-journal.plist",
+              journal.deletingLastPathComponent().deletingLastPathComponent().path == "/Library/Application Support/LumaRoute/users",
+              journal.resolvingSymlinksInPath().path == journal.path else { exit(1) }
+        try ManagedNetwork.withJournal(journal) { try ProxyLease.run(network:$0) }
+        exit(0)
+    }
     // The administrator installer invokes the staged, verified helper only
     // after stopping the old job. This never exposes a new XPC action.
     if CommandLine.arguments.contains("--restore-network-for-maintenance") {
@@ -89,17 +112,31 @@ do {
     let listener = NSXPCListener(machServiceName:local ? HelperConstants.localServiceID:HelperConstants.serviceID)
     listener.delegate = delegate
     signal(SIGTERM,SIG_IGN)
-    let termination = DispatchSource.makeSignalSource(signal:SIGTERM,queue:.global())
-    termination.setEventHandler { listener.invalidate(); Task { await delegate.controller.shutdown(); exit(0) } }
-    termination.resume()
-    Task {
+    // Swift 6 isolates this top-level handler to MainActor, including listener teardown.
+    let termination = DispatchSource.makeSignalSource(signal:SIGTERM,queue:.main)
+    let watchdog = Task {
         if delegate.healthOnly { await delegate.controller.prepareHealthOnly() }
         else { await delegate.controller.recoverStartup() }
         while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds:2_000_000_000)
+            do { try await Task.sleep(nanoseconds:2_000_000_000) }
+            catch { return }
             await delegate.controller.watchdog()
         }
     }
+    termination.setEventHandler {
+        // Ignore repeated SIGTERM while asynchronous network cleanup is in progress.
+        termination.cancel()
+        watchdog.cancel()
+        let start = ProcessInfo.processInfo.systemUptime
+        LocalDiagnostics.record("helper.sigterm",.begin)
+        listener.invalidate()
+        Task {
+            await delegate.controller.shutdown()
+            LocalDiagnostics.record("helper.sigterm",since:start)
+            exit(0)
+        }
+    }
+    termination.resume()
     listener.resume()
     RunLoop.main.run()
 } catch {

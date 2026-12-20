@@ -30,7 +30,7 @@ actor CoreRunner {
         enteredValidation = true
         if phase == "validation" { try await Task.sleep(nanoseconds:delay); throw LumaError.message("fixture validation rejected") }
     }
-    func apply(yaml: String,settings: NetworkSettings) async throws {
+    func apply(yaml: String,settings: NetworkSettings,reclaim:PortReclamation? = nil) async throws {
         enteredApply = true
         try await Task.sleep(nanoseconds:delay)
         if phase != "success" { throw CoreApplyError(recovery:.rolledBack,original:LumaError.message("fixture reload rejected")) }
@@ -59,9 +59,12 @@ enum HelperTransportError: Error {}
     func register(networkReady: Bool = false) async throws {}
     func unregister() async throws {}
     func disconnect() {}
-    func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil) async throws -> HelperResponse {
+    func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil,onDispatch:(() -> Void)? = nil) async throws -> HelperResponse {
+        onDispatch?()
         if request.action == "apply" { throw LumaError.message("fixture helper rejected candidate; old core retained") }
-        return HelperResponse(success:true,running:true,serviceUID:0,protocolVersion:1,supportsExtendedRouting:true)
+        var reply = HelperResponse(success:true,running:true,serviceUID:0,protocolVersion:1,supportsExtendedRouting:true)
+        reply.exclusiveProxyActive = true
+        return reply
     }
 }
 

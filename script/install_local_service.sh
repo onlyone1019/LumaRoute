@@ -45,17 +45,23 @@ if [ -e "$SERVICE_ROOT/installation.plist" ]; then
   fi
 fi
 require_network_restored() {
+  local lease="/Library/Application Support/LumaRoute/users/$SUDO_UID/network-lease.lock"
+  if [ -e "$lease" ]; then
+    check_owned "$lease" || return 1
+    # Keep the existing inode and never wait for a running lease.
+    if ! /usr/bin/lockf -kns -t 0 "$lease" /usr/bin/true; then
+      echo '系统代理独占进程尚未退出或无法检查锁，保留原服务。' >&2
+      return 1
+    fi
+  fi
   if [ -n "$JOURNAL" ] && [ -e "$JOURNAL" ]; then
-    check_owned "$JOURNAL"
-    /usr/bin/python3 - "$JOURNAL" <<'PY'
-import plistlib,sys
-with open(sys.argv[1],'rb') as f:
-    records=plistlib.load(f)
-    if not isinstance(records,dict) or any(not isinstance(v,dict) for v in records.values()):
-        sys.exit('网络恢复记录无效，已保留原服务。')
-    if records:
-        sys.exit('原服务尚未完成网络恢复，已保留原安装，请稍后重试。')
-PY
+    check_owned "$JOURNAL" || return 1
+    # Only an empty dictionary is safe. A clean Mac need not have Python.
+    local records
+    if ! records=$(/usr/bin/plutil -convert json -o - "$JOURNAL") || [ "$records" != '{}' ]; then
+      echo '原服务尚未完成网络恢复或恢复记录无效，已保留原服务。' >&2
+      return 1
+    fi
   fi
 }
 # Only migrate jobs that belong to this root-owned installation. A managed

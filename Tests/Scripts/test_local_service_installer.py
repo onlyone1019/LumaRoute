@@ -245,6 +245,18 @@ if os.environ.get('RESTORE_ON_MAINTENANCE'):
         self.assertIn(LOCAL, json.loads(self.state.read_text()))
         self.assertTrue(plistlib.loads(journal.read_bytes()))
 
+    def test_lease_blocks_uninstall_even_if_journal_is_empty(self):
+        import fcntl
+        self.existing(LOCAL)
+        lease = self.service.parent / 'users/501/network-lease.lock'
+        lease.parent.mkdir(parents=True, exist_ok=True)
+        with lease.open('w') as locked:
+            fcntl.flock(locked, fcntl.LOCK_EX)
+            result = self.run_installer('--remove')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('独占进程', result.stderr)
+            self.assertFalse(self.events.exists())
+
     def test_active_journal_blocks_uninstall_before_stopping_jobs(self):
         self.existing(LOCAL)
         journal = self.service.parent / 'users/501/network-journal.plist'
@@ -254,6 +266,23 @@ if os.environ.get('RESTORE_ON_MAINTENANCE'):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.events.exists())
         self.assertTrue((self.service / 'LumaRoute.app/old').exists())
+
+    def test_uninstall_accepts_only_empty_dictionary_and_preserves_lease_inode(self):
+        self.existing(LOCAL)
+        journal = self.service.parent / 'users/501/network-journal.plist'
+        journal.parent.mkdir(parents=True)
+        lease = journal.with_name('network-lease.lock')
+        lease.touch()
+        inode = lease.stat().st_ino
+        for invalid in (b'not a plist', plistlib.dumps([]), plistlib.dumps({'bad': 3})):
+            journal.write_bytes(invalid)
+            result = self.run_installer('--remove')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(LOCAL, json.loads(self.state.read_text()))
+        journal.write_bytes(plistlib.dumps({}, fmt=plistlib.FMT_BINARY))
+        result = self.run_installer('--remove')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(lease.stat().st_ino, inode)
 
     def test_uninstall_removes_both_owned_service_plists(self):
         self.existing()

@@ -10,7 +10,8 @@ enum L10n {
     var error:String?
     var relaunchApp: (() -> Void)?
     func setMainWindowVisible(_ visible:Bool) {}
-    func shutdown() async {}
+    var didShutdown: (() -> Void)?
+    func shutdown() async { didShutdown?() }
     func prepareAppUpdateRestart() async throws {}
     func report(_ error:Error,source:String) {}
     func prepareForSleep() {}
@@ -66,6 +67,11 @@ enum L10n {
         production.applicationWillFinishLaunching(notification)
         check(NSApp.activationPolicy() == .regular,"will-finish-launching keeps the Dock eligible")
     }
+    // Some AppKit versions allow termination with an attached NSAlert. Model
+    // the same veto on those versions so the fallback is exercised consistently.
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        CommandLine.arguments.contains("--terminate-with-sheet") ? .terminateCancel : .terminateNow
+    }
     func applicationDidFinishLaunching(_ notification:Notification) {
         production.applicationDidFinishLaunching(notification)
         production.configure(store:store,openMainWindow:{ [weak self] in
@@ -73,6 +79,18 @@ enum L10n {
         })
         Task { @MainActor in
             await settle()
+            if CommandLine.arguments.contains("--terminate-with-sheet") {
+                let window = makeWindow()
+                window.makeKeyAndOrderFront(nil)
+                let alert = NSAlert()
+                alert.messageText = "Termination test"
+                alert.beginSheetModal(for:window,completionHandler:nil)
+                await settle()
+                guard window.attachedSheet != nil else { exit(2) }
+                store.didShutdown = { print("shutdown completed") }
+                kill(getpid(),SIGTERM)
+                return
+            }
             check(NSApp.activationPolicy() == .regular,"delayed first scene does not hide the Dock")
             let first=makeWindow()
             await settle()

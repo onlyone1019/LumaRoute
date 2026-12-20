@@ -5,6 +5,16 @@ import LumaRouteCore
 final class RuntimeMonitor {
     var streamGeneration = UUID()
     var healthFailures = 0
+    var leaseUnconfirmedSince: TimeInterval?
+    var pendingProxyRelease = false
+
+    func checkLease(_ app:AppStore,status:HelperResponse) async -> Bool {
+        if status.confirmedProxyRelease { pendingProxyRelease = false }
+        guard app.helperActive,status.running,app.lifecycle.pendingTakeover == nil,
+              app.database.settings.systemProxy,status.exclusiveProxyActive != true else { return false }
+        await app.network.handleLeaseLoss(app,unconfirmed:!status.confirmedProxyRelease)
+        return true
+    }
     var refreshing = false
     var refreshPending = false
     var forceRefreshPending = false
@@ -75,12 +85,35 @@ final class RuntimeMonitor {
             catch { versionError = error }
             guard app.canPublishRefresh(revision:revision,cycle:cycle) else { return }
             var confirmedStopped = false
+            if !app.helperActive || !app.database.settings.systemProxy { leaseUnconfirmedSince = nil }
             if app.helperActive {
                 if let status = try? await app.helper.send(HelperRequest(action:"status"),responseTimeout:3) {
                     guard app.canPublishRefresh(revision:revision,cycle:cycle) else { return }
+                    leaseUnconfirmedSince = nil
                     if status.networkOwnershipLost == true { throw NetworkOwnershipError.lost }
+                    if await checkLease(app,status:status) { return }
                     app.updateServiceSnapshot(running:status.running,canRollbackGeo:status.canRollbackGeo ?? false)
                     confirmedStopped = !status.running
+                } else if app.database.settings.systemProxy, app.canPublishRefresh(revision:revision,cycle:cycle) {
+                    let uptime = ProcessInfo.processInfo.systemUptime
+                    if let since = leaseUnconfirmedSince,uptime - since >= 10 {
+                        leaseUnconfirmedSince = nil
+                        app.busy = true
+                        defer { app.busy = false }
+                        let reply = try? await app.helper.send(HelperRequest(action:"release-proxy"),responseTimeout:3)
+                        await app.network.handleLeaseLoss(app,unconfirmed:reply?.confirmedProxyRelease != true)
+                        return
+                    }
+                    if leaseUnconfirmedSince == nil { leaseUnconfirmedSince = uptime }
+                }
+                if pendingProxyRelease,app.canPublishRefresh(revision:revision,cycle:cycle) {
+                    if app.database.settings.systemProxy { pendingProxyRelease = false }
+                    else {
+                        app.busy = true
+                        defer { app.busy = false }
+                        let reply = try? await app.helper.send(HelperRequest(action:"release-proxy"),responseTimeout:3)
+                        pendingProxyRelease = reply?.confirmedProxyRelease != true
+                    }
                 }
             } else if let runner = app.runner,versionError != nil { confirmedStopped = !(await runner.running) }
             guard app.canPublishRefresh(revision:revision,cycle:cycle) else { return }

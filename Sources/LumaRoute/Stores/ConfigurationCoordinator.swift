@@ -149,7 +149,7 @@ final class ConfigurationCoordinator {
         if let selectionSnapshot { selections = selectionSnapshot }
         else if app.coreReady && keepSelection { selections = GroupSelection.capture(liveProxies) }
         else { selections = [] }
-        let proposed = settings ?? state.settings
+        var proposed = settings ?? state.settings
         let content: String?
         if replay || source != nil { content = source } else { content = try await app.activeSource(profileID,configuration:state,nodeSourceOperationID:nodeSourceOperationID) }
         let customRules = rules ?? targetProfile?.composition?.customRules ?? state.customRules
@@ -197,6 +197,7 @@ final class ConfigurationCoordinator {
         // from rebinding even after the old process has exited.
         let serviceBackend = app.helper.localInstallation.map { !$0.healthOnly } ?? (app.helper.status == .enabled)
         let needsHelper = proposed.tun || proposed.systemProxy || app.helperActive || serviceBackend
+        let coldStart = app.lifecycle.coldStartPending && !replay
         if needsHelper {
             try app.helper.requireSupportedSigning()
             guard app.helper.status == .enabled else { throw LumaError.message(L10n.t("app.error.install_service_for_network")) }
@@ -206,7 +207,11 @@ final class ConfigurationCoordinator {
             let version = try app.coreUpdates.activationVersion()
             let result: HelperResponse
             do {
-                result = try await app.helper.send(HelperRequest(action:app.helperActive ? "apply":"start",source:content,rules:customRules,settings:proposed,secret:app.secret,strategies:groupStrategies,coreVersion:version,selections:selections,ruleSubscriptions:ruleSnapshots))
+                var command = HelperRequest(action:app.helperActive ? "apply":"start",source:content,rules:customRules,settings:proposed,secret:app.secret,strategies:groupStrategies,coreVersion:version,selections:selections,ruleSubscriptions:ruleSnapshots)
+                command.coldStart = coldStart && command.action == "start"
+                result = try await app.helper.send(command,onDispatch:{
+                    if coldStart { app.lifecycle.coldStartPending = false }
+                })
             } catch {
                 if !(error is HelperTransportError), app.helperActive,
                    let status = try? await app.helper.send(HelperRequest(action:"status"),responseTimeout:3),
@@ -218,10 +223,18 @@ final class ConfigurationCoordinator {
             app.helperActive = true; app.serviceRunning = result.running
             guard result.running else { throw LumaError.message(L10n.t("app.error.helper_core_not_running")) }
             if !replay { activated = true }
+            if proposed.systemProxy && result.exclusiveProxyActive != true {
+                let message = L10n.t("proxy.exclusive_failed") + " " + result.message
+                guard !request.waitsForCommit,!replay else { throw LumaError.message(message) }
+                proposed.systemProxy = false
+                app.report(LumaError.message(message))
+                try await app.store.saveSettingsAsync(proposed)
+            }
         } else {
             if !replay { touched = true }
             if app.helperActive { _ = try await app.helper.send(HelperRequest(action:"stop")); app.helperActive = false; app.serviceRunning = false }
-            try await app.runner.apply(yaml:yaml,settings:proposed)
+            app.lifecycle.coldStartPending = false
+            try await app.runner.apply(yaml:yaml,settings:proposed,reclaim:coldStart ? PortReclamation.local:nil)
             if !replay { activated = true }
             try await GroupSelection.restore(selections,api:MihomoAPI(port:proposed.controllerPort,secret:app.secret))
         }

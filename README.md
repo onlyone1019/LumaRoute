@@ -51,6 +51,7 @@ https://github.com/user-attachments/assets/f9bd776f-babb-499d-baac-8aabd4fc7983
 | **Rule Subscriptions** | Built-in support for 13 [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules) rule sets; configurable target group, precedence, and refresh interval; preserves cached rules on failure |
 | **Custom Rules** | Domain, domain suffix, keyword, IPv4/IPv6 CIDR, `GEOIP`, and `GEOSITE`; reordering, undo, and transactional apply |
 | **Quick & App Routing** | Create rules directly from right-clicking live connections or selecting an app by process name / full path; connection details show matched rule, source subscription, and active node |
+| **[Service Checks](docs/guides/service-checks.md)** | Run anonymous checks for 16 services over the current route or compare selected nodes and chains. Filter by service or status and retry individual checks. |
 | **Network Diagnostics** | Inspect controller API, proxy port, system proxy, TUN status, DNS, and real outbound connectivity; cancellable and read-only |
 | **Update Diffs** | Highlight added/removed nodes and groups, parameter changes, and warn when a previously selected node disappears |
 | **System Proxy & TUN** | Independent toggles; configurable stack, routing, DNS, MTU, IPv6, and LAN bypass |
@@ -92,7 +93,7 @@ Screenshots below are captured from the running app using demo data (both Englis
 
 ## Download
 
-**Current Stable Release: [v0.2.2 · Build 73](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.2.2)** · macOS 14+ · Apple Silicon / Intel
+**Current Stable Release: [v0.2.3 · Build 74](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.2.3)** · macOS 14+ · Apple Silicon / Intel
 
 > **Free the mixed port before opening the app.** A cold launch can forcibly stop other services on that port even with Connect on Launch off. Unsaved work may be lost. New installations use port 19790 by default. Upgrades keep your configured port. Turn off System Proxy before changing DNS or IP settings to avoid blocking writes.
 
@@ -100,11 +101,11 @@ Screenshots below are captured from the running app using demo data (both Englis
 
 | Artifact | Installation |
 | --- | --- |
-| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
-| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
-| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/SHA256SUMS.txt) | Verify download integrity |
+| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
+| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
+| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/SHA256SUMS.txt) | Verify download integrity |
 
 Or install via [Homebrew](https://github.com/onlyone1019/homebrew-tap):
 
@@ -118,7 +119,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 
 ### Recent Highlights
 
-- **0.2.2** holds the macOS network preferences lock while System Proxy is on, improves recovery on exit, and fixes a helper shutdown crash and false warnings after routing rule changes.
+- **0.2.3** adds on-demand checks for 16 services. Compare nodes and proxy chains without switching your active route.
 - **0.2.1** updates Mihomo and the node decoder to v1.19.35 for more reliable UDP routing in TUN mode and better Hysteria2 link imports.
 - **0.2.0** adds password-protected backups and improves recovery when a configuration change fails to save.
 - **0.1.40**: Coordinates connection recovery after waking or switching networks, preserves settings when recovery is cancelled, and hardens background-service timeouts and log redaction.
@@ -142,14 +143,14 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 - **0.1.22**: Added direct pasting of `socks5h://` and `socks5://` links as local nodes usable as chain landing exits.
 - **0.1.8**: Integrated Sparkle in-app updates (manual check, signature verification, automatic install & restart). See [In-App Updates Guide (zh-CN)](docs/guides/app-updates.md).
 
-> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. The Intel build was cross-compiled and checked on Apple Silicon. It has yet to be tested on an Intel Mac. Full details in [v0.2.2 Release Notes](docs/releases/v0.2.2.md).
+> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. The Intel build was cross-compiled and checked on Apple Silicon. It has yet to be tested on an Intel Mac. Full details in [v0.2.3 Release Notes](docs/releases/v0.2.3.md).
 
 ## Build from Source
 
 ### Prerequisites
 
 - **Runtime**: macOS 14 or later (source build host must meet the required Xcode 27 OS requirement).
-- **Full Xcode 27 toolchain** with **macOS 27.0 or 27.2 SDK** (including SwiftUI macro plugins). All targets (`LumaRoute`, `LumaRouteCore`, `LumaRouteHelper`, `LumaRouteCLI`, and tests) compile in **Swift 6 language mode** while targeting macOS 14.0+.
+- **Full Xcode 27 toolchain** with **macOS 27.0, 27.2 or 27.3 SDK** (including SwiftUI macro plugins). All targets (`LumaRoute`, `LumaRouteCore`, `LumaRouteHelper`, `LumaRouteCLI`, and tests) compile in **Swift 6 language mode** while targeting macOS 14.0+.
 - **Python 3** for fetching/verifying the pinned Mihomo core and orchestrating offline GEO data rebuilds.
 - **Go 1.26.5 or later** for building the offline node-source decoder (`LumaRouteNodeSource`) and rebuilding GEO data. Prebuilt app users do not need Go.
 - Internet access is needed on the first build to fetch Swift/Go dependencies, the pinned Mihomo core, and separately distributed GEO assets.
@@ -194,7 +195,7 @@ LUMAROUTE_ARCH=x86_64 ./script/build_and_run.sh --build-only
 <details>
   <summary>Advanced Build Options</summary>
 
-Pin a specific supported macOS SDK (`27.0` or `27.2`):
+Pin a specific supported macOS SDK (`27.0`, `27.2` or `27.3`):
 
 ```sh
 LUMAROUTE_SDK="/path/to/MacOSX27.2.sdk" ./script/build_and_run.sh --build-only

@@ -12,6 +12,8 @@ import json
 import plistlib
 import select
 import socket
+import socketserver
+import struct
 import subprocess
 import threading
 
@@ -85,6 +87,24 @@ def unused_port():
         return sock.getsockname()[1]
 
 
+class NodeResolver(socketserver.BaseRequestHandler):
+    """Answer only the private upstream host. No external DNS forwarding."""
+    def handle(self):
+        data, sock = self.request
+        name = b'\x03hop\x06policy\x04test\0'
+        if data[12:12+len(name)].lower() != name or len(data) < 16+len(name):
+            return
+        question = data[12:16+len(name)]
+        answer = question[-4:] == b'\0\1\0\1'
+        header = data[:2] + struct.pack('!5H', 0x8180, 1, int(answer), 0, 0)
+        value = b'\xc0\x0c' + struct.pack('!HHIH', 1, 1, 30, 4) + socket.inet_aton('127.0.0.1')
+        events.append('dns:hop.policy.test')
+        sock.sendto(header + question + (value if answer else b''), self.client_address)
+
+
+resolver = socketserver.UDPServer(('127.0.0.1', 0), NodeResolver)
+servers.append(resolver)
+threading.Thread(target=resolver.serve_forever, daemon=True).start()
 origin = serve('origin')
 landing = serve('landing')
 upstream = serve('upstream')
@@ -112,7 +132,7 @@ command = ['xcrun', 'swiftc', '-parse-as-library', '-swift-version', '6',
 subprocess.run(command + list(map(str, files + objects)) + ['-o', str(executable)], cwd=ROOT, check=True)
 subprocess.run(['codesign', '--force', '--sign', '-', str(bundle)], check=True)
 launch = [str(executable), str(WORK / ('ui-store' if args.ui else 'store')), str(ROOT / 'Resources/Core/mihomo-arm64'),
-          str(upstream), str(landing), str(origin), str(unused_port()), str(unused_port())]
+          str(upstream), str(landing), str(origin), str(unused_port()), str(unused_port()), str(resolver.server_address[1])]
 try:
     if args.ui:
         # A real bundle is launched through Launch Services for native UI review.

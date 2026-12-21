@@ -36,6 +36,7 @@ struct NetworkDiagnosticsSheet: View {
             HStack {
                 if !checks.isEmpty { Text(L10n.f("diag.sheet.counts", checks.filter { $0.state == .failed }.count, checks.filter { $0.state == .warning }.count)).font(.system(size:12)).foregroundStyle(.secondary) }
                 Spacer()
+                Button(L10n.t("check.title")) { cancel(); dismiss(); store.openServiceChecks() }
                 Button(L10n.t("action.close")) { cancel(); dismiss() }.keyboardShortcut(.cancelAction)
                 if running { Button(L10n.t("diag.sheet.cancel_check")) { cancel() } }
                 else { Button(checks.isEmpty ? L10n.t("diag.sheet.start") : L10n.t("diag.sheet.rerun"),action:start).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction) }

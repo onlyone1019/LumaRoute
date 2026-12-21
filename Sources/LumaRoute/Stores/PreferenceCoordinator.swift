@@ -9,6 +9,7 @@ final class PreferenceCoordinator {
 
     func setMode(_ app: AppStore, _ mode: RouteMode) {
         app.perform(L10n.t("busy.switching_mode")) {
+            app.serviceChecks.invalidate()
             let previous = app.database
             do {
                 try await app.api.patch(["mode":mode.rawValue])
@@ -97,6 +98,7 @@ final class PreferenceCoordinator {
 
     func changeChoice(_ app: AppStore, group: String, node: String?) async throws {
         app.coordinator.configurationRevision = UUID()
+        app.serviceChecks.changingChoice(revision:app.coordinator.configurationRevision)
         let client = app.api
         let live = try await client.proxies()
         guard let old = GroupSelection.capture(live).first(where:{ $0.group == group }) else {
@@ -119,6 +121,7 @@ final class PreferenceCoordinator {
             app.coordinator.rememberSelections(updated)
             app.database.savedChoices[key] = value
             app.proxies = updated
+            app.serviceChecks.routesChanged(updated,providers:app.monitor.cachedProviders)
         } catch {
             let original = error
             do {
@@ -129,6 +132,7 @@ final class PreferenceCoordinator {
                 }) else { throw LumaError.message(L10n.t("recovery.selection")) }
                 app.coordinator.rememberSelections(restored)
                 app.proxies = restored
+                app.serviceChecks.routesChanged(restored,providers:app.monitor.cachedProviders)
             } catch { throw await app.coordinator.unknown(app, original:original, rollback:error) }
             throw original
         }

@@ -11,6 +11,7 @@ final class ConfigurationCoordinator {
     // Only the active inputs and the current operation's undo point are retained.
     // Neither contains a database handle or depends on provider downloads.
     private var active: ConfigurationRequest?
+    var probeSource: String? { active?.source }
     private var undo: ConfigurationRequest?
     private var pending: (metadata:ConfigurationMetadata, composition:Bool)?
     var awaitingCommit: Bool { pending != nil }
@@ -58,7 +59,7 @@ final class ConfigurationCoordinator {
         let failure = CoreApplyError(recovery:.stateUnknown,original:original,rollback:rollback)
         configurationRevision = UUID()
         app.coreReady = false
-        app.cancelTests()
+        app.cancelAllChecks()
         app.proxies = [:]; app.connections = []; app.liveRules = []
         app.groupOrder = []; app.ruleTargetGroups = []; app.runtime.nodeEndpoints = [:]
         app.compositionNodeIDs = [:]; app.compositionMissingChains = []
@@ -89,6 +90,7 @@ final class ConfigurationCoordinator {
         let revision = UUID()
         guard !applying else { throw CancellationError() }
         configurationRevision = revision
+        app.serviceChecks.invalidate()
         finishCommit()
         do {
             return try await install(app, request, replay:false)
@@ -130,7 +132,7 @@ final class ConfigurationCoordinator {
         }
         app.monitor.cachedProviders = [:]; app.monitor.connectionProcessCache.removeAll()
         app.monitor.lastNodeRefresh = .distantPast; app.monitor.lastProviderRefresh = .distantPast; app.monitor.lastRuleRefresh = .distantPast
-        app.cancelTests(); app.nodeErrors = [:]; app.testProgress = 0; app.testTotal = 0
+        app.cancelAllChecks(); app.nodeErrors = [:]; app.testProgress = 0; app.testTotal = 0
         var state = configuration ?? app.database
         if let settings { state.settings = settings }
         let targetProfile = state.profiles.first { $0.id == (profileID ?? state.activeProfileID) }
@@ -338,6 +340,7 @@ final class ConfigurationCoordinator {
         try Task.checkCancellation()
         guard !app.shuttingDown,revision == self.configurationRevision,state.activeProfileID == app.database.activeProfileID else { throw CancellationError() }
         self.configurationRevision = UUID()
+        app.serviceChecks.invalidate()
         if app.helperActive {
             try await app.requireExtendedHelperIfNeeded(isComposition:profile?.composition != nil,rules:effectiveRules,ruleSubscriptions:snapshots)
             do {

@@ -133,6 +133,9 @@ struct ProxyChainsView: View {
                     Text(missing ? L10n.t("chain.missing_hint") : L10n.f("chain.outbound_label", L10n.displayGroupName(chain.groupName)))
                         .font(.system(size:12)).foregroundStyle(missing ? Color.orange:Color.secondary)
                     Spacer()
+                    if chain.enabled,!missing,let node = store.proxies[chain.groupName],ProbeTarget.candidate(node,chains:[chain]) != nil {
+                        Button(L10n.t("check.title")) { store.openServiceChecks(node) }.disabled(!store.coreReady || store.serviceChecks.running)
+                    }
                     Button(L10n.t("chain.configure_rules")) { store.page = .rules }.disabled(!chain.enabled)
                 }
             }

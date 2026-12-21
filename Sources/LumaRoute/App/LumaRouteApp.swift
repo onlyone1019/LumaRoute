@@ -161,6 +161,7 @@ final class AppDelegate: NSObject,NSApplicationDelegate {
     @objc private func mainWindowWillClose(_ notification:Notification) {
         guard let window = notification.object as? NSWindow, mainWindows.contains(window), !terminating else { return }
         openMainWindows.remove(window)
+        if openMainWindows.allObjects.isEmpty { store?.serviceChecks.cancel() }
         presentationPending = false
         scheduleVisibilityUpdate()
     }

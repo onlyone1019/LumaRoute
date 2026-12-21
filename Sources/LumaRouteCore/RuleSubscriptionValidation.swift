@@ -8,8 +8,8 @@ extension CoreRunner {
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         defer { try? FileManager.default.removeItem(at:directory) }
         var settings = NetworkSettings()
-        settings.mixedPort = try availableRuleCheckPort()
-        repeat { settings.controllerPort = try availableRuleCheckPort() } while settings.controllerPort == settings.mixedPort
+        settings.mixedPort = try availableLoopbackPort()
+        repeat { settings.controllerPort = try availableLoopbackPort() } while settings.controllerPort == settings.mixedPort
         let secret = UUID().uuidString+UUID().uuidString
         var candidate = snapshot; candidate.subscription.enabled = true; candidate.subscription.target = "DIRECT"
         let yaml = try ConfigComposer.compose(source:nil,settings:settings,rules:[],secret:secret,resourceRoot:directory,ruleSubscriptions:[candidate])
@@ -22,7 +22,7 @@ extension CoreRunner {
             await probe.stop()
         } catch { await probe.stop(); throw error }
     }
-    private static func availableRuleCheckPort() throws -> Int {
+    static func availableLoopbackPort() throws -> Int {
         let fd = socket(AF_INET,SOCK_STREAM,0)
         guard fd >= 0 else { throw LumaError.message("无法分配规则校验端口") }
         defer { close(fd) }

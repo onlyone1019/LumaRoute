@@ -7,6 +7,11 @@ enum L10n {
 // Only external services are stubbed. The runner compiles AppDelegate directly
 // from production source so notification ordering and reopen behavior are real.
 @MainActor final class AppStore {
+    struct FixtureChecks {
+        var task: Task<Void, Never>?
+        func cancel() { task?.cancel() }
+    }
+    let serviceChecks = FixtureChecks()
     var error:String?
     var relaunchApp: (() -> Void)?
     func setMainWindowVisible(_ visible:Bool) {}

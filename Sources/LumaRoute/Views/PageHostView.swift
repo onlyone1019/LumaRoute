@@ -90,7 +90,8 @@ struct PageHostView: NSViewRepresentable {
     }
     func releaseInactivePages() {
         // Editing pages stay intact so drafts, expanded groups and focus survive.
-        // The small state objects outlive these two disposable rendering trees.
+        // Session state and running checks outlive their rendering trees.
+        if current != .checks { pages.removeValue(forKey:.checks) }
         if current != .logs && !logsState.exporting { pages.removeValue(forKey:.logs) }
         if current != .connections && connectionsState.routingRule == nil { pages.removeValue(forKey:.connections) }
     }
@@ -120,6 +121,7 @@ private struct HostedPage: View {
             case .overview: OverviewPage()
             case .subscriptions: SubscriptionsPage()
             case .proxies: ProxiesPage()
+            case .checks: ServiceChecksPage(model:store.serviceChecks)
             case .connections: ConnectionsPage(state:connectionsState)
             case .rules: RulesPage()
             case .logs: LogsPage(state:logsState)

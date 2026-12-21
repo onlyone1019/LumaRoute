@@ -70,7 +70,7 @@ final class RuntimeMonitor {
             if self.refreshPending { app.requestRefresh() }
         }
         let revision = app.coordinator.configurationRevision,cycle = app.network.sleepCycle
-        let nodeInterval: TimeInterval = self.mainWindowVisible && (app.page == .overview || app.page == .proxies) ? 2:10
+        let nodeInterval: TimeInterval = self.mainWindowVisible && (app.page == .overview || app.page == .proxies || app.page == .checks) ? 2:10
         let needsNodes = immediate || now.timeIntervalSince(self.lastNodeRefresh) >= nodeInterval
         let needsConnections = self.mainWindowVisible && app.page == .connections
         let needsRules = self.mainWindowVisible && app.page == .rules && (immediate || now.timeIntervalSince(self.lastRuleRefresh) >= 30)
@@ -143,6 +143,8 @@ final class RuntimeMonitor {
                     }
                 }
                 app.proxies = availableProxies
+                app.serviceChecks.routesChanged(availableProxies,providers:providers)
+                if app.page == .checks { app.serviceChecks.refresh(app) }
                 self.lastNodeRefresh = now
             }
             if needsConnections,let response = try? await app.api.connections() {

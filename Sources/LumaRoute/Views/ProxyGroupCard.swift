@@ -131,6 +131,7 @@ struct ProxyGroupCard: View {
 }
 
 private struct ProxyNodeChip: View {
+    @EnvironmentObject var store: AppStore
     let node: ProxyNode
     let current: Bool
     let statusText: String
@@ -163,6 +164,9 @@ private struct ProxyNodeChip: View {
         .help(L10n.displayGroupName(node.name))
         .contextMenu {
             Button(L10n.t("group.node.use"),action:onSelect).disabled(!canSelect)
+            if ProbeTarget.candidate(node,chains:store.activeProfile?.proxyChains ?? []) != nil {
+                Button(L10n.t("check.title")) { store.openServiceChecks(node) }.disabled(!store.coreReady || store.serviceChecks.running)
+            }
             if !node.isGroup { Button(L10n.t("group.node.test_latency"),action:onTest).disabled(!canTest) }
         }
         .accessibilityAddTraits(current ? [.isSelected]:[])

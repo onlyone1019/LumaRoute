@@ -45,7 +45,7 @@ struct SidebarRow:View {
             HStack(spacing:14) {
                 Image(systemName:page.icon).font(.system(size:18,weight:.medium))
                     .foregroundStyle(selected ? LumaPalette.accent:Color.primary.opacity(0.85)).frame(width:26)
-                Text(page.title).font(.system(size:15,weight:selected ? .semibold:.regular))
+                Text(page.title).font(.system(size:15,weight:selected ? .semibold:.regular)).foregroundStyle(Color.primary.opacity(0.95))
                     .tracking(L10n.currentLocale.language.languageCode?.identifier == "zh" ? 1.5 : 0)
                     .lineLimit(1)
                 Spacer(minLength:0)
@@ -62,8 +62,8 @@ struct SidebarStatus:View {
         HStack(alignment:.top,spacing:10) {
             StatusDot(active:store.connected).padding(.top,5)
             VStack(alignment:.leading,spacing:3) {
-                Text(store.recoveryStatus ?? (store.connected ? L10n.t("status.connected") : L10n.t("status.network_inactive"))).font(.system(size:13,weight:.medium))
-                Text(!store.coreReady ? L10n.t("status.core_not_ready") : store.database.settings.tun ? L10n.t("status.tun_on") : store.database.settings.systemProxy ? L10n.t("status.system_proxy_on") : L10n.t("status.core_running")).font(.system(size:12)).foregroundStyle(.secondary)
+                Text(store.recoveryStatus ?? (store.connected ? L10n.t("status.connected") : L10n.t("status.network_inactive"))).font(.system(size:13,weight:.medium)).foregroundStyle(Color.primary.opacity(0.95))
+                Text(!store.coreReady ? L10n.t("status.core_not_ready") : store.database.settings.tun ? L10n.t("status.tun_on") : store.database.settings.systemProxy ? L10n.t("status.system_proxy_on") : L10n.t("status.core_running")).font(.system(size:12)).foregroundStyle(Color.primary.opacity(0.65))
             }
             Spacer(minLength:0)
         }.padding(.horizontal,14).padding(.vertical,12)

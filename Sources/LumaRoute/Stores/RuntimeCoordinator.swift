@@ -283,7 +283,7 @@ final class RuntimeCoordinator {
         }
     }
     func updateGeoData(_ app: AppStore, rollback: Bool = false) async throws {
-        app.trafficTask?.cancel(); app.logTask?.cancel(); app.cancelTests()
+        app.trafficTask?.cancel(); app.logTask?.cancel(); app.cancelAllChecks()
         defer { app.restartStreams() }
         do {
             if app.helperActive {
@@ -334,7 +334,7 @@ final class RuntimeCoordinator {
         let yaml = prepared.yaml,file = prepared.file
         try await candidate.validate(file:file)
         if app.helperActive {
-            app.trafficTask?.cancel(); app.logTask?.cancel(); app.cancelTests()
+            app.trafficTask?.cancel(); app.logTask?.cancel(); app.cancelAllChecks()
             _ = try await app.helper.send(HelperRequest(action:"stop"))
             app.helperActive = false; app.serviceRunning = false
             do {
@@ -359,7 +359,7 @@ final class RuntimeCoordinator {
             return
         }
         try app.coreUpdates.beginSwitch(to:artifact)
-        app.trafficTask?.cancel(); app.logTask?.cancel(); app.cancelTests()
+        app.trafficTask?.cancel(); app.logTask?.cancel(); app.cancelAllChecks()
         app.coreReady = false
         do {
             guard await previous.stop() else { throw LumaError.message(L10n.t("app.error.local_core_not_stopped")) }
@@ -407,6 +407,7 @@ final class RuntimeCoordinator {
     }
     func shutdown(_ app: AppStore) async {
         guard !app.shuttingDown else { return }; app.shuttingDown = true
+        app.serviceChecks.cancel()
         let started = ProcessInfo.processInfo.systemUptime
         LocalDiagnostics.record("shutdown",.begin)
         app.refreshTask?.cancel(); app.subscriptions.subscriptionTask?.cancel(); app.network.networkChangeTask?.cancel(); app.network.postBusyResumeTask?.cancel(); app.network.connectionResetTask?.cancel(); app.trafficTask?.cancel(); app.logTask?.cancel(); app.testTask?.cancel()
@@ -416,6 +417,7 @@ final class RuntimeCoordinator {
             let reply = try? await app.helper.send(HelperRequest(action:"release-network"),responseTimeout:3)
             LocalDiagnostics.record("shutdown.releaseReply",reply?.success == true ? .ok : .pending,since:started)
         }
+        if let task = app.serviceChecks.task { await task.value }
         if let task = app.refreshTask { await task.value }
         if let task = app.subscriptions.subscriptionTask { await task.value }
         if let operation = app.operation { await operation.value }

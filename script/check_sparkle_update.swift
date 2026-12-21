@@ -14,6 +14,11 @@ import LumaRouteCore
     }
 }
 @MainActor final class AppStore {
+    struct FixtureChecks {
+        var task: Task<Void, Never>?
+        func cancel() { task?.cancel() }
+    }
+    let serviceChecks = FixtureChecks()
     var error:String?
     var relaunchApp: (() -> Void)?
     var busy = false

@@ -11,6 +11,24 @@ public enum ConfigComposer {
         "geodata-mode", "geodata-loader", "geosite-matcher", "etag-support"
     ]
     static let defaultNameservers = ["223.5.5.5", "119.29.29.29", "system"]
+    private static func applyDNSDefaults(_ dns:inout [String:Any]) {
+        if dns["default-nameserver"] == nil { dns["default-nameserver"] = Self.defaultNameservers }
+        if dns["nameserver"] == nil { dns["nameserver"] = ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"] }
+        if dns["proxy-server-nameserver"] == nil { dns["proxy-server-nameserver"] = ["https://dns.alidns.com/dns-query"] }
+    }
+
+    // The comparison core needs the same bootstrap resolvers as main, without
+    // inheriting DNS listeners, client fake-IP pools or unrelated routing rules.
+    static func probeDNS(_ input:[String:Any],ipv6:Bool) -> [String:Any] {
+        let keys = ["default-nameserver","nameserver","proxy-server-nameserver",
+                    "proxy-server-nameserver-policy","use-hosts","use-system-hosts"]
+        var dns = input.filter { keys.contains($0.key) }
+        dns["enable"] = true
+        dns["ipv6"] = ipv6
+        applyDNSDefaults(&dns)
+        return dns
+    }
+
     static let defaultFakeIPFilter = [
         "*.lan", "*.local", "*.arpa",
         "time.*.com", "time.*.gov", "time.*.edu.cn", "time.*.apple.com",
@@ -171,9 +189,7 @@ public enum ConfigComposer {
         dns["enable"] = true; dns["ipv6"] = settings.ipv6
         dns.removeValue(forKey: "listen")
         dns["enhanced-mode"] = settings.fakeIP ? "fake-ip" : "redir-host"
-        if dns["default-nameserver"] == nil { dns["default-nameserver"] = Self.defaultNameservers }
-        if dns["nameserver"] == nil { dns["nameserver"] = ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"] }
-        if dns["proxy-server-nameserver"] == nil { dns["proxy-server-nameserver"] = ["https://dns.alidns.com/dns-query"] }
+        applyDNSDefaults(&dns)
         let filterMode = (dns["fake-ip-filter-mode"] as? String)?.lowercased()
         if settings.fakeIP && dns["fake-ip-filter"] == nil && filterMode != "whitelist" {
             dns["fake-ip-filter"] = Self.defaultFakeIPFilter

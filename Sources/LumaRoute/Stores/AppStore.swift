@@ -7,13 +7,14 @@ import OSLog
 import LumaRouteCore
 
 enum AppPage: String, CaseIterable, Identifiable {
-    case overview = "概览", subscriptions = "订阅", proxies = "代理", connections = "连接", rules = "规则", logs = "日志", settings = "设置"
+    case overview = "概览", subscriptions = "订阅", proxies = "代理", checks = "检测", connections = "连接", rules = "规则", logs = "日志", settings = "设置"
     var id: String { rawValue }
     var title: String {
         switch self {
         case .overview: return L10n.t("nav.overview")
         case .subscriptions: return L10n.t("nav.subscriptions")
         case .proxies: return L10n.t("nav.proxies")
+        case .checks: return L10n.t("nav.checks")
         case .connections: return L10n.t("nav.connections")
         case .rules: return L10n.t("nav.rules")
         case .logs: return L10n.t("nav.logs")
@@ -21,7 +22,7 @@ enum AppPage: String, CaseIterable, Identifiable {
         }
     }
     var icon: String {
-        switch self { case .overview:return "gauge.with.dots.needle.50percent"; case .subscriptions:return "tray.full"; case .proxies:return "network"; case .connections:return "arrow.left.arrow.right"; case .rules:return "arrow.triangle.branch"; case .logs:return "doc.plaintext"; case .settings:return "gearshape" }
+        switch self { case .overview:return "gauge.with.dots.needle.50percent"; case .subscriptions:return "tray.full"; case .proxies:return "network"; case .checks:return "checkmark.shield"; case .connections:return "arrow.left.arrow.right"; case .rules:return "arrow.triangle.branch"; case .logs:return "doc.plaintext"; case .settings:return "gearshape" }
     }
 }
 struct ConfigurationApplication {
@@ -38,6 +39,7 @@ final class AppStore: ObservableObject {
     let subscriptions = SubscriptionManager()
     let monitor = RuntimeMonitor()
     let latency = LatencyTestManager()
+    let serviceChecks = ServiceCheckManager()
     let preferences = PreferenceCoordinator()
     @Published var database = AppDatabase()
     @Published var page: AppPage = .overview {
@@ -257,6 +259,8 @@ final class AppStore: ObservableObject {
             throw LumaError.message(L10n.t("app.error.update_busy"))
         }
         busy = true
+        serviceChecks.cancel()
+        await serviceChecks.task?.value
         let handoff = AppUpdateHandoff(targetBuild:target,settings:database.settings)
         do {
             // Block new work, then let an in-flight read-only refresh observe
@@ -346,6 +350,7 @@ final class AppStore: ObservableObject {
     func refreshConnectionsSnapshot() async { await monitor.refreshConnectionsSnapshot(self) }
     func testNodes(_ nodes: [ProxyNode]) { latency.testNodes(self, nodes) }
     func cancelTests() { latency.cancelTests(self) }
+    func cancelAllChecks() { cancelTests(); serviceChecks.invalidate() }
     func setMode(_ mode: RouteMode) { preferences.setMode(self, mode) }
     func setNetwork(tun: Bool? = nil,systemProxy: Bool? = nil) { preferences.setNetwork(self, tun:tun,systemProxy:systemProxy) }
     func saveSystemProxy(_ enabled: Bool) async throws { try await preferences.saveSystemProxy(self, enabled) }

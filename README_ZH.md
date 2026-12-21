@@ -51,6 +51,7 @@ https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 | **规则订阅** | 内置 Loyalsoldier 的 13 个规则集；选择目标策略组、匹配优先级与更新周期；失败保留旧规则 |
 | **自定义规则** | 域名、域名后缀、关键词、IPv4 / IPv6 网段、GEOIP 与 GEOSITE；支持排序、撤销与应用 |
 | **快捷与应用分流** | 从连接右键选择出口；可选择应用，按进程名称或完整路径分流；连接详情显示命中规则、来源订阅和节点 |
+| **[服务检测](docs/guides/service-checks.md)** | 匿名检查 16 项服务，按当前路由检测，或比较指定节点和完整链路。支持按服务、状态筛选和单项重测 |
 | **网络诊断** | 检查控制接口、代理端口、系统代理、TUN 状态、DNS 和真实出口访问；可取消，不修改配置 |
 | **更新变化** | 显示订阅节点及策略组增删、节点参数变化，提示原选中节点被移除 |
 | **系统代理与 TUN** | 独立开关；可配置协议栈、路由、DNS、MTU、IPv6 与局域网排除 |
@@ -96,7 +97,7 @@ https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 
 同时提供“连接 → 右键创建分流”、“规则 → 应用分流”、“概览 → 网络诊断”和订阅更新变化详情。按应用分流需规则模式和具备进程识别权限的后台服务；应用使用辅助进程联网时，优先从实际连接创建规则。详见 [快捷分流与诊断验收记录](docs/guides/routing-tools.md)。
 
-**当前正式版：[0.2.2 · Build 73](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.2.2)** · macOS 14+ · Apple Silicon / Intel
+**当前正式版：[0.2.3 · Build 74](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.2.3)** · macOS 14+ · Apple Silicon / Intel
 
 > **首次打开前请确认混合端口空闲。** 即使关闭「启动时连接」，每次冷启动也可能强制结束占用混合端口的其他服务，导致未保存的数据丢失。新安装默认使用 19790，升级保留原有端口。系统代理开启时，DNS 和 IP 设置写入可能等待，请先关闭系统代理再修改。
 
@@ -104,11 +105,11 @@ https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 
 | 下载 | 安装方式 |
 | --- | --- |
-| [Apple Silicon · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-arm64.dmg) | M 系列 Mac；打开后安装到应用程序 |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-arm64.zip) | M 系列 Mac；解压后放入“应用程序” |
-| [Intel · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-x86_64.dmg) | Intel Mac；解压后放入“应用程序” |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/LumaRoute-0.2.2-build.73-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
-| [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.2/SHA256SUMS.txt) | 核对下载文件的完整性 |
+| [Apple Silicon · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-arm64.dmg) | M 系列 Mac；打开后安装到应用程序 |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-arm64.zip) | M 系列 Mac；解压后放入“应用程序” |
+| [Intel · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-x86_64.dmg) | Intel Mac；解压后放入“应用程序” |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
+| [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/SHA256SUMS.txt) | 核对下载文件的完整性 |
 
 也可通过 [Homebrew](https://github.com/onlyone1019/homebrew-tap) 安装：
 
@@ -120,7 +121,7 @@ brew install --cask onlyone1019/tap/lumaroute
 
 更新旧版前先关闭系统代理与 TUN，再退出并在原安装位置替换应用。重新打开后会自动判断服务是否需要同步，点击“完成更新”并在 macOS 授权窗口确认即可。安装包包含内核、GEO 数据与后台服务资源，无需另外下载编译工具。
 
-0.2.2 在开启系统代理时独占网络配置锁，改进退出恢复，修复后台服务更新时的退出崩溃和分流规则热更新日志误报。
+0.2.3 新增 16 项服务检测，可查看当前路由、对比节点和代理链，无需切换主策略。
 
 0.2.1 将内核和节点解码器同步升级至 Mihomo v1.19.35，修复 TUN 模式下特定 UDP 直连回环问题，改进 Hysteria2 链接导入。
 
@@ -166,7 +167,7 @@ brew install --cask onlyone1019/tap/lumaroute
 
 0.1.8 已接入应用内更新：在原有“检查更新”入口下载新版，完成后选择“安装并重新启动”，应用会自动退出、替换并重新打开，保留订阅、规则、节点选择和外观设置。下载期间继续使用；安装时短暂暂停代理，重启后按更新前的状态恢复。后台服务绑定构建，重启后可能弹出管理员授权；取消后可通过原有“完成更新”入口重试。第一版仅手动检查更新，不自动下载或安装。0.1.7 及更早版本首次迁移仍需手动安装一次；已安装带 Sparkle 版本的用户可直接检查更新。发布流程见 [应用内更新说明](docs/guides/app-updates.md)。
 
-这是未公证的本地签名安装包，下载后可能被 macOS 阻止。确认来源后，可在“系统设置 → 隐私与安全性”按系统提示手动允许打开；系统仍不允许时，可使用下面的源码构建方式。完整说明见 [0.2.2 发布说明](docs/releases/v0.2.2.md)。
+这是未公证的本地签名安装包，下载后可能被 macOS 阻止。确认来源后，可在“系统设置 → 隐私与安全性”按系统提示手动允许打开；系统仍不允许时，可使用下面的源码构建方式。完整说明见 [0.2.3 发布说明](docs/releases/v0.2.3.md)。
 
 请按芯片架构选择安装包：M 系列使用 `arm64`，Intel 使用 `x86_64`。Intel 包在 Apple Silicon 上完成交叉编译、架构和签名校验，尚未完成 Intel 真机验收。
 
@@ -175,7 +176,7 @@ brew install --cask onlyone1019/tap/lumaroute
 ### 环境要求
 
 - **应用运行需要 macOS 14 或更新版本**；源码构建主机需满足所用 Xcode 27 的系统要求。
-- **完整 Xcode 27 工具链和 macOS 27.0 或 27.2 SDK**，包含 SwiftUI 宏插件。应用、Core、Helper、CLI 和测试 target 均使用 Swift 6 语言模式；最低运行系统仍为 macOS 14。
+- **完整 Xcode 27 工具链和 macOS 27.0、27.2 或 27.3 SDK**，包含 SwiftUI 宏插件。应用、Core、Helper、CLI 和测试 target 均使用 Swift 6 语言模式；最低运行系统仍为 macOS 14。
 - **Python 3**，用于取得和校验官方内核、调度 GEO 数据离线重建。
 - **Go 1.26.5 或更新版本**，用于构建节点源解码器和离线重建 GEO 数据。安装包用户无需安装 Go。
 - 首次构建需联网获取 Swift、Go 依赖、Mihomo 内核和独立 GEO 附件。GEO 数据使用附件中的固定输入离线重建。
@@ -241,13 +242,13 @@ LUMAROUTE_ARCH=x86_64 ./script/build_and_run.sh --build-only
 <details>
   <summary>高级构建选项</summary>
 
-指定另一份已安装的受支持 macOS SDK（27.0 / 27.2）：
+指定另一份已安装的受支持 macOS SDK（27.0 / 27.2 / 27.3）：
 
 ```sh
 LUMAROUTE_SDK="/path/to/MacOSX27.2.sdk" ./script/build_and_run.sh --build-only
 ```
 
-构建与验证脚本共同使用 `script/build_environment.sh`，默认选择当前完整 Xcode 的 macOS SDK（仅接受 27.0 / 27.2），将 `SDKROOT` 和 `--sdk` 固定为同一份 SDK，并检查最终可执行文件使用受支持的 SDK、最低版本为 14.0。其他 SDK 版本或缺少 SwiftUI 宏插件时直接报错，不退回旧 SDK，也不修改全局 Xcode 配置。
+构建与验证脚本共同使用 `script/build_environment.sh`，默认选择当前完整 Xcode 的 macOS SDK（仅接受 27.0 / 27.2 / 27.3），将 `SDKROOT` 和 `--sdk` 固定为同一份 SDK，并检查最终可执行文件使用受支持的 SDK、最低版本为 14.0。其他 SDK 版本或缺少 SwiftUI 宏插件时直接报错，不退回旧 SDK，也不修改全局 Xcode 配置。
 
 如已准备好有效的 Developer ID 身份，可指定签名身份：
 

@@ -36,7 +36,7 @@ class BuildSDKTests(unittest.TestCase):
         version = subprocess.check_output(
             ['xcrun', '--sdk', sdk, '--show-sdk-version'],
             env={**os.environ, 'DEVELOPER_DIR': developer, 'SDKROOT': sdk}, text=True).strip()
-        self.assertIn(version, ['27.0', '27.2'])
+        self.assertIn(version, ['27.0', '27.2', '27.3'])
 
     def fake_sdk(self, directory, version):
         sdk = Path(directory) / 'Developer/SDKs' / ('MacOSX'+version+'.sdk')
@@ -49,14 +49,14 @@ class BuildSDKTests(unittest.TestCase):
         return sdk
 
     def test_unsupported_sdk_is_rejected_without_fallback(self):
-        for version in ['26.5', '27.1', '27.3']:
+        for version in ['26.5', '27.1', '27.4']:
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
                 result = self.select(self.fake_sdk(directory, version))
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('仅支持 macOS 27.0 / 27.2 SDK', result.stderr)
+                self.assertIn('仅支持 macOS 27.0 / 27.2 / 27.3 SDK', result.stderr)
 
     def test_missing_swiftui_plugin_is_rejected_without_fallback(self):
-        for version in ['27.0', '27.2']:
+        for version in ['27.0', '27.2', '27.3']:
             with self.subTest(version=version), tempfile.TemporaryDirectory() as directory:
                 result = self.select(self.fake_sdk(directory, version))
                 self.assertNotEqual(result.returncode, 0)
@@ -99,7 +99,7 @@ class BuildSDKTests(unittest.TestCase):
                     bad_sdk = root / (arch+'-wrong-sdk')
                     bad_sdk.write_bytes(binary.read_bytes())
                     self.patch_build_version(bad_sdk, 16, (26 << 16) | (5 << 8))
-                    with self.assertRaisesRegex(ValueError, 'expected SDK 27.0 or 27.2'):
+                    with self.assertRaisesRegex(ValueError, 'expected SDK 27.0, 27.2 or 27.3'):
                         verifier.verify(bad_sdk)
                     bad_minimum = root / (arch+'-wrong-minimum')
                     bad_minimum.write_bytes(binary.read_bytes())

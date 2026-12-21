@@ -33,6 +33,7 @@ final class NetworkRecoveryCoordinator {
                     let previous = app.network.lastPathFingerprint,previousRoute = app.network.lastRouteSnapshot
                     app.network.lastPathFingerprint = fingerprint; app.network.lastRouteSnapshot = route
                     let decision = NetworkRouteSnapshot.shouldScheduleRecovery(previousFingerprint:previous,currentFingerprint:fingerprint,previousRoute:previousRoute,currentRoute:route)
+                    if decision.schedule || !route.satisfied { app.serviceChecks.invalidate() }
                     if decision.schedule {
                         app.network.pendingNetworkReset = app.network.pendingNetworkReset || decision.resetConnections; app.network.networkChangeTask?.cancel()
                         app.network.networkChangeTask = Task { [weak app] in
@@ -181,7 +182,7 @@ final class NetworkRecoveryCoordinator {
         }
     }
     func prepareForSleep(_ app: AppStore) {
-        app.cancelTests()
+        app.cancelAllChecks()
         LocalDiagnostics.record("network.sleep")
         self.sleeping = true; self.sleepCycle &+= 1
         self.networkChangeTask?.cancel(); self.networkChangeTask = nil; self.pendingNetworkReset = false

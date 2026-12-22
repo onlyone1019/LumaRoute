@@ -170,7 +170,7 @@ final class SubscriptionManager {
             await app.coordinator.confirm(app,next)
             if let warning = application.warning { app.notice = warning }
             let unchanged = compositionID == nil ? L10n.t("app.log.sub_unchanged") : L10n.t("app.log.sub_unchanged_comp")
-            if changed { app.management.event(L10n.t("app.log.sub_updated")+" · "+profile.name) }
+            if changed { app.management.event(L10n.t("app.log.sub_updated")+" · "+profile.name,kind:.subscription) }
             app.appendLog(source:profile.name,message:changed ? L10n.t("app.log.sub_updated") : unchanged)
         } catch {
             if let previous {

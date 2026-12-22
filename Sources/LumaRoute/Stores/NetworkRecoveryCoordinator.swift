@@ -32,6 +32,7 @@ final class NetworkRecoveryCoordinator {
                     let route = NetworkRouteSnapshot(satisfied:path.status == .satisfied,primaryInterface:primary?.name,primaryKind:primary?.kind,gateways:path.gateways.map { String(describing:$0) }.sorted())
                     let previous = app.network.lastPathFingerprint,previousRoute = app.network.lastRouteSnapshot
                     app.network.lastPathFingerprint = fingerprint; app.network.lastRouteSnapshot = route
+                    if previousRoute != route { app.management.currentRoute = route }
                     let decision = NetworkRouteSnapshot.shouldScheduleRecovery(previousFingerprint:previous,currentFingerprint:fingerprint,previousRoute:previousRoute,currentRoute:route)
                     if decision.schedule || !route.satisfied { app.serviceChecks.invalidate() }
                     if decision.schedule {
@@ -71,7 +72,7 @@ final class NetworkRecoveryCoordinator {
     }
     // A lost proxy lease alone does not invalidate the core or its TUN.
     func handleLeaseLoss(_ app:AppStore,unconfirmed:Bool = false) async {
-        app.management.event(L10n.t(unconfirmed ? "proxy.release_unconfirmed" : "proxy.exclusive_lost"))
+        app.management.event(L10n.t(unconfirmed ? "proxy.release_unconfirmed" : "proxy.exclusive_lost"),kind:.warning)
         LocalDiagnostics.record("proxy.lease",unconfirmed ? .pending : .lost)
         let wasBusy = app.busy
         app.busy = true
@@ -185,7 +186,7 @@ final class NetworkRecoveryCoordinator {
     func prepareForSleep(_ app: AppStore) {
         app.cancelAllChecks()
         LocalDiagnostics.record("network.sleep")
-        app.management.event(L10n.t("nm.sleep"))
+        app.management.event(L10n.t("nm.sleep"),kind:.sleep)
         app.management.probeTask?.cancel()
         self.sleeping = true; self.sleepCycle &+= 1
         self.networkChangeTask?.cancel(); self.networkChangeTask = nil; self.pendingNetworkReset = false
@@ -215,7 +216,7 @@ final class NetworkRecoveryCoordinator {
     func resumeAfterNetworkChange(_ app: AppStore, resetConnections: Bool = false) async {
         guard !app.shuttingDown,app.runner != nil else { return }
         LocalDiagnostics.record("network.resume",.begin)
-        app.management.event(L10n.t("nm.wake"))
+        app.management.event(L10n.t("nm.wake"),kind:.wake)
         self.sleeping = false; app.recovery.allowImmediateRetry()
         let cycle = self.sleepCycle, revision = app.coordinator.configurationRevision
         if app.busy { self.pendingPostBusyNetworkResume = true; self.pendingPostBusyConnectionReset = self.pendingPostBusyConnectionReset || resetConnections; app.monitor.refreshPending = true; return }

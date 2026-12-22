@@ -91,18 +91,65 @@ extension ServiceCheckQA {
         let language = L10n.overrideLanguage
         defer { store.page = previous; L10n.overrideLanguage = language }
         L10n.overrideLanguage = "zh-Hans"
+        let prefs = model.preferences, records = model.records, overlays = model.overrides
+        let route = model.currentRoute, owner = model.app, setup = store.serviceSetup
+        defer {
+            model.preferences = prefs
+            model.records = records
+            model.overrides = overlays
+            model.currentRoute = route
+            model.app = owner
+            store.serviceSetup = setup
+        }
+        model.app = store
+        store.serviceSetup = .ready
+        store.notice = nil
+        model.preferences.collect = true
+        model.preferences.budgetGB = 20
+        let id = store.database.activeProfileID!
+        model.currentRoute = .init(satisfied:true,primaryInterface:"en0",primaryKind:.wifi,gateways:["192.168.1.1"])
+        model.preferences.scenes = [
+            NetworkScene(name:"家庭网络 · MacBook Pro",interface:"en0",gateways:["192.168.1.1"],profile:id,
+                         proxy:store.database.settings.systemProxy,tun:store.database.settings.tun,automatic:true),
+            NetworkScene(name:"公司网络 · 办公室有线网络",interface:"en7",gateways:["10.10.0.1"],profile:id,proxy:false,tun:true)
+        ]
+        for i in 0..<7 {
+            var day = UsageDay(Calendar.current.date(byAdding:.day,value:-i,to:Date())!)
+            day.upload = 284000000
+            day.download = Int64([8,3,4,1,7,2,6][i]) * 1000000000
+            day.ranking = ["app":["Safari":day.download/2,"Claude":day.download/4,"Codex":day.download/6]]
+            model.records.days.append(day)
+        }
+        let nodes = store.proxies.values.filter { $0.name.hasPrefix("JP-") }.sorted { $0.name < $1.name }.prefix(10)
+        for (i,node) in nodes.enumerated() {
+            model.records.samples[model.key(node.name)] = [QualitySample(30+i),QualitySample(38+i*3),QualitySample(i%2 == 0 ? 0:50)]
+            if i == 0 { model.preferences.notes[model.key(node.name)] = NodeNote(favorite:true,tags:"AI  日本",note:"稳定出口") }
+        }
+        let example = CustomRule(type:"DOMAIN",payload:"chatgpt.com",target:"JP-1")
+        model.overrides = [SessionRoute(profile:id,rule:example,until:Date().addingTimeInterval(3600))]
+        for language in ["zh-Hant","zh-Hans"] {
+            L10n.overrideLanguage = language
+            precondition(AppPage.allCases.allSatisfy { $0.title.count == 2 })
+        }
+        store.page = .statistics
+        try await capture(store,root,"stats-wide","zh-Hans",false)
+        store.page = .scenes
+        try await Task.sleep(for:.milliseconds(200))
+        try await capture(store,root,"scenes-wide","zh-Hans",false)
+        L10n.overrideLanguage = "zh-Hans"
         let content: [(String,AnyView)] = [
-            ("statistics",AnyView(StatisticsPage(model:model))),
+            ("monthly",AnyView(UsageTrend(days:model.records.days,count:30,budgetGB:5))),
+            ("temporary",AnyView(RoutingRuleSheet(rule:CustomRule(type:"DOMAIN",payload:"chatgpt.com",target:"Explicit"),profileID:id))),
             ("scenes",AnyView(ScenesPage(model:model))),
-            ("quality",AnyView(QualityPage(model:model,nodes:Array(store.proxies.values.prefix(10))))),
+            ("quality",AnyView(QualityPage(model:model,nodes:Array(nodes)))),
             ("smart",AnyView(SmartSheet(checks:store.serviceChecks,model:model))),
-            ("analysis",AnyView(AnalysisSheet(model:model,draft:[CustomRule(payload:"example.org")]))),
+            ("analysis",AnyView(AnalysisSheet(model:model,draft:[CustomRule(payload:"example.org"),CustomRule(payload:"api.example.org")]))),
             ("events",AnyView(TimelineSheet(model:model)))
         ]
         for (name,page) in content {
             let window = NSWindow(contentRect:NSRect(x:0,y:0,width:680,height:590),styleMask:[.titled],backing:.buffered,defer:false)
             window.isReleasedWhenClosed = false
-            let view = NSHostingView(rootView:page.environmentObject(store).background(Color(nsColor:.windowBackgroundColor)))
+            let view = NSHostingView(rootView:page.environmentObject(store).controlSize(.large).background(Color(nsColor:.windowBackgroundColor)))
             view.sizingOptions = []
             window.contentView = view
             window.orderBack(nil)

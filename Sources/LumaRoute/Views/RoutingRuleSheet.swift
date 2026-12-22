@@ -31,41 +31,64 @@ struct RoutingRuleSheet: View {
         VStack(alignment:.leading,spacing:16) {
             Text(isApplication ? L10n.t("rules.tab.apps") : L10n.t("routing_sheet.title_from_conn")).font(.title2.bold())
             Text(L10n.f("routing_sheet.active_profile", store.activeProfile?.name ?? L10n.t("status.not_selected"))).foregroundStyle(.secondary)
-            LumaPicker(L10n.t("routing_sheet.match_type"),selection:$rule.type,value:CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type,showsLabel:true) {
-                if isApplication { Text(L10n.t("rule_type.process_path")).tag("PROCESS-PATH"); Text(L10n.t("rule_type.process_name")).tag("PROCESS-NAME") }
-                else { Text(L10n.t("rule_type.domain")).tag("DOMAIN"); Text(L10n.t("rule_type.domain_suffix")).tag("DOMAIN-SUFFIX"); Text(L10n.t("rule_type.ip_cidr")).tag("IP-CIDR"); Text(L10n.t("rule_type.ip_cidr6")).tag("IP-CIDR6") }
-            }
-            HStack {
-                TextField(isApplication ? L10n.t("routing_sheet.placeholder.app") : L10n.t("routing_sheet.placeholder.domain"),text:$rule.payload).textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("rules.col.payload"))
-                if isApplication { Button(L10n.t("routing_sheet.choose_app")) { importing = true } }
-            }
-            if isApplication { Text(L10n.t("routing_sheet.app_helper_hint")).font(.system(size:12)).foregroundStyle(.secondary) }
-            LumaPicker(L10n.t("routing_sheet.target_outbound"),selection:$rule.target,value:store.routingTargets.first { $0.name == rule.target }?.label ?? L10n.f("routing_sheet.missing_target", L10n.displayGroupName(rule.target)),showsLabel:true) {
-                ForEach(store.routingTargets,id:\.name) { Text($0.label).tag($0.name) }
-                if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text(L10n.f("routing_sheet.missing_target", L10n.displayGroupName(rule.target))).tag(rule.target) }
-            }
-            LumaPicker(L10n.t("nm.duration"),selection:$duration,value:L10n.t("nm.time"+String(duration)),showsLabel:true) {
-                ForEach([0,15,60,240,-1,-2],id:\.self) { Text(L10n.t("nm.time"+String($0))).tag($0) }
-            }
-            if duration == 0 && !store.currentCustomRuleGroups.isEmpty {
-                LumaPicker(
-                    L10n.t("routing_sheet.group"),
-                    selection: Binding<UUID?>(
-                        get: { resolvedGroupID },
-                        set: { rule.groupID = $0 }
-                    ),
-                    value: CustomRuleFolderLayout.groupName(for: rule, in: store.currentCustomRuleGroups) ?? L10n.t("routing_sheet.ungrouped"),
-                    showsLabel: true
-                ) {
-                    Text(L10n.t("routing_sheet.ungrouped")).tag(Optional<UUID>.none)
-                    ForEach(store.currentCustomRuleGroups) { group in
-                        Text(group.name).tag(Optional<UUID>.some(group.id))
+            SettingsGroup {
+                NativeRow(title:L10n.t("routing_sheet.match_type")) {
+                    LumaPicker(L10n.t("routing_sheet.match_type"),selection:$rule.type,value:CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type) {
+                        if isApplication {
+                            Text(L10n.t("rule_type.process_path")).tag("PROCESS-PATH")
+                            Text(L10n.t("rule_type.process_name")).tag("PROCESS-NAME")
+                        } else {
+                            Text(L10n.t("rule_type.domain")).tag("DOMAIN")
+                            Text(L10n.t("rule_type.domain_suffix")).tag("DOMAIN-SUFFIX")
+                            Text(L10n.t("rule_type.ip_cidr")).tag("IP-CIDR")
+                            Text(L10n.t("rule_type.ip_cidr6")).tag("IP-CIDR6")
+                        }
+                    }.frame(width:320)
+                }
+                RowDivider()
+                NativeRow(title:L10n.t("rules.col.payload")) {
+                    HStack {
+                        TextField(isApplication ? L10n.t("routing_sheet.placeholder.app") : L10n.t("routing_sheet.placeholder.domain"),text:$rule.payload)
+                            .textFieldStyle(LumaTextFieldStyle()).accessibilityLabel(L10n.t("rules.col.payload"))
+                        if isApplication { Button(L10n.t("routing_sheet.choose_app")) { importing = true } }
+                    }.frame(width:320)
+                }
+                RowDivider()
+                NativeRow(title:L10n.t("routing_sheet.target_outbound")) {
+                    let target = store.routingTargets.first { $0.name == rule.target }
+                    let missing = L10n.f("routing_sheet.missing_target", L10n.displayGroupName(rule.target))
+                    LumaPicker(L10n.t("routing_sheet.target_outbound"),selection:$rule.target,value:target?.label ?? missing) {
+                        ForEach(store.routingTargets,id:\.name) { Text($0.label).tag($0.name) }
+                        if target == nil { Text(missing).tag(rule.target) }
+                    }.frame(width:320)
+                }
+                RowDivider()
+                NativeRow(title:L10n.t("nm.duration")) {
+                    LumaPicker(L10n.t("nm.duration"),selection:$duration,value:L10n.t("nm.time"+String(duration))) {
+                        ForEach([0,15,60,240,-1,-2],id:\.self) { Text(L10n.t("nm.time"+String($0))).tag($0) }
+                    }.frame(width:320)
+                }
+                if duration == 0 {
+                    if !store.currentCustomRuleGroups.isEmpty {
+                        RowDivider()
+                        NativeRow(title:L10n.t("routing_sheet.group")) {
+                            LumaPicker(L10n.t("routing_sheet.group"),
+                                selection:Binding<UUID?>(get:{ resolvedGroupID },set:{ rule.groupID = $0 }),
+                                value:CustomRuleFolderLayout.groupName(for:rule,in:store.currentCustomRuleGroups) ?? L10n.t("routing_sheet.ungrouped")) {
+                                Text(L10n.t("routing_sheet.ungrouped")).tag(Optional<UUID>.none)
+                                ForEach(store.currentCustomRuleGroups) { group in Text(group.name).tag(Optional(group.id)) }
+                            }.frame(width:320)
+                        }
+                    }
+                    RowDivider()
+                    NativeRow(title:L10n.t("routing_sheet.enable_rule")) {
+                        Toggle(L10n.t("routing_sheet.enable_rule"),isOn:$rule.enabled).labelsHidden().toggleStyle(.switch)
                     }
                 }
             }
+            if isApplication { Text(L10n.t("routing_sheet.app_helper_hint")).font(.system(size:12)).foregroundStyle(.secondary) }
             if duration == 0 {
-            Toggle(L10n.t("routing_sheet.enable_rule"),isOn:$rule.enabled).toggleStyle(.checkbox)
-            Text(resolvedGroupID == nil
+                Text(resolvedGroupID == nil
                  ? L10n.t("routing_sheet.priority_hint_root")
                  : L10n.t("routing_sheet.priority_hint_group"))
                 .font(.system(size:12)).foregroundStyle(.secondary)
@@ -73,7 +96,8 @@ struct RoutingRuleSheet: View {
             if replaces { Text(L10n.t("routing_sheet.replaces_hint")).foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
-                Spacer(); Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
                 Button(replaces ? L10n.t("routing_sheet.save_replace") : L10n.t("routing_sheet.save_apply")) {
                     store.perform {
                         do {
@@ -93,7 +117,8 @@ struct RoutingRuleSheet: View {
                             dismiss()
                         } catch { failure = Redactor.clean(error.localizedDescription) }
                     }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(store.activeProfile == nil || normalizedPayload.isEmpty)
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(store.activeProfile == nil || normalizedPayload.isEmpty ||
+                    !store.routingTargets.contains(where:{ $0.name == rule.target }))
             }
         }.padding(24).frame(width:620).disabled(store.busy)
          .fileImporter(isPresented:$importing,allowedContentTypes:[.applicationBundle]) { result in

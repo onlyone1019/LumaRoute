@@ -22,6 +22,12 @@ struct NodeNote: Codable {
     var note = ""
 }
 struct NetworkEvent: Codable, Identifiable {
+    enum Kind: String, Codable {
+        case general = "clock", core = "power", route = "arrow.triangle.branch"
+        case warning = "exclamationmark.triangle", sleep = "moon", wake = "sun.max"
+        case subscription = "tray.full", network = "network", scene = "rectangle.3.group"
+    }
+    var kind: Kind?
     var id = UUID()
     var date = Date()
     var text: String
@@ -56,6 +62,7 @@ struct NetworkRecords: Codable {
     }
     @Published var records = NetworkRecords()
     @Published var overrides = [SessionRoute]()
+    @Published var currentRoute: NetworkRouteSnapshot?
     @Published var shortcutError = false
     private var meter = UsageMeter()
     private var history: NetworkHistory?
@@ -128,8 +135,8 @@ struct NetworkRecords: Codable {
         dirty = true
         await flush()
     }
-    func event(_ text: String) {
-        records.events.insert(NetworkEvent(text:String(Redactor.clean(text).prefix(300))),at:0)
+    func event(_ text: String,kind: NetworkEvent.Kind = .general) {
+        records.events.insert(NetworkEvent(kind:kind,text:String(Redactor.clean(text).prefix(300))),at:0)
         if records.events.count > 200 { records.events.removeLast() }
         dirty = true
     }
@@ -161,7 +168,7 @@ struct NetworkRecords: Codable {
            Double(day.upload+day.download) >= Double(preferences.budgetGB)*1e9 {
             records.warned = today
             app.notice = L10n.t("nm.budgetReached")
-            event(L10n.t("nm.budgetReached"))
+            event(L10n.t("nm.budgetReached"),kind:.warning)
         }
         dirty = true
     }
@@ -170,14 +177,14 @@ struct NetworkRecords: Codable {
         if route != lastRoute {
             lastRoute = route
             appliedRoute = nil
-            event(L10n.t("nm.network") + " · " + (route.primaryInterface ?? "—"))
+            event(L10n.t("nm.network") + " · " + (route.primaryInterface ?? "—"),kind:.network)
             return
         }
         guard appliedRoute != route, route.satisfied else { return }
         appliedRoute = route
         let matches = preferences.scenes.filter { $0.automatic && $0.matches(route) }
         if matches.count == 1 { activate(matches[0],on:app,expected:route) }
-        else if matches.count > 1 { event(L10n.t("nm.ambiguous")) }
+        else if matches.count > 1 { event(L10n.t("nm.ambiguous"),kind:.warning) }
     }
     func activate(_ scene: NetworkScene,on app: AppStore,expected: NetworkRouteSnapshot? = nil) {
         app.perform {
@@ -200,10 +207,10 @@ struct NetworkRecords: Codable {
                 next.savedChoices = app.database.savedChoices
                 try await app.store.commitAsync(next,profiles:[:],nodeSources:applied.nodeSources)
                 await app.coordinator.confirm(app,next)
-                self.event(L10n.t("nm.scenes")+" · "+scene.name)
+                self.event(L10n.t("nm.scenes")+" · "+scene.name,kind:.scene)
                 app.notice = applied.warning ?? scene.name
             } catch {
-                self.event(L10n.t("status.failed")+" · "+scene.name)
+                self.event(L10n.t("status.failed")+" · "+scene.name,kind:.warning)
                 try await app.coordinator.rollback(app,previous:previous,cause:error)
                 throw error
             }

@@ -36,7 +36,7 @@ extension NetworkManager {
         overrides = routes
         do {
             try await app.applyRoutingConfiguration()
-            event(L10n.t("nm.session")+" · "+String(rules(for:app.database.activeProfileID).count))
+            event(L10n.t("nm.session")+" · "+String(rules(for:app.database.activeProfileID).count),kind:.route)
             app.notice = L10n.t("store.routing.applied")
         } catch {
             overrides = previous
@@ -87,7 +87,7 @@ extension NetworkManager {
             let closed = await Task { await session.close() }.value
             guard closed else {
                 app.notice = L10n.t("nm.cleanup")
-                event(L10n.t("nm.cleanup"))
+                event(L10n.t("nm.cleanup"),kind:.warning)
                 return
             }
             guard !Task.isCancelled,!app.busy,!app.network.sleeping,!app.shuttingDown,app.database.settings.mode == .rule,
@@ -99,7 +99,7 @@ extension NetworkManager {
                 route.selection = selection
                 app.perform {
                     try await self.install(route,on:app)
-                    self.event(service.title+" · "+old+" → "+selection.current+" · "+status.title+" ×3")
+                    self.event(service.title+" · "+old+" → "+selection.current+" · "+status.title+" ×3",kind:.route)
                 }
             } else { overrides[position].selection = selection }
         }

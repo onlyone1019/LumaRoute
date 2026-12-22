@@ -6,6 +6,33 @@ struct ScenesPage: View {
     @ObservedObject var model: NetworkManager
     @State private var editing: NetworkScene?
     @State private var deleting: NetworkScene?
+    private var route: NetworkRouteSnapshot? { model.currentRoute ?? store.network.lastRouteSnapshot }
+    private func mode(_ proxy: Bool,_ tun: Bool) -> String {
+        let names = [proxy ? L10n.t("nm.proxy") : nil,tun ? "TUN" : nil].compactMap { $0 }
+        return names.isEmpty ? L10n.t("nm.off") : names.joined(separator:" + ")
+    }
+    private var current: some View {
+        let settings = store.database.settings
+        let online = route?.satisfied == true && route?.primaryInterface != nil
+        return Panel {
+            HStack(spacing:14) {
+                Image(systemName:route?.primaryKind == .wifi ? "wifi" : "network")
+                    .font(.system(size:20)).foregroundStyle(LumaPalette.accent)
+                    .frame(width:42,height:42).background(LumaPalette.accent.opacity(0.12),in:Circle())
+                VStack(alignment:.leading,spacing:5) {
+                    Text(L10n.t("nm.current")).font(.system(size:14,weight:.semibold))
+                    Text(online ? ([route?.primaryInterface ?? "—"] + (route?.gateways ?? [])).joined(separator:" · ") : L10n.t("nm.noRoute"))
+                        .font(.system(size:12)).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                Spacer()
+                VStack(alignment:.trailing,spacing:5) {
+                    Text(store.activeProfile?.name ?? "—").font(.system(size:13,weight:.medium)).lineLimit(1)
+                    Text(store.coreReady ? mode(settings.systemProxy,settings.tun) : L10n.t("status.not_running"))
+                        .font(.system(size:12)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
     var body: some View {
         VStack(spacing:16) {
             PageHeader(title:L10n.t("nm.scenes"),subtitle:L10n.t("nm.sceneHint")) {
@@ -21,12 +48,22 @@ struct ScenesPage: View {
             }
             ScrollView {
                 VStack(alignment:.leading,spacing:14) {
+                    current
+                    if !model.preferences.scenes.isEmpty {
+                        Text(L10n.t("nm.saved")).font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary).padding(.leading,6)
+                    }
                     ForEach(model.preferences.scenes) { scene in
                         let profile = store.database.profiles.first { $0.id == scene.profile }
+                        let matches = route.map(scene.matches) == true
+                        let applied = store.coreReady && scene.profile == store.database.activeProfileID &&
+                            scene.proxy == store.database.settings.systemProxy && scene.tun == store.database.settings.tun
                         SettingsGroup {
-                            NativeRow(title:scene.name,detail:[profile?.name ?? "—",scene.interface,scene.gateways.joined(separator:", ")].joined(separator:" · ")) {
+                            NativeRow(title:scene.name,detail:([profile?.name ?? "—",mode(scene.proxy,scene.tun),scene.interface] + scene.gateways).joined(separator:" · ")) {
+                                if matches {
+                                    StatusPill(text:L10n.t(applied ? "nm.active" : "nm.matched"),color:applied ? .green : .secondary)
+                                }
                                 if scene.automatic { StatusPill(text:L10n.t("nm.auto")) }
-                                Button(L10n.t("nm.apply")) { model.activate(scene,on:store) }.disabled(store.busy || profile == nil)
+                                Button(L10n.t("nm.apply")) { model.activate(scene,on:store) }.disabled(store.busy || profile == nil || applied)
                                 Menu {
                                     Button(L10n.t("nm.edit")) { editing = scene }
                                     Button(L10n.t("nm.remove"),role:.destructive) { deleting = scene }

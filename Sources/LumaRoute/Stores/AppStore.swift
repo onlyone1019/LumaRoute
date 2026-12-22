@@ -17,8 +17,8 @@ enum AppPage: String, CaseIterable, Identifiable {
         case .checks: return L10n.t("nav.checks")
         case .connections: return L10n.t("nav.connections")
         case .rules: return L10n.t("nav.rules")
-        case .scenes: return L10n.t("nm.scenes")
-        case .statistics: return L10n.t("nm.stats")
+        case .scenes: return L10n.t("nav.scenes")
+        case .statistics: return L10n.t("nav.statistics")
         case .logs: return L10n.t("nav.logs")
         case .settings: return L10n.t("nav.settings")
         }
@@ -51,7 +51,7 @@ final class AppStore: ObservableObject {
     @Published var settingsTab = "通用"
     @Published var addingSubscription = false
     @Published var showingDiagnostics = false
-    @Published var coreReady = false { didSet { if coreReady != oldValue { management.event(L10n.t(coreReady ? "nm.ready" : "status.not_running")) } } }
+    @Published var coreReady = false { didSet { if coreReady != oldValue { management.event(L10n.t(coreReady ? "nm.ready" : "status.not_running"),kind:.core) } } }
     @Published var coreVersion = L10n.t("status.not_running")
     var proxies:[String:ProxyNode] {
         get { runtime.proxies }

@@ -67,17 +67,8 @@ struct StatisticsPage: View {
                     if days.isEmpty {
                         Text(L10n.t("nm.noData")).foregroundStyle(.secondary)
                     } else {
-                        Panel {
-                            VStack(alignment:.leading,spacing:9) {
-                                let peak = days.map { $0.upload+$0.download }.max() ?? 0
-                                ForEach(days,id:\.date) { day in
-                                    HStack {
-                                        Text(day.date,format:.dateTime.month().day()).frame(width:78,alignment:.leading)
-                                        UsageBar(fraction:Double(day.upload+day.download)/Double(max(1,peak)))
-                                        Text(size(day.upload+day.download)).monospacedDigit().frame(width:110,alignment:.trailing)
-                                    }
-                                }
-                            }
+                        if period > 1 {
+                            UsageTrend(days:days,count:period,budgetGB:model.preferences.budgetGB)
                         }
                         LumaSegmentedControl(L10n.t("nm.stats"),selection:$dimension,options:[
                             .init(L10n.t("nm.app"),value:"app"),.init(L10n.t("nm.node"),value:"node"),
@@ -115,8 +106,13 @@ struct TimelineSheet: View {
                 LazyVStack(alignment:.leading,spacing:12) {
                     if model.records.events.isEmpty { Text(L10n.t("nm.noData")) }
                     ForEach(model.records.events) { event in
-                        HStack(alignment:.firstTextBaseline) {
-                            Text(event.date,format:.dateTime.month().day().hour().minute().second()).monospacedDigit().foregroundStyle(.secondary)
+                        HStack(alignment:.center,spacing:12) {
+                            let kind = event.kind ?? .general
+                            Image(systemName:kind.rawValue)
+                                .foregroundStyle(kind == .warning ? Color.orange : LumaPalette.accent)
+                                .frame(width:30,height:30).background(LumaPalette.tile,in:Circle())
+                            Text(event.date,format:.dateTime.month().day().hour().minute().second().locale(L10n.currentLocale))
+                                .font(.system(size:12)).monospacedDigit().foregroundStyle(.secondary).frame(width:155,alignment:.leading)
                             Text(event.text).textSelection(.enabled)
                         }
                         RowDivider()
@@ -169,7 +165,16 @@ struct QualityPage: View {
                     .disabled(!store.coreReady || store.testRunning || nodes.isEmpty)
             }
             Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).toggleStyle(.checkbox)
-            Text(L10n.t("nm.metrics")).font(.system(size:12)).foregroundStyle(.secondary)
+            HStack(spacing:12) {
+                Text(L10n.t("nm.node")).padding(.leading,28)
+                Spacer()
+                Text(L10n.t("nm.samples")).frame(width:60)
+                Text(L10n.t("nm.success")).frame(width:72)
+                Text(L10n.t("nm.mean")).frame(width:88)
+                Text(L10n.t("nm.jitter")).frame(width:74)
+                Color.clear.frame(width:18,height:1)
+            }.font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
+                .padding(.horizontal,16).help(L10n.t("nm.metrics"))
             ScrollView {
                 LazyVStack(spacing:0) {
                     ForEach(rows) { row in
@@ -186,12 +191,16 @@ struct QualityPage: View {
                             }
                             Spacer()
                             let q = row.quality
-                            Text(verbatim:q.count == 0 ? "—" : "\(q.count) · \(q.percent)%").monospacedDigit()
-                            LatencyChip(delay:q.count == 0 ? row.node.delay : q.latency,failed:q.count > 0 && q.latency == nil)
-                            Text(verbatim:q.jitter.map { "± \($0) ms" } ?? "—").frame(width:80)
+                            Text(verbatim:String(q.count)).frame(width:60)
+                            Text(verbatim:q.count == 0 ? "—" : String(q.percent)+"%").frame(width:72)
+                            Group {
+                                if q.count == 0 { Text("—") }
+                                else { LatencyChip(delay:q.latency,failed:q.latency == nil) }
+                            }.frame(width:88)
+                            Text(verbatim:q.jitter.map { String($0)+" ms" } ?? "—").frame(width:74)
                             Button { note = row.note; editing = row.node } label: { Image(systemName:"pencil") }
-                                .buttonStyle(.plain).help(L10n.t("nm.tags"))
-                        }.padding(.vertical,11)
+                                .buttonStyle(.plain).frame(width:18).help(L10n.t("nm.tags"))
+                        }.monospacedDigit().padding(.vertical,11)
                         RowDivider()
                     }
                 }.padding(.horizontal,16).background(LumaPalette.card,in:RoundedRectangle(cornerRadius:14))

@@ -34,6 +34,7 @@ struct AnalysisSheet: View {
         let rules = model.rules(for:store.database.activeProfileID) + (preview ? draft : store.currentCustomRules)
         let hidden = RouteAnalysis.shadowed(rules)
         let matches = rules.map { RouteAnalysis.match($0,host:host,process:process) }
+        let testing = !host.isEmpty || !process.isEmpty
         let first = matches.firstIndex(of:.yes)
         let uncertain = matches.prefix(first ?? matches.count).contains(.unknown)
         VStack(alignment:.leading,spacing:16) {
@@ -53,18 +54,29 @@ struct AnalysisSheet: View {
             ScrollView {
                 SessionList(model:model)
                 LazyVStack(alignment:.leading,spacing:10) {
+                    if rules.isEmpty { Text(L10n.t("nm.noRules")).foregroundStyle(.secondary) }
                     ForEach(Array(rules.enumerated()),id:\.element.id) { i,rule in
                         HStack {
-                            Text(verbatim:"#\(i+1)  "+rule.yamlRule).foregroundStyle(rule.enabled ? Color.primary : Color.secondary)
+                            Text(verbatim:"#\(i+1)").monospacedDigit().foregroundStyle(.secondary).frame(width:38)
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(rule.payload).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                Text(CompositionRouting.types.first { $0.value == rule.type }?.label ?? rule.type)
+                                    .font(.system(size:12)).foregroundStyle(.secondary)
+                            }
                             Spacer()
-                            if let earlier = hidden[rule.id] {
+                            if !rule.enabled { StatusPill(text:L10n.t("nm.disabled"),color:.secondary) }
+                            else if let earlier = hidden[rule.id] {
                                 StatusPill(text:L10n.t("nm.shadow")+" #"+String(earlier),color:.orange)
-                            } else if matches[i] == .unknown { StatusPill(text:"?",color:.secondary) }
-                            else if matches[i] == .yes { StatusPill(text:L10n.t(i == first ? "nm.match" : "nm.later")) }
-                        }
+                            } else if testing && matches[i] == .unknown { StatusPill(text:L10n.t("nm.pending"),color:.secondary) }
+                            else if testing && matches[i] == .yes {
+                                StatusPill(text:L10n.t(i == first ? (uncertain ? "nm.maybe" : "nm.match") : "nm.later"))
+                            }
+                            Image(systemName:"arrow.right").foregroundStyle(.secondary)
+                            Text(L10n.displayGroupName(rule.target)).lineLimit(1).truncationMode(.middle).frame(width:145,alignment:.leading)
+                        }.help(rule.yamlRule).opacity(rule.enabled ? 1 : 0.65)
                         RowDivider()
                     }
-                }
+                }.padding(.top,12)
             }
             Button(L10n.t("action.close")) { dismiss() }.keyboardShortcut(.cancelAction)
         }.font(.system(size:13)).padding(24).frame(width:680,height:575)
@@ -95,7 +107,7 @@ struct SmartSheet: View {
     }
     var body: some View {
         let choices = eligible
-        let current = selected ?? choices.first
+        let current = selected.flatMap { choices.contains($0) ? $0 : nil } ?? (selected == nil ? choices.first : nil)
         VStack(alignment:.leading,spacing:16) {
             Text(L10n.t("nm.smartTitle")).font(.title2.bold())
             ScrollView {
@@ -111,18 +123,19 @@ struct SmartSheet: View {
                             TextField("US",text:$region).textFieldStyle(LumaTextFieldStyle()).frame(width:100)
                         }
                         RowDivider()
-                        NativeRow(title:L10n.t("nm.node")) {
+                        NativeRow(title:L10n.t("nm.node"),detail:choices.isEmpty ? nil : L10n.t("nm.eligible")+" · "+String(choices.count)) {
                             LumaPicker(L10n.t("nm.node"),selection:$selected,value:current?.title ?? "—") {
                                 ForEach(choices) { Text($0.title).tag(Optional($0)) }
                             }.frame(width:260).disabled(choices.isEmpty)
                         }
                         RowDivider()
-                        NativeRow(title:L10n.t("nm.fallback"),detail:L10n.t("nm.failHint")) {
+                        NativeRow(title:L10n.t("nm.fallback"),detail:automatic ? L10n.t("nm.failHint") : L10n.t("nm.pinned")) {
                             Toggle("",isOn:$automatic).toggleStyle(.switch).labelsHidden().disabled(choices.count < 2)
                         }
                     }
-                    Text(L10n.t("nm.available")).foregroundStyle(.secondary)
-                    if automatic { Text(choices.filter { $0 != current }.prefix(3).map(\.title).joined(separator:" → ")) }
+                    Text(L10n.t(choices.isEmpty ? "nm.emptyChoices" : "nm.scopeHost"))
+                        .font(.system(size:12)).foregroundStyle(.secondary).help(L10n.t("nm.available"))
+                    if automatic && choices.count > 1 { Text(choices.filter { $0 != current }.prefix(3).map(\.title).joined(separator:" → ")) }
                     SessionList(model:model)
                     SettingsGroup {
                         NativeRow(title:L10n.t("nm.lookup"),detail:exit.isEmpty ? L10n.t("nm.ipHint") : exit) {

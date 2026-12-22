@@ -17,7 +17,7 @@ final class PreferenceCoordinator {
                 settings.mode = mode
                 try await app.store.saveSettingsAsync(settings)
                 app.database.settings = settings
-                app.management.event(L10n.f("app.log.mode_switched",mode.label))
+                app.management.event(L10n.f("app.log.mode_switched",mode.label),kind:.route)
                 app.appendLog(source:L10n.t("log.source.proxy"),message:L10n.f("app.log.mode_switched", mode.label))
             } catch {
                 let original = error
@@ -121,7 +121,7 @@ final class PreferenceCoordinator {
             try await app.store.saveChoiceAsync(group:key,node:value)
             app.coordinator.rememberSelections(updated)
             app.database.savedChoices[key] = value
-            app.management.event(group+" → "+(node ?? L10n.t("nm.auto")))
+            app.management.event(group+" → "+(node ?? L10n.t("nm.auto")),kind:.route)
             app.proxies = updated
             app.serviceChecks.routesChanged(updated,providers:app.monitor.cachedProviders)
         } catch {

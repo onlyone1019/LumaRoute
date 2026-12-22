@@ -31,6 +31,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
     }
     private struct ProfileShape: Equatable { let id: UUID; let name: String; let remote: Bool }
     private struct MenuShape: Equatable {
+        let temporary: Int
         let groups: [GroupShape]
         let profiles: [ProfileShape]
         let core: String
@@ -97,7 +98,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             return
         }
         let groups = store.groups
-        let next = MenuShape(groups:groups.map { GroupShape(name:$0.name,type:$0.type,members:$0.all ?? [],kinds:($0.all ?? []).map { store.proxies[$0]?.type ?? "" }) },profiles:store.database.profiles.map { ProfileShape(id:$0.id,name:$0.name,remote:$0.isRemote) },core:store.coreVersion,mixedPort:store.database.settings.mixedPort,controllerPort:store.database.settings.controllerPort)
+        let next = MenuShape(temporary:store.management.rules(for:store.database.activeProfileID).count,groups:groups.map { GroupShape(name:$0.name,type:$0.type,members:$0.all ?? [],kinds:($0.all ?? []).map { store.proxies[$0]?.type ?? "" }) },profiles:store.database.profiles.map { ProfileShape(id:$0.id,name:$0.name,remote:$0.isRemote) },core:store.coreVersion,mixedPort:store.database.settings.mixedPort,controllerPort:store.database.settings.controllerPort)
         if shape == next || !openMenus.isEmpty { refreshMenuState(); return }
         shape = next
         menu.removeAllItems(); columns.removeAll(); contents.removeAll(); groupMenus.removeAll()
@@ -108,6 +109,9 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         track(toggleItem) { item,store in
             item.title = store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect")
             item.isEnabled = store.connected || (store.coreReady && !store.busy && store.activeProfile != nil)
+        }
+        if next.temporary > 0 {
+            add(L10n.t("nm.session")+" · "+String(next.temporary)) { [weak self] in self?.show(.rules) }
         }
         let mode = NSMenu(title:L10n.t("menubar.outbound_mode")); mode.autoenablesItems = false
         for (value,title,key) in [(RouteMode.global,L10n.t("menubar.mode.global"),"g"),(.rule,L10n.t("menubar.mode.rule"),"r"),(.direct,L10n.t("menubar.mode.direct"),"d")] {

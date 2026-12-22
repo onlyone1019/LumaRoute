@@ -3,6 +3,7 @@ import LumaRouteCore
 
 struct RulesPage: View {
     @EnvironmentObject var store: AppStore
+    @State private var analyzing = false
     @State private var draftEntries: [CustomRuleEntry] = []
     @State private var lastSyncedRules: [CustomRule] = []
     @State private var lastSyncedGroups: [CustomRuleGroup] = []
@@ -49,6 +50,8 @@ struct RulesPage: View {
     var body: some View {
         VStack(spacing: 16) {
             PageHeader(title: L10n.t("nav.rules"), subtitle: scopeSubtitle) {
+                Button(L10n.t("nm.analyze")) { analyzing = true }
+                    .sheet(isPresented:$analyzing) { AnalysisSheet(model:store.management,draft:draftFlat.rules) }
                 if tab == "custom" {
                     Button {
                         groupSheetMode = .create

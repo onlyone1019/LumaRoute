@@ -7,6 +7,7 @@ struct RoutingRuleSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var rule: CustomRule
     @State private var profileID: UUID?
+    @State private var duration = 0
     @State private var importing = false
     @State private var failure: String?
     private var isApplication: Bool { rule.type.hasPrefix("PROCESS-") }
@@ -19,7 +20,7 @@ struct RoutingRuleSheet: View {
         }
         return trimmed
     }
-    private var replaces: Bool { !normalizedPayload.isEmpty && store.currentCustomRules.contains { $0.id != rule.id && $0.type == rule.type && $0.payload == normalizedPayload } }
+    private var replaces: Bool { duration == 0 && !normalizedPayload.isEmpty && store.currentCustomRules.contains { $0.id != rule.id && $0.type == rule.type && $0.payload == normalizedPayload } }
     private var resolvedGroupID: UUID? {
         guard let groupID = rule.groupID,
               store.currentCustomRuleGroups.contains(where: { $0.id == groupID })
@@ -43,7 +44,10 @@ struct RoutingRuleSheet: View {
                 ForEach(store.routingTargets,id:\.name) { Text($0.label).tag($0.name) }
                 if !store.routingTargets.contains(where:{$0.name == rule.target}) { Text(L10n.f("routing_sheet.missing_target", L10n.displayGroupName(rule.target))).tag(rule.target) }
             }
-            if !store.currentCustomRuleGroups.isEmpty {
+            LumaPicker(L10n.t("nm.duration"),selection:$duration,value:L10n.t("nm.time"+String(duration)),showsLabel:true) {
+                ForEach([0,15,60,240,-1,-2],id:\.self) { Text(L10n.t("nm.time"+String($0))).tag($0) }
+            }
+            if duration == 0 && !store.currentCustomRuleGroups.isEmpty {
                 LumaPicker(
                     L10n.t("routing_sheet.group"),
                     selection: Binding<UUID?>(
@@ -59,11 +63,13 @@ struct RoutingRuleSheet: View {
                     }
                 }
             }
+            if duration == 0 {
             Toggle(L10n.t("routing_sheet.enable_rule"),isOn:$rule.enabled).toggleStyle(.checkbox)
             Text(resolvedGroupID == nil
                  ? L10n.t("routing_sheet.priority_hint_root")
                  : L10n.t("routing_sheet.priority_hint_group"))
                 .font(.system(size:12)).foregroundStyle(.secondary)
+            } else { Text(L10n.t("nm.sessionHint")).foregroundStyle(.orange) }
             if replaces { Text(L10n.t("routing_sheet.replaces_hint")).foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
@@ -76,7 +82,15 @@ struct RoutingRuleSheet: View {
                             if ["DOMAIN","DOMAIN-SUFFIX"].contains(proposed.type) {
                                 proposed.payload = try CompositionRouting.normalizedDomain(proposed.payload)
                             }
-                            try await store.saveRoutingRule(proposed,profileID:profileID); dismiss()
+                            if duration != 0,let profileID {
+                                proposed.id = UUID()
+                                proposed.enabled = true
+                                proposed.groupID = nil
+                                let until = duration == -1 ? Calendar.current.dateInterval(of:.day,for:Date())?.end :
+                                    duration == -2 ? nil : Date().addingTimeInterval(Double(duration*60))
+                                try await store.management.install(SessionRoute(profile:profileID,rule:proposed,until:until),on:store)
+                            } else { try await store.saveRoutingRule(proposed,profileID:profileID) }
+                            dismiss()
                         } catch { failure = Redactor.clean(error.localizedDescription) }
                     }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(store.activeProfile == nil || normalizedPayload.isEmpty)

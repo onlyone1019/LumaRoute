@@ -71,6 +71,7 @@ final class NetworkRecoveryCoordinator {
     }
     // A lost proxy lease alone does not invalidate the core or its TUN.
     func handleLeaseLoss(_ app:AppStore,unconfirmed:Bool = false) async {
+        app.management.event(L10n.t(unconfirmed ? "proxy.release_unconfirmed" : "proxy.exclusive_lost"))
         LocalDiagnostics.record("proxy.lease",unconfirmed ? .pending : .lost)
         let wasBusy = app.busy
         app.busy = true
@@ -184,6 +185,8 @@ final class NetworkRecoveryCoordinator {
     func prepareForSleep(_ app: AppStore) {
         app.cancelAllChecks()
         LocalDiagnostics.record("network.sleep")
+        app.management.event(L10n.t("nm.sleep"))
+        app.management.probeTask?.cancel()
         self.sleeping = true; self.sleepCycle &+= 1
         self.networkChangeTask?.cancel(); self.networkChangeTask = nil; self.pendingNetworkReset = false
         self.postBusyResumeTask?.cancel(); self.postBusyResumeTask = nil; self.pendingPostBusyNetworkResume = false; self.pendingPostBusyConnectionReset = false
@@ -212,6 +215,7 @@ final class NetworkRecoveryCoordinator {
     func resumeAfterNetworkChange(_ app: AppStore, resetConnections: Bool = false) async {
         guard !app.shuttingDown,app.runner != nil else { return }
         LocalDiagnostics.record("network.resume",.begin)
+        app.management.event(L10n.t("nm.wake"))
         self.sleeping = false; app.recovery.allowImmediateRetry()
         let cycle = self.sleepCycle, revision = app.coordinator.configurationRevision
         if app.busy { self.pendingPostBusyNetworkResume = true; self.pendingPostBusyConnectionReset = self.pendingPostBusyConnectionReset || resetConnections; app.monitor.refreshPending = true; return }

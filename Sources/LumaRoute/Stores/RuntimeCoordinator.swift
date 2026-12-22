@@ -70,6 +70,7 @@ final class RuntimeCoordinator {
                 return (storage,try storage.load())
             }.value
             app.store = storage
+            await app.management.start(app)
             do { try await Task.detached { try storage.cleanInterruptedBackupWork() }.value }
             catch { app.appendLog(level:"warning",source:L10n.t("log.source.backup"),message:Redactor.clean(error.localizedDescription)) }
             app.database = database
@@ -407,6 +408,7 @@ final class RuntimeCoordinator {
     }
     func shutdown(_ app: AppStore) async {
         guard !app.shuttingDown else { return }; app.shuttingDown = true
+        await app.management.stop()
         app.serviceChecks.cancel()
         let started = ProcessInfo.processInfo.systemUptime
         LocalDiagnostics.record("shutdown",.begin)

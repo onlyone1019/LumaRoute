@@ -89,8 +89,9 @@ extension AppStore {
         let previous = database
         _ = try await store.backupAsync(previous, automatic: true, preserving: url)
         do {
-            let applied = try await applyConfiguration(.init(settings: restored.settings, source: source, strategies: strategies, profileID: restored.activeProfileID, ruleSubscriptions: snapshots, configuration: restored, persistNodeSources: false, preserveLiveSelection: false))
+            let applied = try await applyConfiguration(.init(settings: restored.settings, source: source, strategies: strategies, profileID: restored.activeProfileID, ruleSubscriptions: snapshots, configuration: restored, persistNodeSources: false, preserveLiveSelection: false, includeSessionRoutes:false))
             try await store.commitBackupAsync(restored, profiles: contents, from: url, nodeSources: applied.nodeSources)
+            management.overrides = []
             lifecycle.cancelApproval(self)
             await coordinator.confirm(self,restored)
             var missingLinks: [String] = []

@@ -22,6 +22,7 @@ import LumaRouteCore
 
 struct LogsPage:View {
     @EnvironmentObject var store:AppStore
+    @State private var events = false
     @State var state=LogsPageState()
     var items:[LogEntry] {
         #if PERFORMANCE_REGRESSION
@@ -37,6 +38,8 @@ struct LogsPage:View {
         let snapshot=items
         return VStack(spacing:16) {
             PageHeader(title:L10n.t("nav.logs"),subtitle:L10n.f("logs.count", snapshot.count)) {
+                Button(L10n.t("nm.timeline")) { events = true }
+                    .sheet(isPresented:$events) { TimelineSheet(model:store.management) }
                 Button { state.snapshot=state.paused ? []:store.logs; state.paused.toggle() } label:{ Label(state.paused ? L10n.t("action.resume") : L10n.t("action.pause"),systemImage:state.paused ? "play":"pause") }
                 Button { store.logs=[]; state.snapshot=[] } label:{ Label(L10n.t("action.clear"),systemImage:"trash") }
                 Button { state.prepareExport(store.logs,coreStatus:store.coreVersion) } label:{ Label(L10n.t("logs.export_diagnostics"),systemImage:"square.and.arrow.up") }

@@ -23,6 +23,7 @@ final class LatencyTestManager {
             var lastPublication = ContinuousClock.now
             @MainActor func publish() {
                 guard !changes.isEmpty, self.testGeneration == generation else { return }
+                app.management.measure(changes)
                 app.runtime.proxies.merge(changes) { _, updated in updated }
                 app.menuStateDidChange.send()
                 changes.removeAll(keepingCapacity:true)

@@ -154,7 +154,8 @@ final class ConfigurationCoordinator {
         var proposed = settings ?? state.settings
         let content: String?
         if replay || source != nil { content = source } else { content = try await app.activeSource(profileID,configuration:state,nodeSourceOperationID:nodeSourceOperationID) }
-        let customRules = rules ?? targetProfile?.composition?.customRules ?? state.customRules
+        let baseRules = rules ?? targetProfile?.composition?.customRules ?? state.customRules
+        let customRules = request.includeSessionRoutes ? app.management.rules(for:targetProfile?.id) + baseRules : baseRules
         let strategyProfile = profileID ?? state.activeProfileID
         let groupStrategies = strategies ?? (state.groupStrategies ?? []).filter { $0.profileID == strategyProfile }
         let ruleSnapshots: [RuleSubscriptionSnapshot]
@@ -271,7 +272,7 @@ final class ConfigurationCoordinator {
             result.nodeCount = prepared.metadata.nodeIdentities.count
         }
         guard !app.shuttingDown, revision == configurationRevision else { throw CancellationError() }
-        active = ConfigurationRequest(settings:proposed,source:content,rules:customRules,strategies:groupStrategies,
+        active = ConfigurationRequest(settings:proposed,source:content,rules:baseRules,strategies:groupStrategies,
             profileID:strategyProfile,selectionSnapshot:selections,ruleSubscriptions:ruleSnapshots,
             persistNodeSources:false, preserveLiveSelection:false)
         pending = (prepared.metadata,compositionProfile)
@@ -332,7 +333,8 @@ final class ConfigurationCoordinator {
         let content: String?
         if source != nil { content = source } else { content = try await app.activeSource(configuration:state) }
         let profile = state.profiles.first { $0.id == state.activeProfileID }
-        let effectiveRules = rules ?? profile?.composition?.customRules ?? state.customRules
+        let baseRules = rules ?? profile?.composition?.customRules ?? state.customRules
+        let effectiveRules = app.management.rules(for:profile?.id) + baseRules
         let strategies = (state.groupStrategies ?? []).filter { $0.profileID == state.activeProfileID }
         let snapshots: [RuleSubscriptionSnapshot]
         if let frozenRules { snapshots = frozenRules }
@@ -378,7 +380,7 @@ final class ConfigurationCoordinator {
             }
         }
         active?.source = content
-        active?.rules = effectiveRules
+        active?.rules = baseRules
         active?.ruleSubscriptions = snapshots
         app.monitor.healthFailures = 0
         app.monitor.lastRuleRefresh = .distantPast

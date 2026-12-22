@@ -3,6 +3,7 @@ import SwiftUI
 import LumaRouteCore
 
 struct SettingsGeneralTab:View {
+    @EnvironmentObject var store: AppStore
     let live:NetworkSettings
     let busy:Bool
     @Binding var draft:NetworkSettings
@@ -22,6 +23,8 @@ struct SettingsGeneralTab:View {
                     Toggle(L10n.t("settings.general.connect_on_launch"),isOn:Binding(get:{live.connectOnLaunch},set:{ value in applyImmediate(L10n.t("busy.saving_startup")) { $0.connectOnLaunch = value } }))
                         .labelsHidden().toggleStyle(.switch).disabled(busy)
                 }
+                RowDivider()
+                ManagementSettings(model:store.management)
                 RowDivider()
                 NativeRow(title:L10n.t("settings.general.appearance")) {
                     LumaPicker(L10n.t("settings.general.appearance"),selection:Binding(get:{live.appearance},set:{ value in applyImmediate(L10n.t("busy.switching_appearance")) { $0.appearance = value } }),value:["system":L10n.t("settings.language.system"),"light":L10n.t("settings.appearance.light"),"dark":L10n.t("settings.appearance.dark")][live.appearance] ?? live.appearance) {

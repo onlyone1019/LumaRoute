@@ -14,4 +14,5 @@ struct ConfigurationRequest {
     var persistNodeSources = true
     var preserveLiveSelection = true
     var waitsForCommit = false
+    var includeSessionRoutes = true
 }

@@ -7,7 +7,7 @@ import OSLog
 import LumaRouteCore
 
 enum AppPage: String, CaseIterable, Identifiable {
-    case overview = "概览", subscriptions = "订阅", proxies = "代理", checks = "检测", connections = "连接", rules = "规则", logs = "日志", settings = "设置"
+    case overview = "概览", subscriptions = "订阅", proxies = "代理", checks = "检测", connections = "连接", rules = "规则", scenes = "场景", statistics = "统计", logs = "日志", settings = "设置"
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -17,12 +17,14 @@ enum AppPage: String, CaseIterable, Identifiable {
         case .checks: return L10n.t("nav.checks")
         case .connections: return L10n.t("nav.connections")
         case .rules: return L10n.t("nav.rules")
+        case .scenes: return L10n.t("nm.scenes")
+        case .statistics: return L10n.t("nm.stats")
         case .logs: return L10n.t("nav.logs")
         case .settings: return L10n.t("nav.settings")
         }
     }
     var icon: String {
-        switch self { case .overview:return "gauge.with.dots.needle.50percent"; case .subscriptions:return "tray.full"; case .proxies:return "network"; case .checks:return "checkmark.shield"; case .connections:return "arrow.left.arrow.right"; case .rules:return "arrow.triangle.branch"; case .logs:return "doc.plaintext"; case .settings:return "gearshape" }
+        switch self { case .overview:return "gauge.with.dots.needle.50percent"; case .subscriptions:return "tray.full"; case .proxies:return "network"; case .checks:return "checkmark.shield"; case .connections:return "arrow.left.arrow.right"; case .rules:return "arrow.triangle.branch"; case .scenes:return "rectangle.3.group"; case .statistics:return "chart.bar"; case .logs:return "doc.plaintext"; case .settings:return "gearshape" }
     }
 }
 struct ConfigurationApplication {
@@ -35,6 +37,7 @@ struct ConfigurationApplication {
 final class AppStore: ObservableObject {
     let coordinator = ConfigurationCoordinator()
     let lifecycle = RuntimeCoordinator()
+    let management = NetworkManager()
     let network = NetworkRecoveryCoordinator()
     let subscriptions = SubscriptionManager()
     let monitor = RuntimeMonitor()
@@ -48,7 +51,7 @@ final class AppStore: ObservableObject {
     @Published var settingsTab = "通用"
     @Published var addingSubscription = false
     @Published var showingDiagnostics = false
-    @Published var coreReady = false
+    @Published var coreReady = false { didSet { if coreReady != oldValue { management.event(L10n.t(coreReady ? "nm.ready" : "status.not_running")) } } }
     @Published var coreVersion = L10n.t("status.not_running")
     var proxies:[String:ProxyNode] {
         get { runtime.proxies }

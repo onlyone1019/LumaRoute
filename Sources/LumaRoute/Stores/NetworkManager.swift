@@ -113,17 +113,22 @@ struct NetworkRecords: Codable {
         if let handler { RemoveEventHandler(handler) }
         await flush()
     }
-    func flush() async {
+    func flush(now: Date = Date()) async {
+        prune(now:now)
         guard dirty, let history else { return }
         dirty = false
-        prune()
         do { try await history.save(records,key:"records") }
         catch { dirty = true; app?.report(error) }
     }
-    private func prune() {
-        let cutoff = Date().addingTimeInterval(-7*86400)
-        let earliest = Calendar.current.date(byAdding:.day,value:-29,to:Calendar.current.startOfDay(for:Date()))!
-        records.days.removeAll { $0.date < earliest }
+    private func prune(now: Date = Date()) {
+        let cutoff = now.addingTimeInterval(-7*86400)
+        let earliest = Calendar.current.date(byAdding:.day,value:-29,to:Calendar.current.startOfDay(for:now))!
+        if records.days.contains(where:{ $0.date < earliest }) {
+            records.days.removeAll { $0.date < earliest }
+            dirty = true
+        }
+        guard records.samples.values.contains(where:{ samples in samples.contains { $0.date < cutoff } }) else { return }
+        dirty = true
         records.samples = records.samples.compactMapValues {
             let recent = $0.filter { $0.date >= cutoff }
             return recent.isEmpty ? nil : recent

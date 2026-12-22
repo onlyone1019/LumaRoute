@@ -216,7 +216,7 @@ final class NetworkRecoveryCoordinator {
     func resumeAfterNetworkChange(_ app: AppStore, resetConnections: Bool = false) async {
         guard !app.shuttingDown,app.runner != nil else { return }
         LocalDiagnostics.record("network.resume",.begin)
-        app.management.event(L10n.t("nm.wake"),kind:.wake)
+        if sleeping { app.management.event(L10n.t("nm.wake"),kind:.wake) }
         self.sleeping = false; app.recovery.allowImmediateRetry()
         let cycle = self.sleepCycle, revision = app.coordinator.configurationRevision
         if app.busy { self.pendingPostBusyNetworkResume = true; self.pendingPostBusyConnectionReset = self.pendingPostBusyConnectionReset || resetConnections; app.monitor.refreshPending = true; return }

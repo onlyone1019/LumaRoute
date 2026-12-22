@@ -4,6 +4,7 @@ import LumaRouteCore
 struct SessionList: View {
     @EnvironmentObject var store: AppStore
     @ObservedObject var model: NetworkManager
+    @State var ending: SessionRoute? = nil
     var body: some View {
         let routes = model.overrides.filter { $0.profile == store.database.activeProfileID }
         if !routes.isEmpty {
@@ -14,11 +15,24 @@ struct SessionList: View {
                         if route.expired { StatusPill(text:L10n.t("nm.expiring"),color:.orange) }
                         else if let until = route.until { Text(until,style:.time) }
                         else { StatusPill(text:L10n.t(route.selection == nil ? "nm.time-2" : "nm.auto")) }
-                        Button(L10n.t("nm.end")) {
-                            store.perform { try await model.replace(model.overrides.filter { $0.id != route.id },on:store) }
-                        }.disabled(store.busy)
+                        Button(role:.destructive) { ending = route } label: {
+                            Image(systemName:"trash").frame(width:24,height:24)
+                        }.buttonStyle(.borderless).disabled(store.busy || !store.coreReady)
+                            .help(L10n.t("nm.end")).accessibilityLabel(L10n.t("nm.end")+" "+route.rule.payload)
                     }
                 }
+            }
+            .alert(L10n.t("nm.endTitle"),isPresented:Binding(get:{ ending != nil },set:{ if !$0 { ending = nil } }),presenting:ending) { route in
+                Button(L10n.t("action.cancel"),role:.cancel) {}
+                Button(L10n.t("nm.end"),role:.destructive) {
+                    store.perform {
+                        guard store.database.activeProfileID == route.profile,
+                              model.overrides.contains(where:{ $0.id == route.id }) else { return }
+                        try await model.replace(model.overrides.filter { $0.id != route.id },on:store)
+                    }
+                }
+            } message: { route in
+                Text(verbatim:route.rule.payload+" → "+route.rule.target+"\n"+L10n.t("nm.endDetail"))
             }
         }
     }

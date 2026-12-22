@@ -16,6 +16,7 @@ enum HelperTransportError: Error {
     var networkSetup: NetworkServiceSetup = .install
     var calls: [String] = []
     var requests: [HelperRequest] = []
+    var routingFailures = 0
     var startFailures = 0
     var statusFailures = 0
     var preflightFailures = 0
@@ -35,6 +36,10 @@ enum HelperTransportError: Error {
         onDispatch?()
         calls.append(request.action)
         requests.append(request)
+        if request.action == "apply-routing",routingFailures > 0 {
+            routingFailures -= 1
+            throw LumaError.message("fixture routing rejected")
+        }
         if request.action == "status" {
             if statusFailures > 0 {
                 statusFailures -= 1

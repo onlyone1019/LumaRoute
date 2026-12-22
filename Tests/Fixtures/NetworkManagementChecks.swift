@@ -3,6 +3,40 @@ import SwiftUI
 import LumaRouteCore
 
 extension ServiceCheckQA {
+    @MainActor static func verifyIdleHistory(_ app:AppStore) async throws {
+        let model = app.management
+        await model.start(app)
+        let now = Date()
+        let today = Calendar.current.startOfDay(for:now)
+        let oldDay = Calendar.current.date(byAdding:.day,value:-29,to:today)!
+        model.records.days = [UsageDay(today),UsageDay(oldDay)]
+        model.records.samples = ["node":[QualitySample(15,date:now.addingTimeInterval(-6*86400)),QualitySample(30,date:now)]]
+        await model.flush(now:now)
+        let db = NetworkHistory(root:app.store.root)
+        let initial = try await db.load(NetworkRecords.self,key:"records")
+        guard initial?.days.count == 2,initial?.samples["node"]?.count == 2 else {
+            throw LumaError.message("History was pruned before expiry")
+        }
+        await model.flush(now:now.addingTimeInterval(2*86400))
+        let pruned = try await db.load(NetworkRecords.self,key:"records")
+        guard pruned?.days == [UsageDay(today)],pruned?.samples["node"]?.map(\.delay) == [30] else {
+            throw LumaError.message("Idle history persisted past expiry")
+        }
+        app.busy = true
+        await app.resumeAfterNetworkChange()
+        guard !model.records.events.contains(where:{ $0.kind == .wake }) else {
+            throw LumaError.message("Ordinary path change reported a wake")
+        }
+        app.network.sleeping = true
+        await app.resumeAfterNetworkChange()
+        await app.resumeAfterNetworkChange()
+        app.network.pendingPostBusyNetworkResume = false
+        app.busy = false
+        guard model.records.events.filter({ $0.kind == .wake }).count == 1 else {
+            throw LumaError.message("Wake event missing or duplicated")
+        }
+    }
+
     @MainActor static func verifyScene(_ host:AppStore,_ root:URL,_ profile:Profile,_ source:String) async throws {
         // A fake helper receives settings. The existing loopback fixture supplies
         // controller reads so rollback can verify the original live endpoint.
@@ -17,6 +51,7 @@ extension ServiceCheckQA {
         let binary = await host.runner.binary
         app.coreUpdates = try CoreUpdates(root:folder.appendingPathComponent("cores"),bundled:binary)
         app.runner = CoreRunner(binary:binary,home:folder.appendingPathComponent("runtime"),secret:app.secret)
+        try await verifyIdleHistory(app)
         try storage.commit(app.database,profiles:[profile.id:source])
         try await app.applyConfiguration(.init(source:source))
         let scene = NetworkScene(name:"Demo",interface:"en0",gateways:["gw"],profile:profile.id,proxy:true,tun:true)
@@ -41,6 +76,7 @@ extension ServiceCheckQA {
     }
 
     @MainActor static func verifySession(_ store:AppStore,_ profile:Profile) async throws {
+        store.coreUpdates = try CoreUpdates(root:store.store.root.appendingPathComponent("cores"),bundled:await store.runner.binary)
         let model = store.management
         let rule = CustomRule(type:"DOMAIN",payload:"chatgpt.com",target:"JP-2")
         let route = SessionRoute(profile:profile.id,rule:rule,until:Date().addingTimeInterval(90))
@@ -62,27 +98,80 @@ extension ServiceCheckQA {
             throw LumaError.message("expired route remained active")
         }
         var smart = SessionRoute(profile:profile.id,rule:rule,service:.chatgpt,
-            candidates:[ProbeTarget("JP-2"),ProbeTarget("JP-1")],
+            candidates:[ProbeTarget("JP-2"),ProbeTarget("Removed"),ProbeTarget("JP-1")],
             selection:StableExit("JP-2",now:.distantPast))
         smart.next = .distantPast
         try await model.install(smart,on:store)
-        for round in 1...3 {
+        for round in 1...5 {
+            let backupReady = round >= 4
+            if round == 4 {
+                store.helperActive = true
+                store.helper.routingFailures = 1
+            }
             model.overrides[0].next = .distantPast
             model.scheduleProbe(store) { service,target,_ in
-                target.name == "JP-2" ? ProbeResult(service.classify(http:503,body:"")) :
+                if round == 2 { return ProbeResult(service.classify(http:403,body:"not available in your region")) }
+                return target.name == "JP-2" || !backupReady ? ProbeResult(service.classify(http:503,body:"")) :
                     ProbeResult(service.classify(http:200,body:"<html>ChatGPT"))
             }
             await model.probeTask?.value
             await store.operation?.value
+            if round == 4 {
+                store.helperActive = false
+                guard store.helper.routingFailures == 0,store.error != nil,
+                      model.overrides.first?.selection?.failures == 4 else {
+                    throw LumaError.message("Rejected switch lost the primary failure count")
+                }
+                store.error = nil
+            }
             let rules = try await store.api.rules()
-            guard rules.first?.proxy == (round == 3 ? "JP-1" : "JP-2") else {
+            guard rules.first?.proxy == (round == 5 ? "JP-1" : "JP-2") else {
                 throw LumaError.message("unexpected service exit on round \(round)")
             }
         }
-        try await model.replace([],on:store)
+        guard model.records.events.first?.text.hasSuffix(L10n.f("nm.failoverReason","5",ServiceCheck.Status.network.title)) == true else {
+            throw LumaError.message("Wrong failure count after unavailable backups")
+        }
+        try await verifyEndConfirmation(store)
         let scene = NetworkScene(name:"fixture",interface:"en0",gateways:["gw"],profile:profile.id,proxy:false,tun:false)
         precondition(scene.matches(.init(satisfied:true,primaryInterface:"en0",gateways:["gw"])))
         precondition(!scene.matches(.init(satisfied:true,primaryInterface:"en0",gateways:["other"])))
+    }
+
+    @MainActor static func verifyEndConfirmation(_ store:AppStore) async throws {
+        let model = store.management
+        func findButton(_ view:NSView,_ title:String) -> NSButton? {
+            if let button = view as? NSButton,button.title == title { return button }
+            for child in view.subviews {
+                if let hit = findButton(child,title) { return hit }
+            }
+            return nil
+        }
+        for cancel in [true,false] {
+            // Start in the state immediately after pressing the row's trash button.
+            let window = NSWindow(contentRect:NSRect(x:0,y:0,width:600,height:340),styleMask:[.titled],backing:.buffered,defer:false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = NSHostingView(rootView:SessionList(model:model,ending:model.overrides.first).environmentObject(store))
+            window.orderBack(nil)
+            for _ in 0..<100 where window.attachedSheet == nil { try await Task.sleep(for:.milliseconds(25)) }
+            try await Task.sleep(for:.milliseconds(300))
+            guard let alert = window.attachedSheet?.contentView,model.overrides.count == 1 else {
+                throw LumaError.message("Missing session route confirmation")
+            }
+            let action = L10n.t(cancel ? "action.cancel" : "nm.end")
+            guard let button = findButton(alert,action) else {
+                throw LumaError.message("Missing session route confirmation action "+action)
+            }
+            if cancel { try snapshot(alert,store.store.root.deletingLastPathComponent(),"end-confirm") }
+            button.performClick(nil)
+            for _ in 0..<100 where window.attachedSheet != nil { try await Task.sleep(for:.milliseconds(25)) }
+            await store.operation?.value
+            let rules = try await store.api.rules()
+            guard window.attachedSheet == nil,model.overrides.count == (cancel ? 1 : 0),rules.first?.proxy == (cancel ? "JP-1" : "Explicit") else {
+                throw LumaError.message("Session confirmation changed the wrong rules")
+            }
+        }
     }
 
     @MainActor static func inspectManagement(_ store:AppStore,_ root:URL) async throws {

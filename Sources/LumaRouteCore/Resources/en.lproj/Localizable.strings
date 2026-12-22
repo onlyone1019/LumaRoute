@@ -1312,6 +1312,10 @@
 "nm.name" = "Name";
 "nm.proxy" = "System proxy";
 "nm.gatewayHint" = "Networks can share a gateway. Enable automatic switching only for distinct networks. Applies on the next match.";
+"nm.failoverReason" = "%@ consecutive failures, last reason: %@";
+"nm.endTitle" = "End this session route?";
+"nm.endDetail" = "New connections will follow the remaining rules. Existing connections are unaffected.";
+"nm.editNote" = "Edit tags and notes…";
 "nm.end" = "End";
 "nm.simulation" = "Simulation and Session Routes";
 "nm.host" = "Domain or IP";

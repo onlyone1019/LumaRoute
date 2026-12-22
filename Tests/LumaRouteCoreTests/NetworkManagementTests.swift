@@ -20,25 +20,58 @@ final class NetworkManagementTests: XCTestCase {
         XCTAssertEqual(RouteAnalysis.match(v4,host:"192.168.1.127",process:""),.no)
         XCTAssertEqual(RouteAnalysis.match(v4,host:"192.168.1.128",process:""),.yes)
         XCTAssertEqual(RouteAnalysis.match(v6,host:"2001:db8:1::1",process:""),.yes)
+        XCTAssertEqual(RouteAnalysis.match(v6,host:"192.0.2.1",process:""),.no)
+        XCTAssertEqual(RouteAnalysis.match(v4,host:"2001:db8::1",process:""),.no)
         XCTAssertEqual(RouteAnalysis.match(v6,host:"example.com",process:""),.unknown)
         let app = CustomRule(type:"PROCESS-NAME",payload:"Codex")
         XCTAssertEqual(RouteAnalysis.match(app,host:"",process:"/Applications/Codex"),.yes)
         XCTAssertEqual(RouteAnalysis.match(app,host:"",process:""),.unknown)
     }
+    func testProcessOnlyPreviewRespectsMissingDomainAndCase() throws {
+        let app = CustomRule(type:"PROCESS-NAME",payload:"Codex")
+        let path = CustomRule(type:"PROCESS-PATH",payload:"/Applications/Codex")
+        for type in ["DOMAIN","DOMAIN-SUFFIX","DOMAIN-KEYWORD"] {
+            let domain = CustomRule(type:type,payload:"example.com")
+            XCTAssertEqual(RouteAnalysis.match(domain,host:" ",process:"codex"),.unknown)
+            guard case .needs = try CompositionRouting.preview(rules:[domain,app],host:"",process:"codex") else {
+                return XCTFail("Earlier domain match is unresolved")
+            }
+        }
+        for rule in [app,path] {
+            XCTAssertEqual(RouteAnalysis.match(rule,host:"",process:" /applications/CODEX "),.yes)
+            guard case .matched = try CompositionRouting.preview(rules:[rule],host:"",process:" /applications/CODEX ") else {
+                return XCTFail("Process preview mismatch")
+            }
+            let duplicate = CustomRule(type:rule.type,payload:rule.payload.uppercased())
+            XCTAssertEqual(RouteAnalysis.shadowed([rule,duplicate])[duplicate.id],1)
+        }
+        XCTAssertEqual(RouteAnalysis.match(CustomRule(type:"DOMAIN-KEYWORD",payload:"192"),host:"192.0.2.1",process:""),.no)
+    }
+    func testThirdConsecutiveFailureProposesBackup() {
+        var exit = StableExit("A",now:.distantPast)
+        XCTAssertNil(exit.record(.network,backup:"B"))
+        XCTAssertNil(exit.record(.restricted,backup:"B"))
+        XCTAssertTrue(exit.shouldProbeBackups(after:.network))
+        XCTAssertEqual(exit.record(.network,backup:"B")?.current,"B")
+        XCTAssertEqual(exit.current,"A")
+        XCTAssertEqual(exit.failures,3)
+    }
     func testStableExitOnlySwitchesAfterFreshFailures() {
         let now = Date()
         var choice = StableExit("A",now:now)
         for status in [ServiceCheck.Status.limited,.challenge,.unconfirmed,.authentication,.reachable] {
-            XCTAssertFalse(choice.evaluate(.network,backup:"B",now:now))
-            XCTAssertFalse(choice.evaluate(status,backup:"B",now:now))
+            XCTAssertNil(choice.record(.network,backup:"B",now:now))
+            XCTAssertNil(choice.record(status,backup:"B",now:now))
             XCTAssertEqual(choice.failures,0)
         }
-        for _ in 1...3 { XCTAssertFalse(choice.evaluate(.network,backup:"B",now:now)) }
+        for _ in 1...3 { XCTAssertNil(choice.record(.network,backup:"B",now:now)) }
         let later = now.addingTimeInterval(301)
-        XCTAssertFalse(choice.evaluate(.restricted,backup:nil,now:later))
-        XCTAssertTrue(choice.evaluate(.network,backup:"B",now:later))
-        XCTAssertEqual(choice.current,"B")
-        XCTAssertEqual(choice.failures,0)
+        XCTAssertNil(choice.record(.restricted,backup:nil,now:later))
+        let proposed = choice.record(.network,backup:"B",now:later)
+        XCTAssertEqual(choice.failures,5)
+        XCTAssertEqual(choice.current,"A")
+        XCTAssertEqual(proposed?.current,"B")
+        XCTAssertEqual(proposed?.failures,0)
     }
     func testStatisticsBaselineAndCounterReset() throws {
         var meter = UsageMeter(), day = UsageDay(Date())

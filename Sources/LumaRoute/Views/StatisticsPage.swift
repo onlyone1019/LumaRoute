@@ -222,7 +222,8 @@ struct QualityPage: View {
                             }.frame(width:88)
                             Text(verbatim:q.jitter.map { String($0)+" ms" } ?? "—").frame(width:74)
                             Button { editing = row.node } label: { Image(systemName:"pencil") }
-                                .buttonStyle(.plain).frame(width:18).help(L10n.t("nm.tags"))
+                                .buttonStyle(.plain).frame(width:18).help(L10n.t("nm.editNote"))
+                                .accessibilityLabel(L10n.t("nm.editNote")+" "+row.id)
                         }.monospacedDigit().padding(.vertical,11)
                         RowDivider()
                     }

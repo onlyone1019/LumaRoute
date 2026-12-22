@@ -24,8 +24,9 @@ extension NetworkManager {
             throw LumaError.message(L10n.t("nm.ruleMode"))
         }
         try route.rule.validate()
+        let key = CompositionRouting.matchKey(type:route.rule.type,payload:route.rule.payload)
         let rest = overrides.filter {
-            $0.profile != route.profile || $0.rule.type != route.rule.type || $0.rule.payload != route.rule.payload
+            $0.profile != route.profile || CompositionRouting.matchKey(type:$0.rule.type,payload:$0.rule.payload) != key
         }
         try await replace([route] + rest,on:app)
     }
@@ -72,9 +73,14 @@ extension NetworkManager {
                 try await session.start(source:source,targets:route.candidates,live:live,providers:providers,
                     settings:settings,uplink:uplink?.primaryInterface,cacheHome:home)
                 status = try await check(service,pinned,session.select(pinned)).verdict.status
-                if selection.failures >= 2 && (status == .network || status == .restricted) {
+                if selection.shouldProbeBackups(after:status) {
                     for target in route.candidates where target != pinned {
-                        let result = try await check(service,target,session.select(target))
+                        // A subscription refresh can remove just one backup. Keep the
+                        // primary verdict and try the next independently selected exit.
+                        let result: ProbeResult
+                        do { result = try await check(service,target,session.select(target)) }
+                        catch is CancellationError { throw CancellationError() }
+                        catch { try Task.checkCancellation(); continue }
                         if result.verdict.status == .limited { break }
                         if result.verdict.status.countsAsAccessible,
                            route.region == nil || result.verdict.region?.uppercased() == route.region {
@@ -93,15 +99,17 @@ extension NetworkManager {
             guard !Task.isCancelled,!app.busy,!app.network.sleeping,!app.shuttingDown,app.database.settings.mode == .rule,
                   revision == app.coordinator.configurationRevision,app.network.lastRouteSnapshot == uplink,
                   let position = overrides.firstIndex(where:{ $0.id == route.id }) else { return }
-            if selection.evaluate(status,backup:backup) {
-                let old = route.rule.target
-                route.rule.target = selection.current
-                route.selection = selection
-                app.perform {
-                    try await self.install(route,on:app)
-                    self.event(service.title+" · "+old+" → "+selection.current+" · "+status.title+" ×3",kind:.route)
-                }
-            } else { overrides[position].selection = selection }
+            let proposed = selection.record(status,backup:backup)
+            overrides[position].selection = selection
+            guard let proposed else { return }
+            let old = route.rule.target
+            route.rule.target = proposed.current
+            route.selection = proposed
+            let reason = L10n.f("nm.failoverReason",String(selection.failures),status.title)
+            app.perform {
+                try await self.install(route,on:app)
+                self.event(service.title+" · "+old+" → "+proposed.current+" · "+reason,kind:.route)
+            }
         }
     }
 }

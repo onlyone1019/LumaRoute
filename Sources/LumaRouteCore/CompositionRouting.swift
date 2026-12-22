@@ -78,6 +78,9 @@ public enum CompositionRouting {
         if !host.isEmpty,self.address(host) == nil { domain = try normalized(type:"DOMAIN",payload:host) }
         for (index,rule) in rules.enumerated() where rule.enabled {
             let payload = try normalized(type:rule.type,payload:rule.payload)
+            if rule.type.hasPrefix("DOMAIN"),host.isEmpty,address == nil {
+                return .needs("第 \(index+1) 条需要域名，只有进程信息无法判断。")
+            }
             let matched: Bool
             switch rule.type {
             case "DOMAIN": matched = domain == payload
@@ -98,6 +101,8 @@ public enum CompositionRouting {
         }
         return .fallsThrough
     }
+
+    static func isAddress(_ value: String) -> Bool { address(value) != nil }
 
     private static func address(_ value: String) -> [UInt8]? {
         var bytes = [UInt8](repeating:0,count:16)

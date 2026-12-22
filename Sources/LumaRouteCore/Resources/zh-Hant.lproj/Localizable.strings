@@ -1312,6 +1312,10 @@
 "nm.name" = "名稱";
 "nm.proxy" = "系統代理";
 "nm.gatewayHint" = "不同網絡可能使用相同網關。請僅為可區分的網絡啓用自動切換。保存後在下次匹配時生效。";
+"nm.failoverReason" = "連續失敗 %@ 次，最後一次為%@";
+"nm.endTitle" = "結束這條臨時分流？";
+"nm.endDetail" = "新連線將按剩餘規則分流，現有連線不受影響。";
+"nm.editNote" = "編輯標籤和備註…";
 "nm.end" = "結束";
 "nm.simulation" = "規則模擬與臨時分流";
 "nm.host" = "域名或 IP";

@@ -398,7 +398,7 @@ private actor GatedRequests {
         try rep.representation(using:.png,properties:[:])!.write(to:directory.appendingPathComponent(name+".png"))
     }
 
-    @MainActor static func capture(_ store:AppStore,_ root:URL,_ name:String,_ locale:String,_ dark:Bool) async throws {
+    @MainActor static func capture(_ store:AppStore,_ root:URL,_ name:String,_ locale:String,_ dark:Bool,contentSize:NSSize? = nil) async throws {
         L10n.overrideLanguage = locale
         store.database.settings.appearance = dark ? "dark" : "light"
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:880,height:620),styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
@@ -412,7 +412,7 @@ private actor GatedRequests {
         window.contentView = view
         let wide = name.hasSuffix("wide") || name == "route-dark"
         let size = wide ? NSSize(width:1280,height:850) : NSSize(width:name == "route-mid" ? 1080 : 880,height:620)
-        window.setContentSize(picker ? NSSize(width:680,height:524) : size)
+        window.setContentSize(contentSize ?? (picker ? NSSize(width:680,height:524) : size))
         window.orderBack(nil)
         try await Task.sleep(for:.milliseconds(350))
         view.layoutSubtreeIfNeeded()

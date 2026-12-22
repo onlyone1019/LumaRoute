@@ -40,7 +40,7 @@ struct StatisticsPage: View {
     }
     var body: some View {
         VStack(spacing:16) {
-            PageHeader(title:L10n.t("nm.stats")) {
+            PageHeader(title:AppPage.statistics.title) {
                 LumaSegmentedControl(L10n.t("nm.range"),selection:$period,options:[
                     .init(L10n.t("nm.today"),value:1),.init(L10n.t("nm.week"),value:7),.init(L10n.t("nm.month"),value:30)
                 ])
@@ -48,12 +48,12 @@ struct StatisticsPage: View {
             ScrollView {
                 VStack(alignment:.leading,spacing:16) {
                     SettingsGroup {
-                        NativeRow(title:L10n.t("nm.collect"),detail:L10n.t("nm.privacy")) {
+                        NativeRow(title:L10n.t("nm.collect")) {
                             Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).labelsHidden().toggleStyle(.switch)
-                        }
+                        }.help(L10n.t("nm.privacy"))
                         RowDivider()
                         NativeRow(title:L10n.t("nm.budget")) {
-                            Text(verbatim:model.preferences.budgetGB == 0 ? "—" : "\(model.preferences.budgetGB) GB")
+                            Text(verbatim:model.preferences.budgetGB == 0 ? L10n.t("nm.alertOff") : "\(model.preferences.budgetGB) GB")
                             Stepper(L10n.t("nm.budget"),value:$model.preferences.budgetGB,in:0...10000).labelsHidden()
                         }
                     }
@@ -74,8 +74,7 @@ struct StatisticsPage: View {
                         LumaSegmentedControl(L10n.t("nm.stats"),selection:$dimension,options:[
                             .init(L10n.t("nm.app"),value:"app"),.init(L10n.t("nm.node"),value:"node"),
                             .init(L10n.t("nav.subscriptions"),value:"profile"),.init(L10n.t("nm.route"),value:"route")
-                        ])
-                        Text(L10n.t("nm.sampleHint")).foregroundStyle(.secondary).font(.system(size:12))
+                        ]).help(L10n.t("nm.sampleHint"))
                         LazyVStack(spacing:0) {
                             let totals = ranking
                             if totals.isEmpty {

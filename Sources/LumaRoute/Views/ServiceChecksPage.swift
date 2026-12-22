@@ -9,7 +9,7 @@ struct ServiceChecksPage: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            PageHeader(title:L10n.t("check.title")) {
+            PageHeader(title:AppPage.checks.title) {
                 Button(L10n.t("nm.smart")) { routing = true }.disabled(model.running)
                 LumaSegmentedControl(L10n.t("check.title"),selection:$model.comparing,options:[
                     .init(L10n.t("check.route"),value:false), .init(L10n.t("check.compare"),value:true)

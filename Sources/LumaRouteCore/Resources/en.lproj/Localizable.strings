@@ -1284,7 +1284,8 @@
 "nm.month" = "30 days";
 "nm.collect" = "Record traffic and manual latency tests";
 "nm.privacy" = "Local only. Keeps daily totals for 30 days and tests for 7 days. No domains.";
-"nm.budget" = "Daily alert in GB (0 disables)";
+"nm.budget" = "Daily usage alert";
+"nm.alertOff" = "Off";
 "nm.total" = "Total";
 "nm.down" = "Download";
 "nm.up" = "Upload";
@@ -1300,7 +1301,8 @@
 "nm.tag" = "Tags";
 "nm.note" = "Note";
 "nm.save" = "Save";
-"nm.sceneHint" = "Match saved networks by interface and gateway";
+"nm.gateway" = "Gateway";
+"nm.needProfile" = "Add a subscription before saving a network.";
 "nm.capture" = "Save Network…";
 "nm.noRoute" = "No active physical interface.";
 "nm.auto" = "Automatic";

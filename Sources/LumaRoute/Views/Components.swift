@@ -45,7 +45,7 @@ struct StatusDot:View {
 struct EmptyMessage:View {
     var icon:String = "tray"
     var title:String
-    var detail:String
+    var detail:String? = nil
     var actionTitle:String? = nil
     var action:(()->Void)? = nil
     var body:some View {
@@ -54,7 +54,7 @@ struct EmptyMessage:View {
                 .frame(width:64,height:64).background(LumaPalette.tile,in:Circle())
             VStack(spacing:5) {
                 Text(title).font(.system(size:16,weight:.semibold))
-                Text(detail).font(.system(size:13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                if let detail { Text(detail).font(.system(size:13)).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             }
             if let actionTitle,let action { Button(actionTitle,action:action).buttonStyle(.borderedProminent).padding(.top,4) }
         }.frame(maxWidth:.infinity,maxHeight:.infinity).padding(32)

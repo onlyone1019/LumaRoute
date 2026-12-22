@@ -1284,7 +1284,8 @@
 "nm.month" = "30 天";
 "nm.collect" = "記錄流量與手動測速歷史";
 "nm.privacy" = "僅在本機保存 30 天匯總及 7 天測速樣本，不記錄訪問域名。";
-"nm.budget" = "每日流量提醒（0 為關閉）";
+"nm.budget" = "每日流量提醒";
+"nm.alertOff" = "已關閉";
 "nm.total" = "總流量";
 "nm.down" = "下載";
 "nm.up" = "上傳";
@@ -1300,7 +1301,8 @@
 "nm.tag" = "標籤";
 "nm.note" = "備注";
 "nm.save" = "保存";
-"nm.sceneHint" = "保存當前網絡，按接口和網關匹配";
+"nm.gateway" = "閘道";
+"nm.needProfile" = "請先加入訂閱，再儲存目前網路。";
 "nm.capture" = "保存當前網絡…";
 "nm.noRoute" = "當前沒有可用的物理網絡接口。";
 "nm.auto" = "自動切換";

@@ -196,9 +196,13 @@ extension ServiceCheckQA {
         model.preferences.collect = true
         model.preferences.budgetGB = 20
         let id = store.database.activeProfileID!
-        model.currentRoute = .init(satisfied:true,primaryInterface:"en0",primaryKind:.wifi,gateways:["192.168.1.1"])
+        let gateways = ["192.168.1.1:0","fe80::1%en0%en0.0"]
+        precondition(gateways.map(SceneNetworkLabel.address) == ["192.168.1.1","fe80::1"])
+        precondition(SceneNetworkLabel.address("[fe80::2%en0]:0") == "fe80::2")
+        precondition(SceneNetworkLabel.address("2001:db8::1:0") == "2001:db8::1:0")
+        model.currentRoute = .init(satisfied:true,primaryInterface:"en0",primaryKind:.wifi,gateways:gateways)
         model.preferences.scenes = [
-            NetworkScene(name:"家庭网络 · MacBook Pro",interface:"en0",gateways:["192.168.1.1"],profile:id,
+            NetworkScene(name:"家庭网络 · MacBook Pro",interface:"en0",gateways:gateways,profile:id,
                          proxy:store.database.settings.systemProxy,tun:store.database.settings.tun,automatic:true),
             NetworkScene(name:"公司网络 · 办公室有线网络",interface:"en7",gateways:["10.10.0.1"],profile:id,proxy:false,tun:true)
         ]
@@ -220,11 +224,30 @@ extension ServiceCheckQA {
             L10n.overrideLanguage = language
             precondition(AppPage.allCases.allSatisfy { $0.title.count == 2 })
         }
+        let previousSetup = store.helper.networkSetup
+        store.helper.networkSetup = .ready
+        store.serviceSetup = .ready
         store.page = .statistics
         try await capture(store,root,"stats-wide","zh-Hans",false)
+        let savedDays = model.records.days
+        model.records.days = Array(savedDays.prefix(1))
+        model.preferences.budgetGB = 0
+        try await capture(store,root,"stats-first-wide","zh-Hans",false,contentSize:NSSize(width:1286,height:819))
+        model.records.days = savedDays
+        model.preferences.budgetGB = 20
         store.page = .scenes
         try await Task.sleep(for:.milliseconds(200))
         try await capture(store,root,"scenes-wide","zh-Hans",false)
+        let savedScenes = model.preferences.scenes
+        model.preferences.scenes = []
+        let previousProxy = store.database.settings.systemProxy
+        store.database.settings.systemProxy = true
+        try await capture(store,root,"scenes-first-wide","zh-Hans",false,contentSize:NSSize(width:1286,height:819))
+        store.database.settings.systemProxy = previousProxy
+        store.serviceSetup = previousSetup
+        store.helper.networkSetup = previousSetup
+        try await capture(store,root,"scenes-first-compact","en",true)
+        model.preferences.scenes = savedScenes
         L10n.overrideLanguage = "zh-Hans"
         let empty = NetworkManager()
         let unsampled = ServiceCheckManager()

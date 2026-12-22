@@ -1284,7 +1284,8 @@
 "nm.month" = "30 天";
 "nm.collect" = "记录流量与手动测速历史";
 "nm.privacy" = "仅在本机保存 30 天汇总及 7 天测速样本，不记录访问域名。";
-"nm.budget" = "每日流量提醒（0 为关闭）";
+"nm.budget" = "每日流量提醒";
+"nm.alertOff" = "已关闭";
 "nm.total" = "总流量";
 "nm.down" = "下载";
 "nm.up" = "上传";
@@ -1300,7 +1301,8 @@
 "nm.tag" = "标签";
 "nm.note" = "备注";
 "nm.save" = "保存";
-"nm.sceneHint" = "保存当前网络，按接口和网关匹配";
+"nm.gateway" = "网关";
+"nm.needProfile" = "先添加订阅，再保存当前网络。";
 "nm.capture" = "保存当前网络…";
 "nm.noRoute" = "当前没有可用的物理网络接口。";
 "nm.auto" = "自动切换";

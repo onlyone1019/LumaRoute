@@ -1,6 +1,29 @@
 import SwiftUI
 import LumaRouteCore
 
+// Keep the exact NWPath gateway strings for matching existing scenes.
+enum SceneNetworkLabel {
+    static func address(_ endpoint: String) -> String {
+        if endpoint.hasPrefix("["),let end = endpoint.firstIndex(of:"]") {
+            return address(String(endpoint[..<end].dropFirst()))
+        }
+        if let scope = endpoint.firstIndex(of:"%"),endpoint.contains(":") {
+            return String(endpoint[..<scope])
+        }
+        if endpoint.hasSuffix(":0"),endpoint.filter({ $0 == ":" }).count == 1 {
+            return String(endpoint.dropLast(2))
+        }
+        return endpoint
+    }
+
+    static func detail(_ interface: String,_ gateways: [String]) -> String {
+        var seen = Set<String>()
+        let addresses = gateways.map(address).filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !addresses.isEmpty else { return interface }
+        return interface+"  ·  "+L10n.t("nm.gateway")+" "+addresses.joined(separator:", ")
+    }
+}
+
 struct ScenesPage: View {
     @EnvironmentObject var store: AppStore
     @ObservedObject var model: NetworkManager
@@ -10,6 +33,14 @@ struct ScenesPage: View {
     private func mode(_ proxy: Bool,_ tun: Bool) -> String {
         let names = [proxy ? L10n.t("nm.proxy") : nil,tun ? "TUN" : nil].compactMap { $0 }
         return names.isEmpty ? L10n.t("nm.off") : names.joined(separator:" + ")
+    }
+    private var canSave: Bool {
+        !store.busy && store.activeProfile != nil && route?.satisfied == true && route?.primaryInterface != nil
+    }
+    private func capture() {
+        guard canSave,let profile = store.activeProfile,let route,let interface = route.primaryInterface else { return }
+        editing = NetworkScene(name:profile.name,interface:interface,gateways:route.gateways,profile:profile.id,
+            proxy:store.database.settings.systemProxy,tun:store.database.settings.tun)
     }
     private var current: some View {
         let settings = store.database.settings
@@ -21,7 +52,7 @@ struct ScenesPage: View {
                     .frame(width:42,height:42).background(LumaPalette.accent.opacity(0.12),in:Circle())
                 VStack(alignment:.leading,spacing:5) {
                     Text(L10n.t("nm.current")).font(.system(size:14,weight:.semibold))
-                    Text(online ? ([route?.primaryInterface ?? "—"] + (route?.gateways ?? [])).joined(separator:" · ") : L10n.t("nm.noRoute"))
+                    Text(online ? SceneNetworkLabel.detail(route?.primaryInterface ?? "—",route?.gateways ?? []) : L10n.t("nm.noRoute"))
                         .font(.system(size:12)).foregroundStyle(.secondary).textSelection(.enabled)
                 }
                 Spacer()
@@ -34,46 +65,42 @@ struct ScenesPage: View {
         }
     }
     var body: some View {
-        VStack(spacing:16) {
-            PageHeader(title:L10n.t("nm.scenes"),subtitle:L10n.t("nm.sceneHint")) {
-                Button(L10n.t("nm.capture")) {
-                    guard let profile = store.activeProfile,let route = store.network.lastRouteSnapshot,
-                          route.satisfied,let interface = route.primaryInterface else {
-                        store.notice = L10n.t("nm.noRoute")
-                        return
-                    }
-                    editing = NetworkScene(name:profile.name,interface:interface,gateways:route.gateways,profile:profile.id,
-                        proxy:store.database.settings.systemProxy,tun:store.database.settings.tun)
-                }.buttonStyle(.borderedProminent).disabled(store.busy || store.activeProfile == nil)
+        let empty = model.preferences.scenes.isEmpty
+        VStack(alignment:.leading,spacing:16) {
+            PageHeader(title:AppPage.scenes.title) {
+                if !empty {
+                    Button(L10n.t("nm.capture"),action:capture).buttonStyle(.borderedProminent).disabled(!canSave)
+                }
             }
-            ScrollView {
-                VStack(alignment:.leading,spacing:14) {
-                    current
-                    if !model.preferences.scenes.isEmpty {
+            current
+            if empty {
+                EmptyMessage(icon:"rectangle.3.group",title:L10n.t("nm.empty"),
+                             detail:store.activeProfile == nil ? L10n.t("nm.needProfile") : nil,
+                             actionTitle:L10n.t("nm.capture"),action:capture)
+                    .disabled(!canSave)
+            } else {
+                ScrollView {
+                    VStack(alignment:.leading,spacing:14) {
                         Text(L10n.t("nm.saved")).font(.system(size:12,weight:.semibold)).foregroundStyle(.secondary).padding(.leading,6)
-                    }
-                    ForEach(model.preferences.scenes) { scene in
-                        let profile = store.database.profiles.first { $0.id == scene.profile }
-                        let matches = route.map(scene.matches) == true
-                        let applied = store.coreReady && scene.profile == store.database.activeProfileID &&
-                            scene.proxy == store.database.settings.systemProxy && scene.tun == store.database.settings.tun
-                        SettingsGroup {
-                            NativeRow(title:scene.name,detail:([profile?.name ?? "—",mode(scene.proxy,scene.tun),scene.interface] + scene.gateways).joined(separator:" · ")) {
-                                if matches {
-                                    StatusPill(text:L10n.t(applied ? "nm.active" : "nm.matched"),color:applied ? .green : .secondary)
+                        ForEach(model.preferences.scenes) { scene in
+                            let profile = store.database.profiles.first { $0.id == scene.profile }
+                            let matches = route.map(scene.matches) == true
+                            let applied = store.coreReady && scene.profile == store.database.activeProfileID &&
+                                scene.proxy == store.database.settings.systemProxy && scene.tun == store.database.settings.tun
+                            SettingsGroup {
+                                NativeRow(title:scene.name,detail:[profile?.name ?? "—",mode(scene.proxy,scene.tun),SceneNetworkLabel.detail(scene.interface,scene.gateways)].joined(separator:" · ")) {
+                                    if matches {
+                                        StatusPill(text:L10n.t(applied ? "nm.active" : "nm.matched"),color:applied ? .green : .secondary)
+                                    }
+                                    if scene.automatic { StatusPill(text:L10n.t("nm.auto")) }
+                                    Button(L10n.t("nm.apply")) { model.activate(scene,on:store) }.disabled(store.busy || profile == nil || applied)
+                                    Menu {
+                                        Button(L10n.t("nm.edit")) { editing = scene }
+                                        Button(L10n.t("nm.remove"),role:.destructive) { deleting = scene }
+                                    } label: { Image(systemName:"ellipsis") }.menuStyle(.borderlessButton).fixedSize()
                                 }
-                                if scene.automatic { StatusPill(text:L10n.t("nm.auto")) }
-                                Button(L10n.t("nm.apply")) { model.activate(scene,on:store) }.disabled(store.busy || profile == nil || applied)
-                                Menu {
-                                    Button(L10n.t("nm.edit")) { editing = scene }
-                                    Button(L10n.t("nm.remove"),role:.destructive) { deleting = scene }
-                                } label: { Image(systemName:"ellipsis") }.menuStyle(.borderlessButton).fixedSize()
                             }
                         }
-                    }
-                    if model.preferences.scenes.isEmpty {
-                        ContentUnavailableView(L10n.t("nm.empty"),systemImage:"rectangle.3.group",description:Text(L10n.t("nm.gatewayHint")))
-                            .frame(minHeight:220)
                     }
                 }
             }
@@ -108,7 +135,7 @@ struct SceneEditor: View {
                 RowDivider()
                 NativeRow(title:"TUN") { Toggle("TUN",isOn:$scene.tun).labelsHidden() }
                 RowDivider()
-                NativeRow(title:L10n.t("nm.auto"),detail:scene.interface+" · "+scene.gateways.joined(separator:", ")) {
+                NativeRow(title:L10n.t("nm.auto"),detail:SceneNetworkLabel.detail(scene.interface,scene.gateways)) {
                     Toggle(L10n.t("nm.auto"),isOn:$scene.automatic).labelsHidden().disabled(scene.gateways.isEmpty)
                 }
             }.toggleStyle(.switch)

@@ -111,7 +111,10 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             item.isEnabled = store.connected || (store.coreReady && !store.busy && store.activeProfile != nil)
         }
         if next.temporary > 0 {
-            add(L10n.t("nm.session")+" · "+String(next.temporary)) { [weak self] in self?.show(.rules) }
+            add(L10n.t("nm.session")+" · "+String(next.temporary)+"…") { [weak self] in
+                self?.show(.rules)
+                self?.store?.showingSessionRoutes = true
+            }
         }
         let mode = NSMenu(title:L10n.t("menubar.outbound_mode")); mode.autoenablesItems = false
         for (value,title,key) in [(RouteMode.global,L10n.t("menubar.mode.global"),"g"),(.rule,L10n.t("menubar.mode.rule"),"r"),(.direct,L10n.t("menubar.mode.direct"),"d")] {
@@ -388,7 +391,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
 
 /// A view receives the click directly, so AppKit does not dismiss the menu as it
 /// does after a regular menu-item action. Node selection still uses native actions.
-#if PERFORMANCE_REGRESSION
+#if PERFORMANCE_REGRESSION || MANAGEMENT_UI_CHECK
 extension StatusMenuController {
     func testMenu() -> NSMenu { menuNeedsUpdate(menu); return menu }
     func testShow(at view: NSView) {

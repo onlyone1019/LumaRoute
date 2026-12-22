@@ -1357,3 +1357,10 @@
 "nm.emptyChoices" = "No eligible exits. Compare nodes for this service or clear the region filter.";
 "nm.scopeHost" = "Only this host is routed. Exits that passed in the last 5 minutes are sorted by response time.";
 "nm.pinned" = "The selected exit stays fixed. Failover requires at least two exits.";
+"nm.awaiting" = "Waiting for traffic samples…";
+"nm.startRecording" = "Turn on recording to see usage trends and rankings.";
+"nm.noSamples" = "No traffic samples for this breakdown";
+"nm.recordFirst" = "Enable recording to test and track latency here.";
+"nm.noteLimit" = "Tags allow 120 characters and notes allow 500.";
+"nm.expiring" = "Expired · restoring";
+"nm.expiredExit" = "The original exit result has expired. Confirm the new exit.";

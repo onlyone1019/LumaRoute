@@ -36,7 +36,7 @@ struct StatisticsPage: View {
         for day in days {
             for (key,value) in day.ranking[dimension] ?? [:] { sums[key,default:0] += value }
         }
-        return sums.sorted { $0.value > $1.value }
+        return sums.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
     }
     var body: some View {
         VStack(spacing:16) {
@@ -49,12 +49,12 @@ struct StatisticsPage: View {
                 VStack(alignment:.leading,spacing:16) {
                     SettingsGroup {
                         NativeRow(title:L10n.t("nm.collect"),detail:L10n.t("nm.privacy")) {
-                            Toggle("",isOn:$model.preferences.collect).labelsHidden().toggleStyle(.switch)
+                            Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).labelsHidden().toggleStyle(.switch)
                         }
                         RowDivider()
                         NativeRow(title:L10n.t("nm.budget")) {
                             Text(verbatim:model.preferences.budgetGB == 0 ? "—" : "\(model.preferences.budgetGB) GB")
-                            Stepper("",value:$model.preferences.budgetGB,in:0...10000).labelsHidden()
+                            Stepper(L10n.t("nm.budget"),value:$model.preferences.budgetGB,in:0...10000).labelsHidden()
                         }
                     }
                     let upload = days.reduce(Int64(0)) { $0+$1.upload }
@@ -65,7 +65,8 @@ struct StatisticsPage: View {
                         metric("nm.up",upload)
                     }
                     if days.isEmpty {
-                        Text(L10n.t("nm.noData")).foregroundStyle(.secondary)
+                        Label(L10n.t(model.preferences.collect ? "nm.awaiting" : "nm.startRecording"),systemImage:"chart.bar")
+                            .font(.system(size:13)).foregroundStyle(.secondary).padding(.vertical,10)
                     } else {
                         if period > 1 {
                             UsageTrend(days:days,count:period,budgetGB:model.preferences.budgetGB)
@@ -76,7 +77,11 @@ struct StatisticsPage: View {
                         ])
                         Text(L10n.t("nm.sampleHint")).foregroundStyle(.secondary).font(.system(size:12))
                         LazyVStack(spacing:0) {
-                            ForEach(ranking.prefix(50),id:\.key) { row in
+                            let totals = ranking
+                            if totals.isEmpty {
+                                Text(L10n.t("nm.noSamples")).foregroundStyle(.secondary).padding(.vertical,14)
+                            }
+                            ForEach(totals.prefix(50),id:\.key) { row in
                                 NativeRow(title:row.key,compact:true) { Text(size(row.value)).monospacedDigit() }
                                 RowDivider()
                             }
@@ -90,7 +95,7 @@ struct StatisticsPage: View {
         Panel {
             VStack(alignment:.leading,spacing:6) {
                 Text(L10n.t(title)).foregroundStyle(.secondary)
-                Text(size(bytes)).font(.title2.bold()).monospacedDigit()
+                Text(size(bytes)).font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             }
         }
     }
@@ -104,7 +109,6 @@ struct TimelineSheet: View {
             Text(L10n.t("nm.events")).font(.title2.bold())
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:12) {
-                    if model.records.events.isEmpty { Text(L10n.t("nm.noData")) }
                     ForEach(model.records.events) { event in
                         HStack(alignment:.center,spacing:12) {
                             let kind = event.kind ?? .general
@@ -118,6 +122,10 @@ struct TimelineSheet: View {
                         RowDivider()
                     }
                 }
+            }.overlay {
+                if model.records.events.isEmpty {
+                    Label(L10n.t("nm.noData"),systemImage:"clock.arrow.circlepath").foregroundStyle(.secondary)
+                }
             }
             Button(L10n.t("action.close")) { dismiss() }.keyboardShortcut(.cancelAction)
         }.font(.system(size:13)).padding(24).frame(width:630,height:480)
@@ -130,7 +138,6 @@ struct QualityPage: View {
     let nodes: [ProxyNode]
     @State private var search = ""
     @State private var editing: ProxyNode?
-    @State private var note = NodeNote()
     @State private var period = 7
     private struct Row: Identifiable {
         let node: ProxyNode
@@ -156,15 +163,27 @@ struct QualityPage: View {
     }
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
+            let visible = rows
             HStack {
                 SearchField(placeholder:L10n.t("nm.tags"),text:$search)
                 LumaSegmentedControl(L10n.t("nm.range"),selection:$period,options:[
                     .init("24 h",value:1),.init(L10n.t("nm.week"),value:7)
                 ])
-                Button(L10n.t("proxies.test_all")) { store.testNodes(rows.map(\.node)) }
-                    .disabled(!store.coreReady || store.testRunning || nodes.isEmpty)
+                if store.testRunning {
+                    Text("\(store.testProgress)/\(store.testTotal)").monospacedDigit()
+                    Button(L10n.t("diag.sheet.cancel_check")) { store.cancelTests() }
+                } else {
+                    Button(L10n.t("proxies.test_all")) { store.testNodes(visible.map(\.node)) }
+                        .disabled(!store.coreReady || store.busy || visible.isEmpty || !model.preferences.collect)
+                        .help(L10n.t(model.preferences.collect ? "nm.metrics" : "nm.startRecording"))
+                }
             }
-            Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).toggleStyle(.checkbox)
+            HStack {
+                Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).toggleStyle(.checkbox)
+                if !model.preferences.collect {
+                    Text(L10n.t("nm.recordFirst")).font(.system(size:12)).foregroundStyle(.secondary)
+                }
+            }
             HStack(spacing:12) {
                 Text(L10n.t("nm.node")).padding(.leading,28)
                 Spacer()
@@ -177,14 +196,18 @@ struct QualityPage: View {
                 .padding(.horizontal,16).help(L10n.t("nm.metrics"))
             ScrollView {
                 LazyVStack(spacing:0) {
-                    ForEach(rows) { row in
+                    if visible.isEmpty {
+                        Text(L10n.t(search.isEmpty ? "node_picker.empty" : "node_picker.no_match"))
+                            .frame(maxWidth:.infinity).padding(.vertical,24).foregroundStyle(.secondary)
+                    }
+                    ForEach(visible) { row in
                         HStack(spacing:12) {
                             Button {
                                 model.preferences.notes[model.key(row.id),default:NodeNote()].favorite.toggle()
                             } label: { Image(systemName:row.note.favorite ? "star.fill" : "star") }
                                 .buttonStyle(.plain).help(L10n.t("nm.favorite"))
                             VStack(alignment:.leading) {
-                                Text(row.id).lineLimit(1).truncationMode(.middle)
+                                Text(row.id).lineLimit(1).truncationMode(.middle).help(row.id)
                                 if !row.note.tags.isEmpty || !row.note.note.isEmpty {
                                     Text(row.note.tags+"  "+row.note.note).foregroundStyle(.secondary).lineLimit(1)
                                 }
@@ -198,7 +221,7 @@ struct QualityPage: View {
                                 else { LatencyChip(delay:q.latency,failed:q.latency == nil) }
                             }.frame(width:88)
                             Text(verbatim:q.jitter.map { String($0)+" ms" } ?? "—").frame(width:74)
-                            Button { note = row.note; editing = row.node } label: { Image(systemName:"pencil") }
+                            Button { editing = row.node } label: { Image(systemName:"pencil") }
                                 .buttonStyle(.plain).frame(width:18).help(L10n.t("nm.tags"))
                         }.monospacedDigit().padding(.vertical,11)
                         RowDivider()
@@ -207,21 +230,36 @@ struct QualityPage: View {
             }
         }.font(.system(size:13))
         .sheet(item:$editing) { node in
-            VStack(alignment:.leading,spacing:16) {
-                Text(node.name).font(.title2.bold())
-                SettingsGroup {
-                    NativeRow(title:L10n.t("nm.tag")) { TextField("",text:$note.tags).frame(width:280) }
-                    RowDivider()
-                    NativeRow(title:L10n.t("nm.note")) { TextField("",text:$note.note).frame(width:280) }
-                }.textFieldStyle(LumaTextFieldStyle())
-                HStack {
-                    Button(L10n.t("action.cancel")) { editing = nil }.keyboardShortcut(.cancelAction)
-                    Spacer()
-                    Button(L10n.t("nm.save")) { model.preferences.notes[model.key(node.name)] = note; editing = nil }
-                        .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                        .disabled(note.tags.count > 120 || note.note.count > 500)
-                }
-            }.padding(24).frame(width:500)
+            NodeNoteEditor(name:node.name,note:model.preferences.notes[model.key(node.name)] ?? NodeNote()) {
+                model.preferences.notes[model.key(node.name)] = $0
+            }
         }.onChange(of:store.database.activeProfileID) { editing = nil }
+    }
+}
+
+struct NodeNoteEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let name: String
+    @State var note: NodeNote
+    let save: (NodeNote) -> Void
+    var body: some View {
+        VStack(alignment:.leading,spacing:16) {
+            Text(name).font(.title2.bold()).lineLimit(2).truncationMode(.middle).help(name)
+            SettingsGroup {
+                NativeRow(title:L10n.t("nm.tag")) { TextField(L10n.t("nm.tag"),text:$note.tags).frame(width:280) }
+                RowDivider()
+                NativeRow(title:L10n.t("nm.note")) { TextField(L10n.t("nm.note"),text:$note.note).frame(width:280) }
+            }.textFieldStyle(LumaTextFieldStyle())
+            if note.tags.count > 120 || note.note.count > 500 {
+                Text(L10n.t("nm.noteLimit")).font(.system(size:12)).foregroundStyle(.orange)
+            }
+            HStack {
+                Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(L10n.t("nm.save")) { save(note); dismiss() }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(note.tags.count > 120 || note.note.count > 500)
+            }
+        }.padding(24).frame(width:500)
     }
 }

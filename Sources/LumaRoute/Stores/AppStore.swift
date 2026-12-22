@@ -50,6 +50,7 @@ final class AppStore: ObservableObject {
     }
     @Published var settingsTab = "通用"
     @Published var addingSubscription = false
+    @Published var showingSessionRoutes = false
     @Published var showingDiagnostics = false
     @Published var coreReady = false { didSet { if coreReady != oldValue { management.event(L10n.t(coreReady ? "nm.ready" : "status.not_running"),kind:.core) } } }
     @Published var coreVersion = L10n.t("status.not_running")

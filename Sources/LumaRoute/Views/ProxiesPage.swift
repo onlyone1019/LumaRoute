@@ -40,6 +40,13 @@ struct ProxiesPage: View {
         }
         return result.sorted { $0.name < $1.name }
     }
+    private var qualityNodes: [ProxyNode] {
+        var seen = Set<String>()
+        return store.groups.flatMap { $0.all ?? [] }.compactMap { name in
+            guard seen.insert(name).inserted,let node = store.proxies[name],!node.isGroup else { return nil }
+            return node
+        }
+    }
     private var allLeafNodes: [ProxyNode] {
         if store.isComposition {
             return store.groups.flatMap { $0.all ?? [] }.compactMap { store.proxies[$0] }.filter { !$0.isGroup }
@@ -65,7 +72,7 @@ struct ProxiesPage: View {
                 }
             }
             if tab == "chains" { ProxyChainsView() }
-            else if tab == "quality" { QualityPage(model:store.management,nodes:testCandidates) }
+            else if tab == "quality" { QualityPage(model:store.management,nodes:qualityNodes) }
             else { strategyGroups }
         }
         .onChange(of: store.database.activeProfileID) { _, _ in

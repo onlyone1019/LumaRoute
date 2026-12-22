@@ -86,7 +86,7 @@ struct ScenesPage: View {
     }
 }
 
-private struct SceneEditor: View {
+struct SceneEditor: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) var dismiss
     @ObservedObject var model: NetworkManager
@@ -96,7 +96,7 @@ private struct SceneEditor: View {
             Text(L10n.t("nm.scenes")).font(.title2.bold())
             let profile = store.database.profiles.first { $0.id == scene.profile }
             SettingsGroup {
-                NativeRow(title:L10n.t("nm.name")) { TextField("",text:$scene.name).textFieldStyle(LumaTextFieldStyle()).frame(width:260) }
+                NativeRow(title:L10n.t("nm.name")) { TextField(L10n.t("nm.name"),text:$scene.name).textFieldStyle(LumaTextFieldStyle()).frame(width:260) }
                 RowDivider()
                 NativeRow(title:L10n.t("nav.subscriptions")) {
                     LumaPicker(L10n.t("nav.subscriptions"),selection:$scene.profile,value:profile?.name ?? "—") {
@@ -104,12 +104,12 @@ private struct SceneEditor: View {
                     }.frame(width:260)
                 }
                 RowDivider()
-                NativeRow(title:L10n.t("nm.proxy")) { Toggle("",isOn:$scene.proxy).labelsHidden() }
+                NativeRow(title:L10n.t("nm.proxy")) { Toggle(L10n.t("nm.proxy"),isOn:$scene.proxy).labelsHidden() }
                 RowDivider()
-                NativeRow(title:"TUN") { Toggle("",isOn:$scene.tun).labelsHidden() }
+                NativeRow(title:"TUN") { Toggle("TUN",isOn:$scene.tun).labelsHidden() }
                 RowDivider()
                 NativeRow(title:L10n.t("nm.auto"),detail:scene.interface+" · "+scene.gateways.joined(separator:", ")) {
-                    Toggle("",isOn:$scene.automatic).labelsHidden().disabled(scene.gateways.isEmpty)
+                    Toggle(L10n.t("nm.auto"),isOn:$scene.automatic).labelsHidden().disabled(scene.gateways.isEmpty)
                 }
             }.toggleStyle(.switch)
             Text(L10n.t("nm.gatewayHint")).font(.system(size:12)).foregroundStyle(.secondary)
@@ -117,8 +117,10 @@ private struct SceneEditor: View {
                 Button(L10n.t("action.cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button(L10n.t("nm.save")) {
-                    var list = model.preferences.scenes.filter { $0.id != scene.id }
-                    list.append(scene)
+                    var list = model.preferences.scenes
+                    scene.name = scene.name.trimmingCharacters(in:.whitespacesAndNewlines)
+                    if let index = list.firstIndex(where:{ $0.id == scene.id }) { list[index] = scene }
+                    else { list.append(scene) }
                     model.preferences.scenes = list
                     dismiss()
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)

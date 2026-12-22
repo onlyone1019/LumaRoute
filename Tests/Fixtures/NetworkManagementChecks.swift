@@ -137,7 +137,17 @@ extension ServiceCheckQA {
         try await Task.sleep(for:.milliseconds(200))
         try await capture(store,root,"scenes-wide","zh-Hans",false)
         L10n.overrideLanguage = "zh-Hans"
+        let empty = NetworkManager()
+        let unsampled = ServiceCheckManager()
         let content: [(String,AnyView)] = [
+            ("stats-empty",AnyView(StatisticsPage(model:empty))),
+            ("scenes-empty",AnyView(ScenesPage(model:empty))),
+            ("events-empty",AnyView(TimelineSheet(model:empty))),
+            ("smart-empty",AnyView(SmartSheet(checks:unsampled,model:empty))),
+            ("quality-empty",AnyView(QualityPage(model:empty,nodes:[]))),
+            ("notes",AnyView(NodeNoteEditor(name:"JP-1",note:NodeNote(favorite:true,tags:"AI",note:"稳定出口")) { _ in })),
+            ("scene-editor",AnyView(SceneEditor(model:model,scene:model.preferences.scenes[0]))),
+            ("app-route",AnyView(RoutingRuleSheet(rule:CustomRule(type:"PROCESS-NAME",payload:"Codex",target:"Explicit"),profileID:id,duration:60))),
             ("monthly",AnyView(UsageTrend(days:model.records.days,count:30,budgetGB:5))),
             ("temporary",AnyView(RoutingRuleSheet(rule:CustomRule(type:"DOMAIN",payload:"chatgpt.com",target:"Explicit"),profileID:id))),
             ("scenes",AnyView(ScenesPage(model:model))),
@@ -146,7 +156,10 @@ extension ServiceCheckQA {
             ("analysis",AnyView(AnalysisSheet(model:model,draft:[CustomRule(payload:"example.org"),CustomRule(payload:"api.example.org")]))),
             ("events",AnyView(TimelineSheet(model:model)))
         ]
-        for (name,page) in content {
+        for dark in [false,true] {
+          L10n.overrideLanguage = dark ? "en" : "zh-Hans"
+          NSApp.appearance = NSAppearance(named:dark ? .darkAqua : .aqua)
+          for (name,page) in content {
             let window = NSWindow(contentRect:NSRect(x:0,y:0,width:680,height:590),styleMask:[.titled],backing:.buffered,defer:false)
             window.isReleasedWhenClosed = false
             let view = NSHostingView(rootView:page.environmentObject(store).controlSize(.large).background(Color(nsColor:.windowBackgroundColor)))
@@ -155,9 +168,25 @@ extension ServiceCheckQA {
             window.orderBack(nil)
             try await Task.sleep(for:.milliseconds(100))
             view.layoutSubtreeIfNeeded()
-            try snapshot(view,root.deletingLastPathComponent(),name)
+            try snapshot(view,root.deletingLastPathComponent(),name+(dark ? "-dark" : ""))
             window.close()
+          }
         }
+        #if MANAGEMENT_UI_CHECK
+        var opened = false
+        let controller = StatusMenuController(store:store,openMainWindow:{ opened = true })
+        defer { controller.testDispose() }
+        let menu = controller.testMenu()
+        guard let index = menu.items.firstIndex(where:{ $0.title.hasPrefix(L10n.t("nm.session")) }) else {
+            throw LumaError.message("Missing session menu item")
+        }
+        menu.performActionForItem(at:index)
+        guard opened,store.page == .rules,store.showingSessionRoutes else {
+            throw LumaError.message("Session shortcut did not request the rules sheet")
+        }
+        try await capture(store,root,"session-entry","en",true)
+        store.showingSessionRoutes = false
+        #endif
         for (page,name) in [(AppPage.statistics,"dashboard"),(.rules,"rules"),(.logs,"logs"),(.proxies,"proxies"),(.scenes,"network"),(.settings,"general")] {
             store.page = page
             try await capture(store,root,name,"en",true)

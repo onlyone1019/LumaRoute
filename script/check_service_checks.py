@@ -33,7 +33,7 @@ delegate.write_text("import SwiftUI\nimport AppKit\nimport OSLog\n" + source[sou
 files += [delegate, app_dir / "StatusMenuController.swift", app_dir / "MenuBarRateLayout.swift"]
 for subdir in ["Stores", "Views"]:
     files += sorted((ROOT / "Sources/LumaRoute" / subdir).glob("*.swift"))
-command = ["xcrun", "swiftc", "-j", "6", "-parse-as-library", "-swift-version", "6",
+command = ["xcrun", "swiftc", "-j", "6", "-D", "MANAGEMENT_UI_CHECK", "-parse-as-library", "-swift-version", "6",
            "-target", "arm64-apple-macosx14.0", "-sdk", SDK]
 subprocess.run(command + list(map(str, files)) + link_inputs(ROOT, PRODUCTS) + ["-o", str(binary)], check=True)
 subprocess.run(["codesign", "--force", "--sign", "-", str(bundle)], check=True)

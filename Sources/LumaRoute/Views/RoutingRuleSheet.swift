@@ -11,7 +11,7 @@ struct RoutingRuleSheet: View {
     @State private var importing = false
     @State private var failure: String?
     private var isApplication: Bool { rule.type.hasPrefix("PROCESS-") }
-    init(rule: CustomRule,profileID: UUID?) { _rule = State(initialValue:rule); _profileID = State(initialValue:profileID) }
+    init(rule: CustomRule,profileID: UUID?,duration:Int = 0) { _duration = State(initialValue:duration); _rule = State(initialValue:rule); _profileID = State(initialValue:profileID) }
     private var normalizedPayload: String {
         let trimmed = rule.payload.trimmingCharacters(in:.whitespacesAndNewlines)
         if ["DOMAIN","DOMAIN-SUFFIX"].contains(rule.type),
@@ -93,6 +93,9 @@ struct RoutingRuleSheet: View {
                  : L10n.t("routing_sheet.priority_hint_group"))
                 .font(.system(size:12)).foregroundStyle(.secondary)
             } else { Text(L10n.t("nm.sessionHint")).foregroundStyle(.orange) }
+            if duration != 0 && store.database.settings.mode != .rule {
+                Text(L10n.t("nm.ruleMode")).foregroundStyle(.orange)
+            }
             if replaces { Text(L10n.t("routing_sheet.replaces_hint")).foregroundStyle(.orange) }
             if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal:false,vertical:true) }
             HStack {
@@ -118,6 +121,7 @@ struct RoutingRuleSheet: View {
                         } catch { failure = Redactor.clean(error.localizedDescription) }
                     }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(store.activeProfile == nil || normalizedPayload.isEmpty ||
+                    (duration != 0 && store.database.settings.mode != .rule) ||
                     !store.routingTargets.contains(where:{ $0.name == rule.target }))
             }
         }.padding(24).frame(width:620).disabled(store.busy)

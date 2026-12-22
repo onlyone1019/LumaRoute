@@ -9,8 +9,10 @@ struct SessionList: View {
         if !routes.isEmpty {
             SettingsGroup(title:L10n.t("nm.session")) {
                 ForEach(routes) { route in
+                    if route.id != routes.first?.id { RowDivider() }
                     NativeRow(title:route.rule.payload,detail:route.rule.target,compact:true) {
-                        if let until = route.until { Text(until,style:.time) }
+                        if route.expired { StatusPill(text:L10n.t("nm.expiring"),color:.orange) }
+                        else if let until = route.until { Text(until,style:.time) }
                         else { StatusPill(text:L10n.t(route.selection == nil ? "nm.time-2" : "nm.auto")) }
                         Button(L10n.t("nm.end")) {
                             store.perform { try await model.replace(model.overrides.filter { $0.id != route.id },on:store) }
@@ -94,20 +96,25 @@ struct SmartSheet: View {
     @State private var region = ""
     @State private var exit = ""
     @State private var querying = false
+    @State private var lookupTask: Task<Void,Never>?
+    @State private var now = Date()
+    private var regionCode: String { region.trimmingCharacters(in:.whitespacesAndNewlines).uppercased() }
+    private var ruleMode: Bool { store.database.settings.mode == .rule && store.activeProfile != nil }
     @State private var failure = ""
-    private var eligible: [ProbeTarget] {
+    private func eligible(at time: Date) -> [ProbeTarget] {
         checks.targets.compactMap { target -> (ProbeTarget,Int)? in
             guard target.provider == nil,let node = store.proxies[target.name],
                   target.chain || !node.isGroup,
                   let value = checks.results[CheckKey(target:target,service:service)],
-                  value.verdict.status.countsAsAccessible,Date().timeIntervalSince(value.date) < 300,
-                  region.isEmpty || value.verdict.region?.uppercased() == region.uppercased() else { return nil }
+                  value.verdict.status.countsAsAccessible,time.timeIntervalSince(value.date) < 300,
+                  regionCode.isEmpty || value.verdict.region?.uppercased() == regionCode else { return nil }
             return (target,value.milliseconds ?? Int.max)
-        }.sorted { $0.1 < $1.1 }.map { $0.0 }
+        }.sorted { $0.1 == $1.1 ? $0.0.title < $1.0.title : $0.1 < $1.1 }.map { $0.0 }
     }
     var body: some View {
-        let choices = eligible
-        let current = selected.flatMap { choices.contains($0) ? $0 : nil } ?? (selected == nil ? choices.first : nil)
+        let choices = eligible(at:now)
+        let current = selected == nil ? choices.first : choices.first { $0 == selected }
+        let expiration = choices.compactMap { checks.results[CheckKey(target:$0,service:service)]?.date }.min()?.addingTimeInterval(300)
         VStack(alignment:.leading,spacing:16) {
             Text(L10n.t("nm.smartTitle")).font(.title2.bold())
             ScrollView {
@@ -124,25 +131,32 @@ struct SmartSheet: View {
                         }
                         RowDivider()
                         NativeRow(title:L10n.t("nm.node"),detail:choices.isEmpty ? nil : L10n.t("nm.eligible")+" · "+String(choices.count)) {
-                            LumaPicker(L10n.t("nm.node"),selection:$selected,value:current?.title ?? "—") {
+                            LumaPicker(L10n.t("nm.node"),selection:Binding(get:{ current },set:{ selected = $0; failure = "" }),value:current?.title ?? "—") {
+                                if current == nil { Text("—").tag(Optional<ProbeTarget>.none).disabled(true) }
                                 ForEach(choices) { Text($0.title).tag(Optional($0)) }
                             }.frame(width:260).disabled(choices.isEmpty)
                         }
                         RowDivider()
                         NativeRow(title:L10n.t("nm.fallback"),detail:automatic ? L10n.t("nm.failHint") : L10n.t("nm.pinned")) {
-                            Toggle("",isOn:$automatic).toggleStyle(.switch).labelsHidden().disabled(choices.count < 2)
+                            Toggle(L10n.t("nm.fallback"),isOn:$automatic).toggleStyle(.switch).labelsHidden().disabled(choices.count < 2)
                         }
                     }
+                    if !ruleMode { Text(L10n.t("nm.ruleMode")).foregroundStyle(.orange) }
                     Text(L10n.t(choices.isEmpty ? "nm.emptyChoices" : "nm.scopeHost"))
                         .font(.system(size:12)).foregroundStyle(.secondary).help(L10n.t("nm.available"))
-                    if automatic && choices.count > 1 { Text(choices.filter { $0 != current }.prefix(3).map(\.title).joined(separator:" → ")) }
+                    if automatic && choices.count > 1 {
+                        Label(choices.filter { $0 != current }.prefix(3).map(\.title).joined(separator:" → "),systemImage:"arrow.triangle.branch")
+                            .font(.system(size:12)).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
                     SessionList(model:model)
                     SettingsGroup {
                         NativeRow(title:L10n.t("nm.lookup"),detail:exit.isEmpty ? L10n.t("nm.ipHint") : exit) {
+                            if querying { ProgressView().controlSize(.small) }
                             Button(L10n.t("nm.query")) { lookup() }.disabled(querying || !store.coreReady)
                         }
                     }.textSelection(.enabled)
-                    if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
+                    if selected != nil && current == nil { Text(L10n.t("nm.expiredExit")).foregroundStyle(.orange) }
+                    else if !failure.isEmpty { Text(failure).foregroundStyle(.red) }
                 }
             }
             HStack {
@@ -150,16 +164,27 @@ struct SmartSheet: View {
                 Spacer()
                 Button(L10n.t("nm.applySession")) { apply(current) }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(store.busy || !store.coreReady || current == nil || (automatic && choices.count < 2))
+                    .disabled(!ruleMode || store.busy || !store.coreReady || current == nil || (automatic && choices.count < 2))
             }
         }.font(.system(size:13)).padding(24).frame(width:620,height:565)
+            .task(id:expiration) {
+                guard let expiration else { return }
+                do { try await Task.sleep(for:.seconds(max(0,expiration.timeIntervalSinceNow))) }
+                catch { return }
+                now = Date()
+            }
+            .onChange(of:choices) { _,values in
+                if values.count < 2 { automatic = false }
+            }
+            .onDisappear { lookupTask?.cancel() }
             .onChange(of:service) { reset() }.onChange(of:region) { reset() }
     }
     private func reset() { selected = nil; automatic = false; failure = "" }
     private func lookup() {
         querying = true
         let revision = store.coordinator.configurationRevision
-        Task {
+        exit = ""
+        lookupTask = Task {
             defer { querying = false }
             do {
                 let info = try await ExitInfo.lookup(ProbeEndpoint(port:store.database.settings.mixedPort,api:store.api))
@@ -169,11 +194,11 @@ struct SmartSheet: View {
         }
     }
     private func apply(_ target: ProbeTarget?) {
-        let available = eligible
+        let available = eligible(at:Date())
         guard let profile = store.database.activeProfileID,let target,available.contains(target),
               !automatic || available.count > 1 else { failure = L10n.t("nm.available"); return }
         let rule = CustomRule(type:"DOMAIN",payload:service.host,target:target.name)
-        let route = SessionRoute(profile:profile,rule:rule,service:service,region:region.isEmpty ? nil : region.uppercased(),
+        let route = SessionRoute(profile:profile,rule:rule,service:service,region:regionCode.isEmpty ? nil : regionCode,
             candidates:[target]+available.filter { $0 != target }.prefix(3),
             selection:automatic ? StableExit(target.name) : nil)
         store.perform {

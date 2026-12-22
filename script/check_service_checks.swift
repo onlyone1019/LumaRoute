@@ -418,6 +418,14 @@ private actor GatedRequests {
         view.layoutSubtreeIfNeeded()
         let directory = root.deletingLastPathComponent()
         try snapshot(view,directory,name)
+        if name == "session-entry" {
+            guard let sheet = window.attachedSheet,let sheetView = sheet.contentView else {
+                throw LumaError.message("The session menu did not present a sheet")
+            }
+            try snapshot(sheetView,directory,"session-sheet")
+            store.showingSessionRoutes = false
+            try await Task.sleep(for:.milliseconds(300))
+        }
         if name == "matrix-wide" { try await verifyMatrix(view,window,store,directory) }
         window.close()
     }

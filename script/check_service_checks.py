@@ -23,7 +23,8 @@ binary.parent.mkdir(parents=True, exist_ok=True)
 }))
 shutil.copytree(PRODUCTS / "LumaRoute_LumaRouteCore.bundle",
                 bundle / "Contents/Resources/LumaRoute_LumaRouteCore.bundle", dirs_exist_ok=True)
-files = [ROOT / "Tests/Fixtures/stability_helper.swift", ROOT / "script/check_service_checks.swift"]
+files = [ROOT / "Tests/Fixtures/stability_helper.swift", ROOT / "script/check_service_checks.swift",
+         ROOT / "Tests/Fixtures/NetworkManagementChecks.swift"]
 # Compile the actual delegate without the production @main (which bootstraps the user profile).
 app_dir = ROOT / "Sources/LumaRoute/App"
 delegate = WORK / "CheckDelegate.swift"

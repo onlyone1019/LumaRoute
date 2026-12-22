@@ -78,6 +78,8 @@ private actor GatedRequests {
             + "\nproxy-groups: [{name: Explicit, type: select, proxies: [JP-1, JP-2]}, {name: Front, type: select, proxies: [JP-1, JP-2]}]\nrules: ['MATCH,Explicit']"
         try store.store.commit(store.database,profiles:[profile.id:source])
         try await store.applyConfiguration(.init(source:source))
+        try await verifySession(store,profile)
+        try await verifyScene(store,root,profile,source)
         store.page = .checks
         let checks = store.serviceChecks, counter = Counter()
         checks.refresh(store)
@@ -105,6 +107,7 @@ private actor GatedRequests {
         for (service,code) in [(ServiceCheck.claude,403),(.openai,401),(.tiktok,429),(.bahamut,503)] {
             precondition(checks.results[CheckKey(target:checks.targets.first,service:service)]?.http == code)
         }
+        try await inspectManagement(store,root)
         let previous = checks.targets
         for name in ["DIRECT","REJECT"] {
             guard let node = store.proxies[name] else { throw LumaError.message("missing loopback fixture node") }
@@ -226,7 +229,7 @@ private actor GatedRequests {
         window.close()
         checks.invalidate()
         precondition(checks.results.isEmpty && checks.total == 0)
-        return "PASS 1600 results, \(calls) simulated requests, peak \(peak), in-flight 429 and stale queue, selective invalidation, independent cancellation, invalid shortcuts, HTTP codes, cache, retest, page switch, hide, last-window cancellation at \(done), native grid, stable sort, frozen headers, hit testing, live resize, page recreation"
+        return "PASS session expiry, scene commit and rollback, 1600 results, \(calls) simulated requests, peak \(peak), in-flight 429 and stale queue, selective invalidation, independent cancellation, invalid shortcuts, HTTP codes, cache, retest, page switch, hide, last-window cancellation at \(done), native grid, stable sort, frozen headers, hit testing, live resize, page recreation"
     }
 
     @MainActor static func verifyIcons() throws {

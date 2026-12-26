@@ -4,13 +4,11 @@ import LumaRouteCore
 struct ServiceChecksPage: View {
     @EnvironmentObject private var store: AppStore
     @ObservedObject var model: ServiceCheckManager
-    @State private var routing = false
     @State private var choosing = false
 
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             PageHeader(title:AppPage.checks.title) {
-                Button(L10n.t("nm.smart")) { routing = true }.disabled(model.running)
                 LumaSegmentedControl(L10n.t("check.title"),selection:$model.comparing,options:[
                     .init(L10n.t("check.route"),value:false), .init(L10n.t("check.compare"),value:true)
                 ]).disabled(model.running)
@@ -41,7 +39,6 @@ struct ServiceChecksPage: View {
             }
         }
         .onAppear { model.refresh(store) }
-        .sheet(isPresented:$routing) { SmartSheet(checks:model,model:store.management) }
         .sheet(isPresented:$choosing) {
             ProbeSelectionSheet(model:model,chosen:Set(model.targets),services:model.services)
         }

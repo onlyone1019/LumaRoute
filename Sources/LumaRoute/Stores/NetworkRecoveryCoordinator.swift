@@ -32,7 +32,6 @@ final class NetworkRecoveryCoordinator {
                     let route = NetworkRouteSnapshot(satisfied:path.status == .satisfied,primaryInterface:primary?.name,primaryKind:primary?.kind,gateways:path.gateways.map { String(describing:$0) }.sorted())
                     let previous = app.network.lastPathFingerprint,previousRoute = app.network.lastRouteSnapshot
                     app.network.lastPathFingerprint = fingerprint; app.network.lastRouteSnapshot = route
-                    if previousRoute != route { app.management.currentRoute = route }
                     let decision = NetworkRouteSnapshot.shouldScheduleRecovery(previousFingerprint:previous,currentFingerprint:fingerprint,previousRoute:previousRoute,currentRoute:route)
                     if decision.schedule || !route.satisfied { app.serviceChecks.invalidate() }
                     if decision.schedule {
@@ -187,7 +186,6 @@ final class NetworkRecoveryCoordinator {
         app.cancelAllChecks()
         LocalDiagnostics.record("network.sleep")
         app.management.event(L10n.t("nm.sleep"),kind:.sleep)
-        app.management.probeTask?.cancel()
         self.sleeping = true; self.sleepCycle &+= 1
         self.networkChangeTask?.cancel(); self.networkChangeTask = nil; self.pendingNetworkReset = false
         self.postBusyResumeTask?.cancel(); self.postBusyResumeTask = nil; self.pendingPostBusyNetworkResume = false; self.pendingPostBusyConnectionReset = false

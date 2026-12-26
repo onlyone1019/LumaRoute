@@ -121,8 +121,6 @@ private struct HostedPage: View {
             case .overview: OverviewPage()
             case .subscriptions: SubscriptionsPage()
             case .proxies: ProxiesPage()
-            case .scenes: ScenesPage(model:store.management)
-            case .statistics: StatisticsPage(model:store.management)
             case .checks: ServiceChecksPage(model:store.serviceChecks)
             case .connections: ConnectionsPage(state:connectionsState)
             case .rules: RulesPage()

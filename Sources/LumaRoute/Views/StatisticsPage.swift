@@ -1,102 +1,70 @@
 import SwiftUI
 import LumaRouteCore
 
-struct ManagementSettings: View {
+struct ShortcutSetting: View {
     @ObservedObject var model: NetworkManager
-    @State private var confirm = false
     var body: some View {
         NativeRow(title:L10n.t("nm.hotkey"),detail:model.shortcutError ? L10n.t("status.failed") : "⌃⌥⌘L") {
             Toggle(L10n.t("nm.hotkey"),isOn:$model.preferences.shortcut).labelsHidden().toggleStyle(.switch)
         }
-        RowDivider()
-        NativeRow(title:L10n.t("nm.collect"),detail:L10n.t("nm.historyHint")) {
+    }
+}
+
+struct UsageSettings: View {
+    @ObservedObject var model: NetworkManager
+    @State private var confirm = false
+    var body: some View {
+        NativeRow(title:L10n.t("nm.collect")) {
             Button(role:.destructive) { confirm = true } label: { Image(systemName:"trash") }
                 .buttonStyle(.plain).help(L10n.t("nm.clear"))
             Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).labelsHidden().toggleStyle(.switch)
-        }.alert(L10n.t("nm.clear"),isPresented:$confirm) {
+        }.help(L10n.t("nm.privacy")).alert(L10n.t("nm.clear"),isPresented:$confirm) {
             Button(L10n.t("action.cancel"),role:.cancel) {}
             Button(L10n.t("nm.remove"),role:.destructive) { Task { await model.clearHistory() } }
+        }
+        if model.preferences.collect {
+            RowDivider()
+            UsageReminder(limit:$model.preferences.budgetGB)
         }
     }
 }
 
-struct StatisticsPage: View {
-    @ObservedObject var model: NetworkManager
-    @State private var period = 7
-    @State private var dimension = "app"
-    private var days: [UsageDay] {
-        let first = Calendar.current.date(byAdding:.day,value:1-period,to:Calendar.current.startOfDay(for:Date()))!
-        return model.records.days.filter { $0.date >= first }
+private struct UsageReminder: View {
+    @Binding var limit: Int
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    private var parsedLimit: Int? {
+        if draft.isEmpty { return 0 }
+        guard let value = Int(draft), (0...10000).contains(value) else { return nil }
+        return value
     }
-    private func size(_ bytes: Int64) -> String {
-        bytes == 0 ? "0 B" : ByteCountFormatter.string(fromByteCount:bytes,countStyle:.decimal)
+
+    private func commit() {
+        if let value = parsedLimit { limit = value }
+        draft = limit == 0 ? "" : String(limit)
     }
-    private var ranking: [(key:String,value:Int64)] {
-        var sums = [String:Int64]()
-        for day in days {
-            for (key,value) in day.ranking[dimension] ?? [:] { sums[key,default:0] += value }
-        }
-        return sums.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-    }
+
     var body: some View {
-        VStack(spacing:16) {
-            PageHeader(title:AppPage.statistics.title) {
-                LumaSegmentedControl(L10n.t("nm.range"),selection:$period,options:[
-                    .init(L10n.t("nm.today"),value:1),.init(L10n.t("nm.week"),value:7),.init(L10n.t("nm.month"),value:30)
-                ])
+        NativeRow(title:L10n.t("nm.budget"),detail:parsedLimit == nil ? L10n.t("nm.invalidBudget") : nil) {
+            if limit > 0 {
+                Button(L10n.t("nm.turnOff")) {
+                    draft = ""
+                    limit = 0
+                    focused = false
+                }.buttonStyle(.link)
             }
-            ScrollView {
-                VStack(alignment:.leading,spacing:16) {
-                    SettingsGroup {
-                        NativeRow(title:L10n.t("nm.collect")) {
-                            Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).labelsHidden().toggleStyle(.switch)
-                        }.help(L10n.t("nm.privacy"))
-                        RowDivider()
-                        NativeRow(title:L10n.t("nm.budget")) {
-                            Text(verbatim:model.preferences.budgetGB == 0 ? L10n.t("nm.alertOff") : "\(model.preferences.budgetGB) GB")
-                            Stepper(L10n.t("nm.budget"),value:$model.preferences.budgetGB,in:0...10000).labelsHidden()
-                        }
-                    }
-                    let upload = days.reduce(Int64(0)) { $0+$1.upload }
-                    let download = days.reduce(Int64(0)) { $0+$1.download }
-                    HStack {
-                        metric("nm.total",upload+download)
-                        metric("nm.down",download)
-                        metric("nm.up",upload)
-                    }
-                    if days.isEmpty {
-                        Label(L10n.t(model.preferences.collect ? "nm.awaiting" : "nm.startRecording"),systemImage:"chart.bar")
-                            .font(.system(size:13)).foregroundStyle(.secondary).padding(.vertical,10)
-                    } else {
-                        if period > 1 {
-                            UsageTrend(days:days,count:period,budgetGB:model.preferences.budgetGB)
-                        }
-                        LumaSegmentedControl(L10n.t("nm.stats"),selection:$dimension,options:[
-                            .init(L10n.t("nm.app"),value:"app"),.init(L10n.t("nm.node"),value:"node"),
-                            .init(L10n.t("nav.subscriptions"),value:"profile"),.init(L10n.t("nm.route"),value:"route")
-                        ]).help(L10n.t("nm.sampleHint"))
-                        LazyVStack(spacing:0) {
-                            let totals = ranking
-                            if totals.isEmpty {
-                                Text(L10n.t("nm.noSamples")).foregroundStyle(.secondary).padding(.vertical,14)
-                            }
-                            ForEach(totals.prefix(50),id:\.key) { row in
-                                NativeRow(title:row.key,compact:true) { Text(size(row.value)).monospacedDigit() }
-                                RowDivider()
-                            }
-                        }.padding(.horizontal,16).background(LumaPalette.card,in:RoundedRectangle(cornerRadius:14))
-                    }
-                }
-            }
-        }.font(.system(size:13))
-    }
-    private func metric(_ title: String,_ bytes: Int64) -> some View {
-        Panel {
-            VStack(alignment:.leading,spacing:6) {
-                Text(L10n.t(title)).foregroundStyle(.secondary)
-                Text(size(bytes)).font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
-            }
+            TextField(L10n.t("nm.alertOff"),text:$draft)
+                .accessibilityLabel(L10n.t("nm.budget"))
+                .multilineTextAlignment(.trailing).textFieldStyle(LumaTextFieldStyle()).frame(width:100)
+                .focused($focused)
+                .onSubmit { commit(); focused = false }
+                .onChange(of:focused) { if !focused { commit() } }
+            Text("GB").opacity(focused || limit > 0 ? 1 : 0)
+            Stepper(L10n.t("nm.budget"),value:$limit,in:0...10000).labelsHidden()
         }
+        .onChange(of:limit,initial:true) { draft = limit == 0 ? "" : String(limit) }
+        .onDisappear { if focused { commit() } }
     }
 }
 
@@ -163,70 +131,78 @@ struct QualityPage: View {
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
             let visible = rows
+            let history = visible.contains { $0.quality.count > 0 }
             HStack {
                 SearchField(placeholder:L10n.t("nm.tags"),text:$search)
-                LumaSegmentedControl(L10n.t("nm.range"),selection:$period,options:[
-                    .init("24 h",value:1),.init(L10n.t("nm.week"),value:7)
-                ])
+                if !model.records.samples.isEmpty {
+                    LumaSegmentedControl(L10n.t("nm.range"),selection:$period,options:[
+                        .init("24 h",value:1),.init(L10n.t("nm.week"),value:7)
+                    ])
+                }
                 if store.testRunning {
                     Text("\(store.testProgress)/\(store.testTotal)").monospacedDigit()
                     Button(L10n.t("diag.sheet.cancel_check")) { store.cancelTests() }
                 } else {
-                    Button(L10n.t("proxies.test_all")) { store.testNodes(visible.map(\.node)) }
-                        .disabled(!store.coreReady || store.busy || visible.isEmpty || !model.preferences.collect)
-                        .help(L10n.t(model.preferences.collect ? "nm.metrics" : "nm.startRecording"))
+                    Button(L10n.f("nm.testCount",visible.count)) { store.testNodes(visible.map(\.node)) }
+                        .disabled(!store.coreReady || store.busy || visible.isEmpty)
+                        .help(L10n.t(store.coreReady ? "nm.testVisible" : "check.offline"))
                 }
             }
-            HStack {
-                Toggle(L10n.t("nm.collect"),isOn:$model.preferences.collect).toggleStyle(.checkbox)
-                if !model.preferences.collect {
-                    Text(L10n.t("nm.recordFirst")).font(.system(size:12)).foregroundStyle(.secondary)
-                }
-            }
-            HStack(spacing:12) {
-                Text(L10n.t("nm.node")).padding(.leading,28)
-                Spacer()
-                Text(L10n.t("nm.samples")).frame(width:60)
-                Text(L10n.t("nm.success")).frame(width:72)
-                Text(L10n.t("nm.mean")).frame(width:88)
-                Text(L10n.t("nm.jitter")).frame(width:74)
-                Color.clear.frame(width:18,height:1)
-            }.font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
-                .padding(.horizontal,16).help(L10n.t("nm.metrics"))
             ScrollView {
-                LazyVStack(spacing:0) {
-                    if visible.isEmpty {
-                        Text(L10n.t(search.isEmpty ? "node_picker.empty" : "node_picker.no_match"))
-                            .frame(maxWidth:.infinity).padding(.vertical,24).foregroundStyle(.secondary)
-                    }
-                    ForEach(visible) { row in
-                        HStack(spacing:12) {
-                            Button {
-                                model.preferences.notes[model.key(row.id),default:NodeNote()].favorite.toggle()
-                            } label: { Image(systemName:row.note.favorite ? "star.fill" : "star") }
-                                .buttonStyle(.plain).help(L10n.t("nm.favorite"))
-                            VStack(alignment:.leading) {
-                                Text(row.id).lineLimit(1).truncationMode(.middle).help(row.id)
-                                if !row.note.tags.isEmpty || !row.note.note.isEmpty {
-                                    Text(row.note.tags+"  "+row.note.note).foregroundStyle(.secondary).lineLimit(1)
+                LazyVStack(spacing:0,pinnedViews:[.sectionHeaders]) {
+                    Section {
+                        if visible.isEmpty {
+                            Text(L10n.t(search.isEmpty ? "node_picker.empty" : "node_picker.no_match"))
+                                .frame(maxWidth:.infinity).padding(.vertical,24).foregroundStyle(.secondary)
+                        }
+                        ForEach(visible) { row in
+                            HStack(spacing:8) {
+                                Button {
+                                    model.preferences.notes[model.key(row.id),default:NodeNote()].favorite.toggle()
+                                } label: { Image(systemName:row.note.favorite ? "star.fill" : "star") }
+                                    .buttonStyle(.plain).help(L10n.t("nm.favorite"))
+                                VStack(alignment:.leading) {
+                                    Text(row.id).lineLimit(2).truncationMode(.middle).help(row.id)
+                                    if !row.note.tags.isEmpty || !row.note.note.isEmpty {
+                                        Text(row.note.tags+"  "+row.note.note).foregroundStyle(.secondary).lineLimit(1)
+                                    }
                                 }
-                            }
+                                .frame(maxWidth:.infinity,alignment:.leading)
+                                LatencyChip(delay:row.node.delay,failed:row.node.history?.last?.delay == 0)
+                                    .frame(width:76)
+                                if history {
+                                    let q = row.quality
+                                    Text(verbatim:String(q.count)).frame(width:48)
+                                    Text(verbatim:q.count == 0 ? "—" : String(q.percent)+"%").frame(width:58)
+                                    Group {
+                                        if q.count == 0 { Text("—") }
+                                        else { LatencyChip(delay:q.latency,failed:q.latency == nil) }
+                                    }.frame(width:76)
+                                    Text(verbatim:q.jitter.map { String($0)+" ms" } ?? "—").frame(width:60)
+                                }
+                                Button { editing = row.node } label: { Image(systemName:"pencil") }
+                                    .buttonStyle(.plain).frame(width:18).help(L10n.t("nm.editNote"))
+                                    .accessibilityLabel(L10n.t("nm.editNote")+" "+row.id)
+                            }.monospacedDigit().padding(.vertical,11).padding(.horizontal,16)
+                            RowDivider().padding(.horizontal,16)
+                        }
+                    } header: {
+                        HStack(spacing:8) {
+                            Text(L10n.t("nm.node")).padding(.leading,24)
                             Spacer()
-                            let q = row.quality
-                            Text(verbatim:String(q.count)).frame(width:60)
-                            Text(verbatim:q.count == 0 ? "—" : String(q.percent)+"%").frame(width:72)
-                            Group {
-                                if q.count == 0 { Text("—") }
-                                else { LatencyChip(delay:q.latency,failed:q.latency == nil) }
-                            }.frame(width:88)
-                            Text(verbatim:q.jitter.map { String($0)+" ms" } ?? "—").frame(width:74)
-                            Button { editing = row.node } label: { Image(systemName:"pencil") }
-                                .buttonStyle(.plain).frame(width:18).help(L10n.t("nm.editNote"))
-                                .accessibilityLabel(L10n.t("nm.editNote")+" "+row.id)
-                        }.monospacedDigit().padding(.vertical,11)
-                        RowDivider()
+                            Text(L10n.t("nm.latest")).frame(width:76)
+                            if history {
+                                Text(L10n.t("nm.samples")).frame(width:48)
+                                Text(L10n.t("nm.success")).frame(width:58)
+                                Text(L10n.t("nm.mean")).frame(width:76)
+                                Text(L10n.t("nm.jitter")).frame(width:60)
+                            }
+                            Color.clear.frame(width:18,height:1)
+                        }.font(.system(size:12,weight:.medium)).foregroundStyle(.secondary)
+                            .padding(.vertical,10).padding(.horizontal,16).frame(maxWidth:.infinity)
+                            .background(LumaPalette.card).background(.background).help(L10n.t("nm.metrics"))
                     }
-                }.padding(.horizontal,16).background(LumaPalette.card,in:RoundedRectangle(cornerRadius:14))
+                }.background(LumaPalette.card).clipShape(RoundedRectangle(cornerRadius:LumaPalette.cardRadius))
             }
         }.font(.system(size:13))
         .sheet(item:$editing) { node in

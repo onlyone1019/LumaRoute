@@ -47,32 +47,6 @@ final class NetworkManagementTests: XCTestCase {
         }
         XCTAssertEqual(RouteAnalysis.match(CustomRule(type:"DOMAIN-KEYWORD",payload:"192"),host:"192.0.2.1",process:""),.no)
     }
-    func testThirdConsecutiveFailureProposesBackup() {
-        var exit = StableExit("A",now:.distantPast)
-        XCTAssertNil(exit.record(.network,backup:"B"))
-        XCTAssertNil(exit.record(.restricted,backup:"B"))
-        XCTAssertTrue(exit.shouldProbeBackups(after:.network))
-        XCTAssertEqual(exit.record(.network,backup:"B")?.current,"B")
-        XCTAssertEqual(exit.current,"A")
-        XCTAssertEqual(exit.failures,3)
-    }
-    func testStableExitOnlySwitchesAfterFreshFailures() {
-        let now = Date()
-        var choice = StableExit("A",now:now)
-        for status in [ServiceCheck.Status.limited,.challenge,.unconfirmed,.authentication,.reachable] {
-            XCTAssertNil(choice.record(.network,backup:"B",now:now))
-            XCTAssertNil(choice.record(status,backup:"B",now:now))
-            XCTAssertEqual(choice.failures,0)
-        }
-        for _ in 1...3 { XCTAssertNil(choice.record(.network,backup:"B",now:now)) }
-        let later = now.addingTimeInterval(301)
-        XCTAssertNil(choice.record(.restricted,backup:nil,now:later))
-        let proposed = choice.record(.network,backup:"B",now:later)
-        XCTAssertEqual(choice.failures,5)
-        XCTAssertEqual(choice.current,"A")
-        XCTAssertEqual(proposed?.current,"B")
-        XCTAssertEqual(proposed?.failures,0)
-    }
     func testStatisticsBaselineAndCounterReset() throws {
         var meter = UsageMeter(), day = UsageDay(Date())
         func record(_ bytes: Int64) throws {

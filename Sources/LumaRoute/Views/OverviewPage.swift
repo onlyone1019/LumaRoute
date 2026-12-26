@@ -22,8 +22,17 @@ struct OverviewPage:View {
             VStack(spacing:14) {
                 PageHeader(title:L10n.t("nav.overview")) { }
                 hero
-                HStack(spacing:14) { nodeTile; serviceTile }
-                traffic
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:14) {
+                        nodeTile(compact:false).frame(minWidth:360)
+                        serviceTile(compact:false).frame(minWidth:280)
+                    }
+                    HStack(spacing:14) {
+                        nodeTile(compact:true)
+                        serviceTile(compact:true)
+                    }
+                }
+                OverviewTraffic()
                 maintenance
             }.frame(maxWidth:.infinity)
         }.sheet(isPresented:$store.showingDiagnostics) { NetworkDiagnosticsSheet() }
@@ -54,7 +63,7 @@ struct OverviewPage:View {
                         VStack(alignment:.leading,spacing:12) {
                             modeControls
                             takeoverToggles
-                        }
+                        }.frame(maxWidth:.infinity,alignment:.leading)
                     }.font(.system(size:13)).padding(.horizontal,16).padding(.vertical,12)
                         .background(LumaPalette.tile,in:RoundedRectangle(cornerRadius:12,style:.continuous)).disabled(store.busy)
                 } else {
@@ -108,16 +117,20 @@ struct OverviewPage:View {
             Text(text).foregroundStyle(done ? .secondary:.primary)
         }
     }
-    private var nodeTile:some View {
+    private func nodeTile(compact:Bool) -> some View {
         Panel {
-            HStack(spacing:14) {
-                IconBadge(icon:"server.rack")
+            HStack(spacing:compact ? 8 : 14) {
+                if !compact { IconBadge(icon:"server.rack") }
                 VStack(alignment:.leading,spacing:5) {
                     Text(L10n.t("overview.current_node")).font(.system(size:12)).foregroundStyle(.secondary)
-                    Text(hasProfile ? L10n.displayGroupName(leafNode?.name ?? store.activeNode) : L10n.t("overview.not_configured")).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                    let name = hasProfile ? L10n.displayGroupName(leafNode?.name ?? store.activeNode) : L10n.t("overview.not_configured")
+                    Text(name).font(.system(size:16,weight:.semibold)).lineLimit(1).truncationMode(.middle).help(name)
                     HStack(spacing:8) {
                         if let delay = leafNode?.delay { LatencyChip(delay:delay) }
-                        Text(hasProfile ? L10n.f("menu.mode.item", store.database.settings.mode.label) : L10n.t("overview.import_to_show")).font(.system(size:12)).foregroundStyle(.secondary)
+                        if !compact || leafNode?.delay == nil {
+                            Text(hasProfile ? L10n.f("menu.mode.item", store.database.settings.mode.label) : L10n.t("overview.import_to_show"))
+                                .font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
                 }
                 Spacer(minLength:8)
@@ -134,29 +147,17 @@ struct OverviewPage:View {
             }.frame(minHeight:64)
         }
     }
-    private var serviceTile:some View {
+    private func serviceTile(compact:Bool) -> some View {
         Panel {
-            HStack(spacing:14) {
-                IconBadge(icon:"gearshape.fill",tint:store.serviceRunning ? .green:.secondary)
+            HStack(spacing:compact ? 8 : 14) {
+                if !compact { IconBadge(icon:"gearshape.fill",tint:store.serviceRunning ? .green:.secondary) }
                 VStack(alignment:.leading,spacing:5) {
-                    Text(L10n.t("overview.background_service")).font(.system(size:12)).foregroundStyle(.secondary)
+                    Text(L10n.t("overview.background_service")).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(1)
                     HStack(spacing:7) { StatusDot(active:store.serviceRunning); Text(store.serviceRunning ? L10n.t("status.running") : store.serviceLabel).font(.system(size:16,weight:.semibold)).lineLimit(1) }
                 }
                 Spacer(minLength:8)
                 Button(L10n.t("overview.open_settings")) { store.settingsTab = "网络"; store.page = .settings }
             }.frame(minHeight:64)
-        }
-    }
-    private var traffic:some View {
-        Panel(padding:20) {
-            HStack(alignment:.top,spacing:28) {
-                VStack(alignment:.leading,spacing:20) {
-                    Text(L10n.t("overview.live_traffic")).font(.system(size:15,weight:.semibold))
-                    rateBlock(L10n.t("traffic.download"),rate:store.traffic.down,total:store.traffic.downTotal ?? 0,color:LumaPalette.accent)
-                    rateBlock(L10n.t("traffic.upload"),rate:store.traffic.up,total:store.traffic.upTotal ?? 0,color:LumaPalette.upload)
-                }.frame(width:190,alignment:.leading)
-                TrafficGraph(samples:store.trafficHistory).frame(height:208)
-            }
         }
     }
     private var maintenance:some View {
@@ -208,25 +209,6 @@ struct OverviewPage:View {
                     Button(L10n.t("action.network_diagnostics")) { store.showingDiagnostics = true }.disabled(store.busy)
                 }
             }
-        }
-    }
-    private func rateBlock(_ title:String,rate:Int64,total:Int64,color:Color)->some View {
-        VStack(alignment:.leading,spacing:4) {
-            HStack(spacing:6) { Circle().fill(color).frame(width:8,height:8); Text(title).font(.system(size:12)).foregroundStyle(.secondary) }
-            RateText(text:Format.rate(rate))
-            Text(L10n.f("traffic.session_total", Format.bytes(total))).font(.system(size:12)).foregroundStyle(.secondary)
-        }
-    }
-}
-
-/// Large number with a small unit, split at the first space of the formatted rate.
-private struct RateText:View {
-    var text:String
-    var body:some View {
-        let split = text.firstIndex(where:{ $0.isWhitespace })
-        HStack(alignment:.firstTextBaseline,spacing:4) {
-            Text(split.map { String(text[..<$0]) } ?? text).font(.system(size:28,weight:.semibold)).monospacedDigit()
-            Text(split.map { String(text[text.index(after:$0)...]) } ?? "").font(.system(size:13,weight:.medium)).foregroundStyle(.secondary)
         }
     }
 }

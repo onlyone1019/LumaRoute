@@ -97,7 +97,7 @@ https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 
 同时提供“连接 → 右键创建分流”、“规则 → 应用分流”、“概览 → 网络诊断”和订阅更新变化详情。按应用分流需规则模式和具备进程识别权限的后台服务；应用使用辅助进程联网时，优先从实际连接创建规则。详见 [快捷分流与诊断验收记录](docs/guides/routing-tools.md)。
 
-**当前正式版：[0.2.3 · Build 74](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.2.3)** · macOS 14+ · Apple Silicon / Intel
+**当前正式版：[0.3.0 · Build 75](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.3.0)** · macOS 14+ · Apple Silicon / Intel
 
 > **首次打开前请确认混合端口空闲。** 即使关闭「启动时连接」，每次冷启动也可能强制结束占用混合端口的其他服务，导致未保存的数据丢失。新安装默认使用 19790，升级保留原有端口。系统代理开启时，DNS 和 IP 设置写入可能等待，请先关闭系统代理再修改。
 
@@ -105,11 +105,11 @@ https://github.com/user-attachments/assets/b0d5cb0a-f19a-4dfe-95ee-197c0421b20c
 
 | 下载 | 安装方式 |
 | --- | --- |
-| [Apple Silicon · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-arm64.dmg) | M 系列 Mac；打开后安装到应用程序 |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-arm64.zip) | M 系列 Mac；解压后放入“应用程序” |
-| [Intel · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-x86_64.dmg) | Intel Mac；解压后放入“应用程序” |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/LumaRoute-0.2.3-build.74-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
-| [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.2.3/SHA256SUMS.txt) | 核对下载文件的完整性 |
+| [Apple Silicon · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-arm64.dmg) | M 系列 Mac；打开后安装到应用程序 |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-arm64.zip) | M 系列 Mac；解压后放入“应用程序” |
+| [Intel · DMG（推荐）](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-x86_64.dmg) | Intel Mac；解压后放入“应用程序” |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-x86_64.zip) | Intel Mac；解压后放入“应用程序” |
+| [SHA-256 校验文件](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/SHA256SUMS.txt) | 核对下载文件的完整性 |
 
 也可通过 [Homebrew](https://github.com/onlyone1019/homebrew-tap) 安装：
 
@@ -120,6 +120,8 @@ brew install --cask onlyone1019/tap/lumaroute
 ```
 
 更新旧版前先关闭系统代理与 TUN，再退出并在原安装位置替换应用。重新打开后会自动判断服务是否需要同步，点击“完成更新”并在 macOS 授权窗口确认即可。安装包包含内核、GEO 数据与后台服务资源，无需另外下载编译工具。
+
+0.3.0 新增流量历史与每日额度提醒、节点质量历史与标注、临时分流和规则模拟。详见 [网络管理指南](docs/guides/network-management.md)。
 
 0.2.3 新增 16 项服务检测，可查看当前路由、对比节点和代理链，无需切换主策略。
 
@@ -167,7 +169,7 @@ brew install --cask onlyone1019/tap/lumaroute
 
 0.1.8 已接入应用内更新：在原有“检查更新”入口下载新版，完成后选择“安装并重新启动”，应用会自动退出、替换并重新打开，保留订阅、规则、节点选择和外观设置。下载期间继续使用；安装时短暂暂停代理，重启后按更新前的状态恢复。后台服务绑定构建，重启后可能弹出管理员授权；取消后可通过原有“完成更新”入口重试。第一版仅手动检查更新，不自动下载或安装。0.1.7 及更早版本首次迁移仍需手动安装一次；已安装带 Sparkle 版本的用户可直接检查更新。发布流程见 [应用内更新说明](docs/guides/app-updates.md)。
 
-这是未公证的本地签名安装包，下载后可能被 macOS 阻止。确认来源后，可在“系统设置 → 隐私与安全性”按系统提示手动允许打开；系统仍不允许时，可使用下面的源码构建方式。完整说明见 [0.2.3 发布说明](docs/releases/v0.2.3.md)。
+这是未公证的本地签名安装包，下载后可能被 macOS 阻止。确认来源后，可在“系统设置 → 隐私与安全性”按系统提示手动允许打开；系统仍不允许时，可使用下面的源码构建方式。完整说明见 [0.3.0 发布说明](docs/releases/v0.3.0.md)。
 
 请按芯片架构选择安装包：M 系列使用 `arm64`，Intel 使用 `x86_64`。Intel 包在 Apple Silicon 上完成交叉编译、架构和签名校验，尚未完成 Intel 真机验收。
 

@@ -3,19 +3,6 @@ import Combine
 import LumaRouteCore
 import Carbon
 
-struct NetworkScene: Codable, Identifiable {
-    var id = UUID()
-    var name: String
-    var interface: String
-    var gateways: [String]
-    var profile: UUID
-    var proxy: Bool
-    var tun: Bool
-    var automatic = false
-    func matches(_ route: NetworkRouteSnapshot) -> Bool {
-        route.satisfied && route.primaryInterface == interface && !gateways.isEmpty && gateways == route.gateways
-    }
-}
 struct NodeNote: Codable {
     var favorite = false
     var tags = ""
@@ -25,7 +12,7 @@ struct NetworkEvent: Codable, Identifiable {
     enum Kind: String, Codable {
         case general = "clock", core = "power", route = "arrow.triangle.branch"
         case warning = "exclamationmark.triangle", sleep = "moon", wake = "sun.max"
-        case subscription = "tray.full", network = "network", scene = "rectangle.3.group"
+        case subscription = "tray.full", network = "network", legacyScene = "rectangle.3.group"
     }
     var kind: Kind?
     var id = UUID()
@@ -35,7 +22,18 @@ struct NetworkEvent: Codable, Identifiable {
 struct NetworkPreferences: Codable {
     var collect = false
     var shortcut = false
-    var scenes = [NetworkScene]()
+    // Round-trip earlier trial preferences without using them to change the network.
+    private struct LegacyScene: Codable {
+        let id: UUID
+        let name: String
+        let interface: String
+        let gateways: [String]
+        let profile: UUID
+        let proxy: Bool
+        let tun: Bool
+        let automatic: Bool
+    }
+    private var scenes = [LegacyScene]()
     var notes = [String:NodeNote]()
     var budgetGB = 0
 }
@@ -43,7 +41,32 @@ struct NetworkRecords: Codable {
     var days = [UsageDay]()
     var events = [NetworkEvent]()
     var samples = [String:[QualitySample]]()
+    // Legacy alerts were stored once for the entire history.
     var warned: Date?
+    var warnedBudgetGB: Int?
+
+    mutating func migrateHistory(calendar: Calendar = .current) {
+        for index in days.indices { days[index].anchorLegacyDate(in:calendar) }
+        guard let warned else { return }
+        if let index = days.firstIndex(where:{ $0.date == warned }) {
+            // Date-only records prove only that the minimum 1 GB limit was met.
+            // Recheck larger limits once rather than suppress a newly raised alert.
+            days[index].warnedBudgetGB = max(days[index].warnedBudgetGB ?? 0, warnedBudgetGB ?? 1)
+        }
+        self.warned = nil
+        warnedBudgetGB = nil
+    }
+
+    func shouldAlert(budgetGB: Int, on today: Date, calendar: Calendar) -> Bool {
+        guard budgetGB > 0 else { return false }
+        // Keep original rows intact, but use the same daily sum as the overview.
+        var bytes: Int64 = 0
+        for day in days where day.startOfDay(in:calendar) == today {
+            if (day.warnedBudgetGB ?? 0) >= budgetGB { return false }
+            bytes += day.upload + day.download
+        }
+        return Double(bytes) >= Double(budgetGB) * 1e9
+    }
 }
 
 @MainActor final class NetworkManager: ObservableObject {
@@ -62,7 +85,6 @@ struct NetworkRecords: Codable {
     }
     @Published var records = NetworkRecords()
     @Published var overrides = [SessionRoute]()
-    @Published var currentRoute: NetworkRouteSnapshot?
     @Published var shortcutError = false
     private var meter = UsageMeter()
     private var history: NetworkHistory?
@@ -70,7 +92,6 @@ struct NetworkRecords: Codable {
     private var task: Task<Void,Never>?
     private var dirty = false
     private var lastRoute: NetworkRouteSnapshot?
-    private var appliedRoute: NetworkRouteSnapshot?
     private var lastProfile: UUID?
     private var savedPreferences: Task<Void,Never>?
     private var hotKey: EventHotKeyRef?
@@ -83,6 +104,7 @@ struct NetworkRecords: Codable {
         do {
             let settings = try await storage.load(NetworkPreferences.self,key:"preferences") ?? NetworkPreferences()
             records = try await storage.load(NetworkRecords.self,key:"records") ?? NetworkRecords()
+            records.migrateHistory()
             preferences = settings
             history = storage
         } catch { app.report(error) }
@@ -95,10 +117,9 @@ struct NetworkRecords: Codable {
                 guard let app,!app.shuttingDown,!app.network.sleeping else { continue }
                 ticks += 1
                 if !app.busy,app.coreReady {
-                    checkScene(app)
-                    if !app.busy { checkExpiration(app) }
+                    recordNetworkChange(app)
+                    checkExpiration(app)
                     if !app.busy,preferences.collect,ticks.isMultiple(of:2) { await sample(app) }
-                    if !app.busy { scheduleProbe(app) }
                 } else if !app.coreReady { meter = UsageMeter() }
                 if ticks.isMultiple(of:12) { await flush() }
             }
@@ -106,8 +127,6 @@ struct NetworkRecords: Codable {
     }
     func stop() async {
         task?.cancel()
-        probeTask?.cancel()
-        await probeTask?.value
         await savedPreferences?.value
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
@@ -122,9 +141,10 @@ struct NetworkRecords: Codable {
     }
     private func prune(now: Date = Date()) {
         let cutoff = now.addingTimeInterval(-7*86400)
-        let earliest = Calendar.current.date(byAdding:.day,value:-29,to:Calendar.current.startOfDay(for:now))!
-        if records.days.contains(where:{ $0.date < earliest }) {
-            records.days.removeAll { $0.date < earliest }
+        let calendar = Calendar.current
+        let earliest = calendar.startOfDay(for:calendar.date(byAdding:.day,value:-29,to:now)!)
+        if records.days.contains(where:{ $0.startOfDay(in:calendar) < earliest }) {
+            records.days.removeAll { $0.startOfDay(in:calendar) < earliest }
             dirty = true
         }
         guard records.samples.values.contains(where:{ samples in samples.contains { $0.date < cutoff } }) else { return }
@@ -162,64 +182,27 @@ struct NetworkRecords: Codable {
         guard let response = try? await app.api.connections(), revision == app.coordinator.configurationRevision,
               !Task.isCancelled, preferences.collect,!app.busy else { meter = UsageMeter(); return }
         if app.database.activeProfileID != lastProfile { lastProfile = app.database.activeProfileID; meter = UsageMeter() }
-        let today = Calendar.current.startOfDay(for:Date())
-        if records.days.first?.date != today {
-            records.days.removeAll { $0.date >= today }
-            records.days.insert(UsageDay(today),at:0)
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for:Date())
+        let index: Int
+        if let existing = records.days.firstIndex(where:{ $0.startOfDay(in:calendar) == today }) {
+            index = existing
+        } else {
+            records.days.insert(UsageDay(today,calendar:calendar),at:0)
+            index = 0
         }
-        meter.record(response,into:&records.days[0],profile:app.activeProfile?.name ?? "—")
-        let day = records.days[0]
-        if preferences.budgetGB > 0,records.warned != today,
-           Double(day.upload+day.download) >= Double(preferences.budgetGB)*1e9 {
-            records.warned = today
+        meter.record(response,into:&records.days[index],profile:app.activeProfile?.name ?? "—")
+        if records.shouldAlert(budgetGB:preferences.budgetGB,on:today,calendar:calendar) {
+            records.days[index].warnedBudgetGB = preferences.budgetGB
             app.notice = L10n.t("nm.budgetReached")
             event(L10n.t("nm.budgetReached"),kind:.warning)
         }
         dirty = true
     }
-    private func checkScene(_ app: AppStore) {
-        guard let route = app.network.lastRouteSnapshot else { return }
-        if route != lastRoute {
-            lastRoute = route
-            appliedRoute = nil
-            event(L10n.t("nm.network") + " · " + (route.primaryInterface ?? "—"),kind:.network)
-            return
-        }
-        guard appliedRoute != route, route.satisfied else { return }
-        appliedRoute = route
-        let matches = preferences.scenes.filter { $0.automatic && $0.matches(route) }
-        if matches.count == 1 { activate(matches[0],on:app,expected:route) }
-        else if matches.count > 1 { event(L10n.t("nm.ambiguous"),kind:.warning) }
-    }
-    func activate(_ scene: NetworkScene,on app: AppStore,expected: NetworkRouteSnapshot? = nil) {
-        app.perform {
-            guard let profile = app.database.profiles.first(where:{ $0.id == scene.profile }) else {
-                throw LumaError.message(L10n.t("store.routing.profile_changed"))
-            }
-            if let expected,app.network.lastRouteSnapshot != expected { return }
-            if (scene.proxy || scene.tun),app.helper.networkSetup != .ready {
-                throw LumaError.message(L10n.t("app.error.auth_incomplete"))
-            }
-            let previous = app.database
-            var next = previous
-            next.activeProfileID = profile.id
-            next.settings.systemProxy = scene.proxy
-            next.settings.tun = scene.tun
-            guard previous.activeProfileID != scene.profile || next.settings != previous.settings else { return }
-            do {
-                let applied = try await app.applyConfiguration(.init(settings:next.settings,profileID:profile.id,configuration:next,persistNodeSources:false,waitsForCommit:true))
-                if let expected,app.network.lastRouteSnapshot != expected { throw CancellationError() }
-                next.savedChoices = app.database.savedChoices
-                try await app.store.commitAsync(next,profiles:[:],nodeSources:applied.nodeSources)
-                await app.coordinator.confirm(app,next)
-                self.event(L10n.t("nm.scenes")+" · "+scene.name,kind:.scene)
-                app.notice = applied.warning ?? scene.name
-            } catch {
-                self.event(L10n.t("status.failed")+" · "+scene.name,kind:.warning)
-                try await app.coordinator.rollback(app,previous:previous,cause:error)
-                throw error
-            }
-        }
+    private func recordNetworkChange(_ app: AppStore) {
+        guard let route = app.network.lastRouteSnapshot,route != lastRoute else { return }
+        lastRoute = route
+        event(L10n.t("nm.network") + " · " + (route.primaryInterface ?? "—"),kind:.network)
     }
 
     private func registerShortcut() {
@@ -243,7 +226,6 @@ struct NetworkRecords: Codable {
         shortcutError = RegisterEventHotKey(UInt32(kVK_ANSI_L),UInt32(cmdKey | optionKey | controlKey),
             EventHotKeyID(signature:0x4C554D41,id:1),GetApplicationEventTarget(),0,&hotKey) != noErr
     }
-    var probeTask: Task<Void,Never>?
     func checkExpiration(_ app: AppStore) {
         guard Date() >= nextExpiryAttempt, overrides.contains(where:{ $0.expired }) else { return }
         if !overrides.contains(where:{ $0.expired && $0.profile == app.database.activeProfileID }) {

@@ -5,7 +5,44 @@ public struct UsageDay: Codable, Equatable, Sendable {
     public var upload: Int64 = 0
     public var download: Int64 = 0
     public var ranking = [String:[String:Int64]]()
-    public init(_ date: Date) { self.date = date }
+    public var warnedBudgetGB: Int?
+    // Preserve the local calendar date even when the device changes time zones.
+    private var utcOffset: Int?
+
+    public init(_ date: Date, calendar: Calendar = .current) {
+        self.date = date
+        utcOffset = calendar.timeZone.secondsFromGMT(for:date)
+    }
+
+    public mutating func anchorLegacyDate(in calendar: Calendar) {
+        guard utcOffset == nil else { return }
+        let localOffset = calendar.timeZone.secondsFromGMT(for:date)
+        // Old records used local midnight. Preserve a known local start, including
+        // DST transitions where the first valid time of day is later than 00:00.
+        if calendar.startOfDay(for:date) == date {
+            utcOffset = localOffset
+            return
+        }
+        // Solve UTC time + offset = midnight for offsets from UTC-12 to UTC+14.
+        // Between 10:00 and 12:00 UTC both dates are possible. Keep the local
+        // date in that case, and pin the result so later trips cannot shift it.
+        let seconds = date.timeIntervalSince1970.truncatingRemainder(dividingBy:86400)
+        let time = (Int(seconds.rounded(.down)) + 86400) % 86400
+        let west = -time
+        let east = 86400 - time
+        if west < -12 * 3600 { utcOffset = east }
+        else if east > 14 * 3600 { utcOffset = west }
+        else { utcOffset = time + localOffset >= 86400 ? east : west }
+    }
+
+    public func startOfDay(in calendar: Calendar) -> Date {
+        guard let utcOffset, utcOffset != calendar.timeZone.secondsFromGMT(for:date),
+              let zone = TimeZone(secondsFromGMT:utcOffset) else { return calendar.startOfDay(for:date) }
+        var original = calendar
+        original.timeZone = zone
+        let components = original.dateComponents([.era,.year,.month,.day],from:date)
+        return calendar.date(from:components).map { calendar.startOfDay(for:$0) } ?? calendar.startOfDay(for:date)
+    }
 
     mutating func add(_ bytes: Int64, _ dimension: String, _ name: String) {
         guard bytes > 0 else { return }

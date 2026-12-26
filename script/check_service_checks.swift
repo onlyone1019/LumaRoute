@@ -79,7 +79,7 @@ private actor GatedRequests {
         try store.store.commit(store.database,profiles:[profile.id:source])
         try await store.applyConfiguration(.init(source:source))
         try await verifySession(store,profile)
-        try await verifyScene(store,root,profile,source)
+        try await verifyHistory(store,root)
         store.page = .checks
         let checks = store.serviceChecks, counter = Counter()
         checks.refresh(store)
@@ -229,7 +229,7 @@ private actor GatedRequests {
         window.close()
         checks.invalidate()
         precondition(checks.results.isEmpty && checks.total == 0)
-        return "PASS session expiry, scene commit and rollback, 1600 results, \(calls) simulated requests, peak \(peak), in-flight 429 and stale queue, selective invalidation, independent cancellation, invalid shortcuts, HTTP codes, cache, retest, page switch, hide, last-window cancellation at \(done), native grid, stable sort, frozen headers, hit testing, live resize, page recreation"
+        return "PASS session expiry, idle history retention, 1600 results, \(calls) simulated requests, peak \(peak), in-flight 429 and stale queue, selective invalidation, independent cancellation, invalid shortcuts, HTTP codes, cache, retest, page switch, hide, last-window cancellation at \(done), native grid, stable sort, frozen headers, hit testing, live resize, page recreation"
     }
 
     @MainActor static func verifyIcons() throws {

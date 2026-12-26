@@ -3,6 +3,41 @@ import SwiftUI
 import LumaRouteCore
 
 extension ServiceCheckQA {
+    private static func verifyDailyAlerts() throws {
+        var pacific = Calendar(identifier:.gregorian)
+        pacific.timeZone = TimeZone(identifier:"America/Los_Angeles")!
+        var shanghai = pacific
+        shanghai.timeZone = TimeZone(identifier:"Asia/Shanghai")!
+        let date = DateComponents(year:2026,month:12,day:22)
+        let original = shanghai.date(from:date)!
+        let today = pacific.date(from:date)!
+        // The old format contained a midnight timestamp without its UTC offset.
+        let json = """
+        {"date":\(original.timeIntervalSinceReferenceDate),"upload":0,"download":1200000000,"ranking":{}}
+        """
+        let legacy = try JSONDecoder().decode(UsageDay.self,from:Data(json.utf8))
+        var local = UsageDay(today,calendar:pacific)
+        local.upload = 800_000_000
+        var records = NetworkRecords()
+        records.days = [local,legacy]
+        records.warned = original
+        records.migrateHistory(calendar:pacific)
+        guard records.days[1].startOfDay(in:pacific) == today,
+              !records.shouldAlert(budgetGB:1,on:today,calendar:pacific),
+              records.shouldAlert(budgetGB:2,on:today,calendar:pacific),
+              !records.shouldAlert(budgetGB:3,on:today,calendar:pacific) else {
+            throw LumaError.message("Daily alert disagrees with combined usage after migration")
+        }
+        records.days[0].warnedBudgetGB = 2
+        let data = try JSONEncoder().encode(records)
+        var restored = try JSONDecoder().decode(NetworkRecords.self,from:data)
+        restored.migrateHistory(calendar:shanghai)
+        guard restored.days.allSatisfy({ $0.startOfDay(in:shanghai) == original }),
+              !restored.shouldAlert(budgetGB:2,on:original,calendar:shanghai) else {
+            throw LumaError.message("Daily alert repeated after a time zone change")
+        }
+    }
+
     @MainActor static func verifyIdleHistory(_ app:AppStore) async throws {
         let model = app.management
         await model.start(app)
@@ -37,42 +72,14 @@ extension ServiceCheckQA {
         }
     }
 
-    @MainActor static func verifyScene(_ host:AppStore,_ root:URL,_ profile:Profile,_ source:String) async throws {
-        // A fake helper receives settings. The existing loopback fixture supplies
-        // controller reads so rollback can verify the original live endpoint.
+    @MainActor static func verifyHistory(_ host:AppStore,_ root:URL) async throws {
         let app = AppStore()
-        let folder = root.appendingPathComponent("scene")
-        let storage = try LocalStore(root:folder)
-        app.store = storage
-        app.database = host.database
-        app.secret = host.secret
-        app.helper.status = .enabled
-        app.helper.networkSetup = .ready
-        let binary = await host.runner.binary
-        app.coreUpdates = try CoreUpdates(root:folder.appendingPathComponent("cores"),bundled:binary)
-        app.runner = CoreRunner(binary:binary,home:folder.appendingPathComponent("runtime"),secret:app.secret)
+        let folder = root.appendingPathComponent("history")
+        app.store = try LocalStore(root:folder)
+        app.runner = CoreRunner(binary:await host.runner.binary,home:folder.appendingPathComponent("runtime"),secret:host.secret)
+        try verifyDailyAlerts()
         try await verifyIdleHistory(app)
-        try storage.commit(app.database,profiles:[profile.id:source])
-        try await app.applyConfiguration(.init(source:source))
-        let scene = NetworkScene(name:"Demo",interface:"en0",gateways:["gw"],profile:profile.id,proxy:true,tun:true)
-        app.management.activate(scene,on:app)
-        await app.operation?.value
-        let saved = try storage.load()
-        guard app.database.settings.tun,app.database.settings.systemProxy,saved.settings == app.database.settings,
-              app.helper.requests.last(where:{ $0.action == "apply" })?.settings == saved.settings else {
-            throw LumaError.message("scene settings did not reach both helper and storage")
-        }
-        app.store = try LocalStore(root:folder,readOnly:true)
-        var other = scene
-        other.proxy = false
-        other.tun = false
-        app.management.activate(other,on:app)
-        await app.operation?.value
-        guard app.database.settings == saved.settings,app.error != nil,
-              app.helper.requests.last(where:{ $0.action == "apply" })?.settings == saved.settings else {
-            throw LumaError.message("scene rollback failed")
-        }
-        await app.shutdown()
+        await app.management.stop()
     }
 
     @MainActor static func verifySession(_ store:AppStore,_ profile:Profile) async throws {
@@ -97,45 +104,8 @@ extension ServiceCheckQA {
         guard model.overrides.isEmpty,after.first?.proxy == "Explicit",database.customRules.isEmpty else {
             throw LumaError.message("expired route remained active")
         }
-        var smart = SessionRoute(profile:profile.id,rule:rule,service:.chatgpt,
-            candidates:[ProbeTarget("JP-2"),ProbeTarget("Removed"),ProbeTarget("JP-1")],
-            selection:StableExit("JP-2",now:.distantPast))
-        smart.next = .distantPast
-        try await model.install(smart,on:store)
-        for round in 1...5 {
-            let backupReady = round >= 4
-            if round == 4 {
-                store.helperActive = true
-                store.helper.routingFailures = 1
-            }
-            model.overrides[0].next = .distantPast
-            model.scheduleProbe(store) { service,target,_ in
-                if round == 2 { return ProbeResult(service.classify(http:403,body:"not available in your region")) }
-                return target.name == "JP-2" || !backupReady ? ProbeResult(service.classify(http:503,body:"")) :
-                    ProbeResult(service.classify(http:200,body:"<html>ChatGPT"))
-            }
-            await model.probeTask?.value
-            await store.operation?.value
-            if round == 4 {
-                store.helperActive = false
-                guard store.helper.routingFailures == 0,store.error != nil,
-                      model.overrides.first?.selection?.failures == 4 else {
-                    throw LumaError.message("Rejected switch lost the primary failure count")
-                }
-                store.error = nil
-            }
-            let rules = try await store.api.rules()
-            guard rules.first?.proxy == (round == 5 ? "JP-1" : "JP-2") else {
-                throw LumaError.message("unexpected service exit on round \(round)")
-            }
-        }
-        guard model.records.events.first?.text.hasSuffix(L10n.f("nm.failoverReason","5",ServiceCheck.Status.network.title)) == true else {
-            throw LumaError.message("Wrong failure count after unavailable backups")
-        }
+        try await model.install(SessionRoute(profile:profile.id,rule:rule),on:store)
         try await verifyEndConfirmation(store)
-        let scene = NetworkScene(name:"fixture",interface:"en0",gateways:["gw"],profile:profile.id,proxy:false,tun:false)
-        precondition(scene.matches(.init(satisfied:true,primaryInterface:"en0",gateways:["gw"])))
-        precondition(!scene.matches(.init(satisfied:true,primaryInterface:"en0",gateways:["other"])))
     }
 
     @MainActor static func verifyEndConfirmation(_ store:AppStore) async throws {
@@ -168,7 +138,7 @@ extension ServiceCheckQA {
             for _ in 0..<100 where window.attachedSheet != nil { try await Task.sleep(for:.milliseconds(25)) }
             await store.operation?.value
             let rules = try await store.api.rules()
-            guard window.attachedSheet == nil,model.overrides.count == (cancel ? 1 : 0),rules.first?.proxy == (cancel ? "JP-1" : "Explicit") else {
+            guard window.attachedSheet == nil,model.overrides.count == (cancel ? 1 : 0),rules.first?.proxy == (cancel ? "JP-2" : "Explicit") else {
                 throw LumaError.message("Session confirmation changed the wrong rules")
             }
         }
@@ -181,12 +151,11 @@ extension ServiceCheckQA {
         defer { store.page = previous; L10n.overrideLanguage = language }
         L10n.overrideLanguage = "zh-Hans"
         let prefs = model.preferences, records = model.records, overlays = model.overrides
-        let route = model.currentRoute, owner = model.app, setup = store.serviceSetup
+        let owner = model.app, setup = store.serviceSetup
         defer {
             model.preferences = prefs
             model.records = records
             model.overrides = overlays
-            model.currentRoute = route
             model.app = owner
             store.serviceSetup = setup
         }
@@ -196,16 +165,6 @@ extension ServiceCheckQA {
         model.preferences.collect = true
         model.preferences.budgetGB = 20
         let id = store.database.activeProfileID!
-        let gateways = ["192.168.1.1:0","fe80::1%en0%en0.0"]
-        precondition(gateways.map(SceneNetworkLabel.address) == ["192.168.1.1","fe80::1"])
-        precondition(SceneNetworkLabel.address("[fe80::2%en0]:0") == "fe80::2")
-        precondition(SceneNetworkLabel.address("2001:db8::1:0") == "2001:db8::1:0")
-        model.currentRoute = .init(satisfied:true,primaryInterface:"en0",primaryKind:.wifi,gateways:gateways)
-        model.preferences.scenes = [
-            NetworkScene(name:"家庭网络 · MacBook Pro",interface:"en0",gateways:gateways,profile:id,
-                         proxy:store.database.settings.systemProxy,tun:store.database.settings.tun,automatic:true),
-            NetworkScene(name:"公司网络 · 办公室有线网络",interface:"en7",gateways:["10.10.0.1"],profile:id,proxy:false,tun:true)
-        ]
         for i in 0..<7 {
             var day = UsageDay(Calendar.current.date(byAdding:.day,value:-i,to:Date())!)
             day.upload = 284000000
@@ -227,44 +186,24 @@ extension ServiceCheckQA {
         let previousSetup = store.helper.networkSetup
         store.helper.networkSetup = .ready
         store.serviceSetup = .ready
-        store.page = .statistics
-        try await capture(store,root,"stats-wide","zh-Hans",false)
-        let savedDays = model.records.days
-        model.records.days = Array(savedDays.prefix(1))
-        model.preferences.budgetGB = 0
-        try await capture(store,root,"stats-first-wide","zh-Hans",false,contentSize:NSSize(width:1286,height:819))
-        model.records.days = savedDays
-        model.preferences.budgetGB = 20
-        store.page = .scenes
-        try await Task.sleep(for:.milliseconds(200))
-        try await capture(store,root,"scenes-wide","zh-Hans",false)
-        let savedScenes = model.preferences.scenes
-        model.preferences.scenes = []
-        let previousProxy = store.database.settings.systemProxy
-        store.database.settings.systemProxy = true
-        try await capture(store,root,"scenes-first-wide","zh-Hans",false,contentSize:NSSize(width:1286,height:819))
-        store.database.settings.systemProxy = previousProxy
+        store.page = .overview
+        try await capture(store,root,"overview-live-wide","zh-Hans",false)
+        try await capture(store,root,"overview-live-compact","zh-Hans",false,contentSize:NSSize(width:880,height:620))
         store.serviceSetup = previousSetup
         store.helper.networkSetup = previousSetup
-        try await capture(store,root,"scenes-first-compact","en",true)
-        model.preferences.scenes = savedScenes
         L10n.overrideLanguage = "zh-Hans"
         let empty = NetworkManager()
-        let unsampled = ServiceCheckManager()
         let content: [(String,AnyView)] = [
-            ("stats-empty",AnyView(StatisticsPage(model:empty))),
-            ("scenes-empty",AnyView(ScenesPage(model:empty))),
+            ("stats-empty",AnyView(TrafficHistory(model:empty,period:7,coreReady:true))),
+            ("stats-week",AnyView(TrafficHistory(model:model,period:7,coreReady:true,expanded:true))),
+            ("stats-today",AnyView(OverviewTraffic(period:1))),
             ("events-empty",AnyView(TimelineSheet(model:empty))),
-            ("smart-empty",AnyView(SmartSheet(checks:unsampled,model:empty))),
             ("quality-empty",AnyView(QualityPage(model:empty,nodes:[]))),
             ("notes",AnyView(NodeNoteEditor(name:"JP-1",note:NodeNote(favorite:true,tags:"AI",note:"稳定出口")) { _ in })),
-            ("scene-editor",AnyView(SceneEditor(model:model,scene:model.preferences.scenes[0]))),
             ("app-route",AnyView(RoutingRuleSheet(rule:CustomRule(type:"PROCESS-NAME",payload:"Codex",target:"Explicit"),profileID:id,duration:60))),
-            ("monthly",AnyView(UsageTrend(days:model.records.days,count:30,budgetGB:5))),
+            ("monthly",AnyView(OverviewTraffic(period:30))),
             ("temporary",AnyView(RoutingRuleSheet(rule:CustomRule(type:"DOMAIN",payload:"chatgpt.com",target:"Explicit"),profileID:id))),
-            ("scenes",AnyView(ScenesPage(model:model))),
             ("quality",AnyView(QualityPage(model:model,nodes:Array(nodes)))),
-            ("smart",AnyView(SmartSheet(checks:store.serviceChecks,model:model))),
             ("analysis",AnyView(AnalysisSheet(model:model,draft:[CustomRule(payload:"example.org"),CustomRule(payload:"api.example.org")]))),
             ("events",AnyView(TimelineSheet(model:model)))
         ]
@@ -299,7 +238,7 @@ extension ServiceCheckQA {
         try await capture(store,root,"session-entry","en",true)
         store.showingSessionRoutes = false
         #endif
-        for (page,name) in [(AppPage.statistics,"dashboard"),(.rules,"rules"),(.logs,"logs"),(.proxies,"proxies"),(.scenes,"network"),(.settings,"general")] {
+        for (page,name) in [(AppPage.overview,"dashboard"),(.rules,"rules"),(.logs,"logs"),(.proxies,"proxies"),(.settings,"general")] {
             store.page = page
             try await capture(store,root,name,"en",true)
         }

@@ -4,6 +4,16 @@ import Darwin
 public enum RouteAnalysis {
     public enum Match: Equatable { case yes, no, unknown }
 
+    public static func destinationHost(_ input: String) -> String? {
+        let text = input.trimmingCharacters(in:.whitespacesAndNewlines)
+        if text.isEmpty || CompositionRouting.isAddress(text) { return text }
+        let hasScheme = text.range(of:"^[A-Za-z][A-Za-z0-9+.-]*://",options:.regularExpression) != nil
+        let url = hasScheme ? text : (text.hasPrefix("//") ? "https:" : "https://") + text
+        guard let host = URLComponents(string:url)?.host, !host.isEmpty else { return nil }
+        if host.hasPrefix("["), host.hasSuffix("]") { return String(host.dropFirst().dropLast()) }
+        return host
+    }
+
     public static func match(_ rule: CustomRule, host: String, process: String) -> Match {
         guard rule.enabled else { return .no }
         let value = rule.payload.lowercased()
@@ -53,36 +63,5 @@ public enum RouteAnalysis {
             else { first[key] = index }
         }
         return result
-    }
-}
-
-public struct StableExit: Sendable {
-    public private(set) var current: String
-    public private(set) var failures = 0
-    private static let threshold = 3
-    private var changed: Date
-    public func shouldProbeBackups(after status: ServiceCheck.Status, now: Date = Date()) -> Bool {
-        (status == .network || status == .restricted) && failures + 1 >= Self.threshold &&
-            now.timeIntervalSince(changed) >= 300
-    }
-    public init(_ name: String, now: Date = Date()) { current = name; changed = now }
-    /// Persist the observation even if installing the proposed exit later fails.
-    public mutating func record(_ status: ServiceCheck.Status, backup: String?, now: Date = Date()) -> StableExit? {
-        guard status == .network || status == .restricted else { failures = 0; return nil }
-        let ready = shouldProbeBackups(after:status,now:now)
-        failures += 1
-        guard ready,let backup,backup != current else { return nil }
-        return StableExit(backup,now:now)
-    }
-}
-
-public struct ExitInfo: Decodable, Sendable {
-    public let ip: String
-    public let country: String?
-    public let org: String?
-    public static func lookup(_ endpoint: ProbeEndpoint) async throws -> Self {
-        let response = try await ProbeHTTP.get(URL(string:"https://ipinfo.io/json")!,via:endpoint)
-        guard response.status == 200 else { throw URLError(.badServerResponse) }
-        return try JSONDecoder().decode(Self.self,from:Data(response.body.utf8))
     }
 }

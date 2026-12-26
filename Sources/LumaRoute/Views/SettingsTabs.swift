@@ -24,7 +24,7 @@ struct SettingsGeneralTab:View {
                         .labelsHidden().toggleStyle(.switch).disabled(busy)
                 }
                 RowDivider()
-                ManagementSettings(model:store.management)
+                ShortcutSetting(model:store.management)
                 RowDivider()
                 NativeRow(title:L10n.t("settings.general.appearance")) {
                     LumaPicker(L10n.t("settings.general.appearance"),selection:Binding(get:{live.appearance},set:{ value in applyImmediate(L10n.t("busy.switching_appearance")) { $0.appearance = value } }),value:["system":L10n.t("settings.language.system"),"light":L10n.t("settings.appearance.light"),"dark":L10n.t("settings.appearance.dark")][live.appearance] ?? live.appearance) {
@@ -56,6 +56,9 @@ struct SettingsGeneralTab:View {
                     Stepper("\(live.testConcurrency)",value:Binding(get:{live.testConcurrency},set:{ value in applyImmediate(L10n.t("busy.saving_concurrency")) { $0.testConcurrency = value } }),in:1...16)
                         .fixedSize().disabled(busy)
                 }
+            }
+            SettingsGroup(title:L10n.t("nm.stats")) {
+                UsageSettings(model:store.management)
             }
             SettingsGroup(title:L10n.t("settings.general.testing_ports")) {
                 NativeRow(title:L10n.t("settings.general.test_url")) { TextField(L10n.t("settings.general.test_url.placeholder"),text:$draft.testURL).textFieldStyle(LumaTextFieldStyle()).frame(width:340) }

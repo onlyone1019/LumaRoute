@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class NodeSourceCompatibilityTests: XCTestCase {
-    func testHysteria2IPv6PortHoppingAndEscapedCredentialsInComposition() async throws {
+    func testShareLinksPreserveCredentialsAndTransportOptionsInComposition() async throws {
         guard let path = ProcessInfo.processInfo.environment["LUMAROUTE_NODE_SOURCE_TEST_DECODER"] else {
             throw XCTSkip("Set LUMAROUTE_NODE_SOURCE_TEST_DECODER to the built NodeSource utility")
         }
@@ -21,9 +21,16 @@ final class NodeSourceCompatibilityTests: XCTestCase {
         var database = AppDatabase()
         database.profiles = [first, second, group]
         database.activeProfileID = group.id
-        let link = "hy2://demo%40a%2Bb%252F@[2001:db8::21]:443,8010-8020/?sni=example.test#hop"
+        let legacySS = Data("aes-256-gcm:demo@192.0.2.7:8388".utf8).base64EncodedString()
+        XCTAssertTrue(legacySS.hasSuffix("="))
+        let links = [
+            "hy2://demo%40a%2Bb%252F@[2001:db8::21]:443,8010-8020/?sni=example.test#hop",
+            "ss://\(legacySS)#legacy-ss",
+            "trojan://demo@example.test:443?type=ws&host=ws.example.test&sni=front.example.test&path=%2Fws#trojan-ws",
+            "trojan://demo@example.test:443?type=httpupgrade&host=upgrade.example.test&sni=front.example.test&path=%2Fup#trojan-upgrade"
+        ].joined(separator: "\n")
         try store.commit(database, profiles: [
-            first.id: Data(link.utf8).base64EncodedString(),
+            first.id: Data(links.utf8).base64EncodedString(),
             second.id: "http://127.0.0.1:38081#local"
         ])
         let source = try await loader.source(configuration: database, store: store)
@@ -33,5 +40,14 @@ final class NodeSourceCompatibilityTests: XCTestCase {
         XCTAssertEqual(node["server"] as? String, "2001:db8::21")
         XCTAssertEqual(node["ports"] as? String, "443,8010-8020")
         XCTAssertEqual(node["password"] as? String, "demo@a+b%2F")
+        let shadowsocks = try XCTUnwrap(proxies.first { $0["name"] as? String == "[A] legacy-ss" })
+        XCTAssertEqual(shadowsocks["type"] as? String, "ss")
+        XCTAssertEqual(shadowsocks["server"] as? String, "192.0.2.7")
+        for (name, host) in [("trojan-ws", "ws.example.test"), ("trojan-upgrade", "upgrade.example.test")] {
+            let trojan = try XCTUnwrap(proxies.first { $0["name"] as? String == "[A] \(name)" })
+            let options = try XCTUnwrap(trojan["ws-opts"] as? [String: Any])
+            let headers = try XCTUnwrap(options["headers"] as? [String: String])
+            XCTAssertEqual(headers["Host"], host)
+        }
     }
 }

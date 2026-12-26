@@ -93,7 +93,7 @@ Screenshots below are captured from the running app using demo data (both Englis
 
 ## Download
 
-**Current Stable Release: [v0.3.0 · Build 75](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.3.0)** · macOS 14+ · Apple Silicon / Intel
+**Current Stable Release: [v0.3.1 · Build 76](https://github.com/onlyone1019/LumaRoute/releases/tag/v0.3.1)** · macOS 14+ · Apple Silicon / Intel
 
 > **Free the mixed port before opening the app.** A cold launch can forcibly stop other services on that port even with Connect on Launch off. Unsaved work may be lost. New installations use port 19790 by default. Upgrades keep your configured port. Turn off System Proxy before changing DNS or IP settings to avoid blocking writes.
 
@@ -101,11 +101,11 @@ Screenshots below are captured from the running app using demo data (both Englis
 
 | Artifact | Installation |
 | --- | --- |
-| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
-| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
-| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
-| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/LumaRoute-0.3.0-build.75-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
-| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.0/SHA256SUMS.txt) | Verify download integrity |
+| [Apple Silicon · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.1/LumaRoute-0.3.1-build.76-macos-arm64.dmg) | Apple Silicon Macs; open and drag to Applications |
+| [Apple Silicon · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.1/LumaRoute-0.3.1-build.76-macos-arm64.zip) | Apple Silicon Macs; unzip and move to Applications |
+| [Intel · DMG (Recommended)](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.1/LumaRoute-0.3.1-build.76-macos-x86_64.dmg) | Intel Macs; open and drag to Applications |
+| [Intel · ZIP](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.1/LumaRoute-0.3.1-build.76-macos-x86_64.zip) | Intel Macs; unzip and move to Applications |
+| [SHA-256 Checksums](https://github.com/onlyone1019/LumaRoute/releases/download/v0.3.1/SHA256SUMS.txt) | Verify download integrity |
 
 Or install via [Homebrew](https://github.com/onlyone1019/homebrew-tap):
 
@@ -119,6 +119,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 
 ### Recent Highlights
 
+- **0.3.1** updates Mihomo and the node decoder to v1.19.36, improves macOS process-path lookup after app self-updates, and fixes legacy Shadowsocks and Trojan link imports.
 - **0.3.0** adds traffic history and daily usage alerts, node quality history and annotations, temporary routing rules, and a rule simulator. See the [Network Management Guide (zh-CN)](docs/guides/network-management.md).
 - **0.2.3** adds on-demand checks for 16 services. Compare nodes and proxy chains without switching your active route.
 - **0.2.1** updates Mihomo and the node decoder to v1.19.35 for more reliable UDP routing in TUN mode and better Hysteria2 link imports.
@@ -144,7 +145,7 @@ Before replacing an older version manually, turn off System Proxy and TUN, quit 
 - **0.1.22**: Added direct pasting of `socks5h://` and `socks5://` links as local nodes usable as chain landing exits.
 - **0.1.8**: Integrated Sparkle in-app updates (manual check, signature verification, automatic install & restart). See [In-App Updates Guide (zh-CN)](docs/guides/app-updates.md).
 
-> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. The Intel build was cross-compiled and checked on Apple Silicon. It has yet to be tested on an Intel Mac. Full details in [v0.3.0 Release Notes](docs/releases/v0.3.0.md).
+> **Gatekeeper & Architecture Note:** Release builds are locally ad-hoc signed and **not notarized**. macOS may block first launch; after verifying the source, allow it in **System Settings → Privacy & Security**, or build from source below. The Intel build was cross-compiled and checked on Apple Silicon. It has yet to be tested on an Intel Mac. Full details in [v0.3.1 Release Notes](docs/releases/v0.3.1.md).
 
 ## Build from Source
 

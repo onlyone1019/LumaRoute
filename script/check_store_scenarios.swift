@@ -24,23 +24,36 @@ import LumaRouteCore
         """
     }
 
-    static func blockCommit(_ root: URL, seconds: UInt32) async throws {
-        let revisions = root.appendingPathComponent("runtime/revisions")
-        for _ in 0..<3000 {
-            let files = try FileManager.default.contentsOfDirectory(at:revisions,includingPropertiesForKeys:nil)
-            if files.contains(where:{ (try? String(contentsOf:$0.appendingPathComponent("config.yaml"),encoding:.utf8))?.contains("node-B") == true }) {
-                var db: OpaquePointer?
-                guard sqlite3_open_v2(root.appendingPathComponent("lumaroute.sqlite").path,&db,SQLITE_OPEN_READWRITE,nil) == SQLITE_OK else { throw LumaError.message("db open") }
-                defer { sqlite3_close(db) }
-                guard sqlite3_exec(db,"BEGIN EXCLUSIVE",nil,nil,nil) == SQLITE_OK else { throw LumaError.message("lock") }
-                try await Task.sleep(for:.seconds(seconds))
-                sqlite3_exec(db,"ROLLBACK",nil,nil,nil)
-                return
-            }
-            try await Task.sleep(for:.milliseconds(2))
+    static func acquireWriteLock(_ root: URL) throws -> OpaquePointer {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(root.appendingPathComponent("lumaroute.sqlite").path,&db,SQLITE_OPEN_READWRITE,nil) == SQLITE_OK,
+              let db else {
+            sqlite3_close(db)
+            throw LumaError.message("could not open the rollback fixture database")
         }
-        throw LumaError.message("missing candidate")
+        // Reserve the writer before activation. The app must still be able to read the profile and rollback snapshot.
+        guard sqlite3_exec(db,"BEGIN IMMEDIATE",nil,nil,nil) == SQLITE_OK else {
+            sqlite3_close(db)
+            throw LumaError.message("could not acquire the rollback fixture write lock")
+        }
+        return db
     }
+
+    static func releaseWriteLock(_ db: OpaquePointer) throws {
+        guard sqlite3_exec(db,"ROLLBACK",nil,nil,nil) == SQLITE_OK else {
+            throw LumaError.message("could not release the rollback fixture write lock")
+        }
+    }
+
+    #if TRANSACTION_CHECKS
+    @MainActor static func waitForCommit(_ app: AppStore, pending: Bool, fault: String) async throws {
+        for _ in 0..<750 {
+            if app.coordinator.awaitingCommit == pending { return }
+            try await Task.sleep(for:.milliseconds(20))
+        }
+        throw LumaError.message("\(fault): timed out waiting for the commit to \(pending ? "start" : "finish")")
+    }
+    #endif
 
     @MainActor static func measure(_ app:AppStore) throws -> [String:Double] {
         var samples = [String:Double]()
@@ -195,23 +208,29 @@ import LumaRouteCore
                         print("PASS interrupted recovery replays most recently committed choice")
                         #endif
                     } else {
-                        let lock:Task<Void,Error>?
-                        if fault == "short" || fault == "long" || fault == "interrupted" {
-                            lock = Task.detached { try await blockCommit(root,seconds:fault == "long" ? 13:6) }
-                        } else {
-                            lock = nil
+                        let locked = ["short","long","interrupted"].contains(fault)
+                        let writer = try locked ? acquireWriteLock(root) : nil
+                        defer { if let writer { sqlite3_close(writer) } }
+                        if !locked {
                             if fault == "corrupt" { try disk.saveProfile("invalid: [",id:a.id) }
                             app.store = try LocalStore(root:root,readOnly:true)
                         }
                         app.busy = true
                         var failed = false
                         let witness = Task { @MainActor in
-                            guard lock != nil else { return }
-                            try await Task.sleep(for:.seconds(1))
                             #if TRANSACTION_CHECKS
+                            guard let writer else { return }
+                            try await waitForCommit(app,pending:true,fault:fault)
                             guard app.phase == .applying, app.activeProfile == a, app.groupOrder == ["group-A"],
-                                  try await app.api.proxies()["node-B"] != nil else { throw LumaError.message("candidate published before commit") }
+                                  try await app.api.proxies()["node-B"] != nil else {
+                                throw LumaError.message("\(fault): candidate must be live without publishing before commit")
+                            }
                             if fault == "interrupted" { _ = await app.runner.stop() }
+                            if fault == "short" {
+                                // Release as soon as the commit fails and compensation starts.
+                                try await waitForCommit(app,pending:false,fault:fault)
+                                try releaseWriteLock(writer)
+                            }
                             #endif
                         }
                         do {
@@ -220,11 +239,18 @@ import LumaRouteCore
                         }
                         catch { failed = true; print(fault,error.localizedDescription) }
                         try await witness.value
-                        try await lock?.value
+                        if let writer {
+                            #if TRANSACTION_CHECKS
+                            if fault != "short" { try releaseWriteLock(writer) }
+                            #else
+                            try releaseWriteLock(writer)
+                            #endif
+                        }
                         app.busy = false
                         for _ in 0..<3 { await app.refresh() }
+                        guard failed else { throw LumaError.message("\(fault): expected a database commit failure") }
                         let live = try await app.api.proxies()
-                        guard failed, app.activeProfile == a,try disk.load().activeProfileID == a.id,
+                        guard app.activeProfile == a,try disk.load().activeProfileID == a.id,
                               live["node-A"] != nil,live["node-B"] == nil,app.coreReady,
                               app.groupOrder == ["group-A"] else { throw LumaError.message("runtime mismatch in "+fault) }
                         print("PASS",fault)

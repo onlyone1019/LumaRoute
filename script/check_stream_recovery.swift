@@ -73,16 +73,24 @@ enum HelperTransportError: Error {}
         FileHandle.standardError.write(Data(("FAIL "+message+"\n").utf8)); exit(1)
     }
     @MainActor static func require(_ condition: Bool,_ message: String) { if !condition { fail(message) } }
-    @MainActor static func snapshot(_ app: AppStore) -> (Int64,String) {
-        (app.traffic.up,app.logs.last(where:{$0.source == "内核" && $0.message.hasPrefix("stream-")})?.message ?? "")
+    @MainActor static func snapshot(_ app: AppStore) -> (traffic: Int64, log: String?) {
+        let source = L10n.t("log.source.core")
+        return (app.traffic.up, app.logs.last(where: { $0.source == source && $0.message.hasPrefix("stream-") })?.message)
     }
-    @MainActor static func progress(_ app: AppStore,after before: (Int64,String)) async throws {
+    @MainActor static func progress(_ app: AppStore, after before: (traffic: Int64, log: String?) = (0,nil), during stage: String) async throws {
         for _ in 0..<150 {
             let current = snapshot(app)
-            if current.0 > before.0,current.1 != before.1,!current.1.isEmpty { return }
+            if current.traffic > before.traffic, current.log != nil, current.log != before.log { return }
             try await Task.sleep(nanoseconds:20_000_000)
         }
-        fail("traffic or logs stopped updating after apply failure")
+        let current = snapshot(app)
+        var stalled = [String]()
+        if current.traffic <= before.traffic { stalled.append("/traffic") }
+        if current.log == nil || current.log == before.log { stalled.append("/logs") }
+        if !stalled.isEmpty {
+            let scenario = app.store.root.lastPathComponent
+            fail("\(scenario) \(stage): no new samples from \(stalled.joined(separator:", "))")
+        }
     }
     @MainActor static func main() async {
         do { try await run() } catch { fail(error.localizedDescription) }
@@ -101,9 +109,20 @@ enum HelperTransportError: Error {}
             app.restartStreams()
             return app
         }
+        do {
+            let previousLanguage = L10n.overrideLanguage
+            defer { L10n.overrideLanguage = previousLanguage }
+            for language in [AppLanguage.en,.zhHans,.zhHant] {
+                L10n.overrideLanguage = language.rawValue
+                let app = try create("stream-" + language.rawValue)
+                try await progress(app,during:"initialization")
+                await app.shutdown()
+                print("PASS traffic and logs initialize in " + language.rawValue)
+            }
+        }
         for phase in ["parse","validation","apply","helper"] {
             let app = try create(phase)
-            try await progress(app,after:(0,""))
+            try await progress(app,during:"initialization")
             let before = snapshot(app),settings = app.database.settings
             await app.runner.configure(phase)
             if phase == "helper" { app.helper.enabled = true; app.helperActive = true }
@@ -113,13 +132,13 @@ enum HelperTransportError: Error {}
             catch { failed = true }
             require(failed,"expected "+phase+" failure")
             require(app.database.settings == settings,"failed apply committed candidate settings")
-            try await progress(app,after:before)
+            try await progress(app,after:before,during:"after failed apply")
             await app.shutdown()
             print("PASS traffic and logs resume on original endpoint after "+phase+" failure")
         }
         for phase in ["validation","apply"] {
             let app = try create("cancel-"+phase)
-            try await progress(app,after:(0,""))
+            try await progress(app,during:"initialization")
             let before = snapshot(app)
             await app.runner.configure(phase,delay:1_000_000_000)
             let task = Task { try await app.applyConfiguration(.init(selectionSnapshot:[])) }
@@ -130,13 +149,13 @@ enum HelperTransportError: Error {}
             }
             task.cancel()
             do { try await task.value; fail("expected cancellation") } catch is CancellationError {}
-            try await progress(app,after:before)
+            try await progress(app,after:before,during:"after cancellation")
             await app.shutdown()
             print("PASS cancelled "+phase+" restores independent stream tasks")
         }
         for state in ["sleep","shutdown","not-ready","replacement"] {
             let app = try create(state)
-            try await progress(app,after:(0,""))
+            try await progress(app,during:"initialization")
             await app.runner.configure("apply",delay:600_000_000)
             let task = Task { try await app.applyConfiguration(.init(selectionSnapshot:[])) }
             for _ in 0..<100 {
@@ -147,18 +166,18 @@ enum HelperTransportError: Error {}
             if state == "shutdown" { await app.shutdown() }
             if state == "not-ready" { app.coreReady = false }
             let before = snapshot(app)
-            if state == "replacement" { app.restartStreams(); try await progress(app,after:before) }
+            if state == "replacement" { app.restartStreams(); try await progress(app,after:before,during:"after restarting streams") }
             let prior = try await stats()
             do { try await task.value; fail("expected apply failure") } catch {}
             try await Task.sleep(nanoseconds:250_000_000)
             let after = try await stats()
             require(after["/traffic"] == prior["/traffic"] && after["/logs"] == prior["/logs"],"late failure restarted streams during "+state)
-            if state == "replacement" { try await progress(app,after:before) }
+            if state == "replacement" { try await progress(app,after:before,during:"after late apply failure") }
             await app.shutdown()
             print("PASS failure respects "+state+" stream owner")
         }
         let routingApp = try create("routing-revision")
-        try await progress(routingApp,after:(0,""))
+        try await progress(routingApp,during:"initialization")
         let routingBefore = snapshot(routingApp)
         await routingApp.runner.configure("apply",delay:300_000_000)
         let routingTask = Task { try await routingApp.applyConfiguration(.init(selectionSnapshot:[])) }
@@ -170,16 +189,16 @@ enum HelperTransportError: Error {}
         // retain the stream generation; the failed full apply must recover it.
         try await routingApp.applyRoutingConfiguration(rules:[])
         do { try await routingTask.value; fail("expected apply failure") } catch {}
-        try await progress(routingApp,after:routingBefore)
+        try await progress(routingApp,after:routingBefore,during:"after failed apply and routing revision")
         await routingApp.shutdown()
         print("PASS routing-only revision change does not suppress failed-apply recovery")
         let app = try create("success")
-        try await progress(app,after:(0,""))
+        try await progress(app,during:"initialization")
         await app.runner.configure("success")
         let before = snapshot(app),prior = try await stats()
         var next = app.database.settings; next.mode = .global
         try await app.applyConfiguration(.init(settings:next,selectionSnapshot:[]))
-        try await progress(app,after:before)
+        try await progress(app,after:before,during:"after successful apply")
         let after = try await stats()
         require(app.database.settings == next,"successful apply lost candidate settings")
         require(after["/traffic",default:0] == prior["/traffic",default:0]+1 && after["/logs",default:0] == prior["/logs",default:0]+1,"successful apply started duplicate streams")

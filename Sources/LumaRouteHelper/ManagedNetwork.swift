@@ -26,10 +26,11 @@ final class ManagedNetwork {
 
     // A retry must never move a potentially stuck system write into launchd's
     // long-lived process. One attempt gets one supervised child and one deadline.
-    private static func once(_ journal:URL,action:LeaseCommand.Action,settings:NetworkSettings? = nil,port:Int? = nil) throws {
+    @discardableResult
+    private static func once(_ journal:URL,action:LeaseCommand.Action,settings:NetworkSettings? = nil,port:Int? = nil) throws -> LeaseReply {
         let child = try Worker(journal:journal)
         defer { child.close() }
-        try child.request(settings:settings,action:action,displacedPort:port)
+        return try child.request(settings:settings,action:action,displacedPort:port)
     }
     static func snapshot(_ journal:URL,port:Int) throws {
         try once(journal,action:.snapshot,port:port)
@@ -60,7 +61,7 @@ final class ManagedNetwork {
             if SCPreferencesLock(probe,false) { SCPreferencesUnlock(probe) }
             else if SCError() == kSCStatusPrefsBusy,worker.process.isRunning { return }
         }
-        try? worker.request(settings:NetworkSettings(),action:.proxy)
+        _ = try? worker.request(settings:NetworkSettings(),action:.proxy)
         throw LumaError.message("无法确认系统代理独占，已取消接管")
     }
     func heartbeat() throws {
@@ -70,24 +71,27 @@ final class ManagedNetwork {
     }
     func verifyOwnership() throws {
         if let worker { try worker.request(action:.verify) }
-        else { try Self.withJournal(journal) { try $0.verifyOwnership() } }
+        else { try Self.withJournal(journal) { try $0.verifyOwnership(dnsOnly:true) } }
     }
     func recoverProxy() throws {
         closeWorker()
         try Self.once(journal,action:.proxy,settings:NetworkSettings())
     }
-    func restore() throws {
+    @discardableResult
+    func restore() throws -> Bool {
         let started = ProcessInfo.processInfo.systemUptime
         var result = LocalDiagnostics.Result.failed
         defer { LocalDiagnostics.record("network.restore",result,since:started) }
+        let reply: LeaseReply
         if let worker,worker.process.isRunning {
             defer { closeWorker() }
-            try worker.request(action:.restore)
+            reply = try worker.request(action:.restore)
         } else {
             closeWorker()
-            try Self.once(journal,action:.restore)
+            reply = try Self.once(journal,action:.restore)
         }
         result = .ok
+        return reply.dnsConflictOnRestore
     }
     private func closeWorker() {
         worker?.close()
@@ -143,7 +147,8 @@ private final class Worker {
         kill(process.processIdentifier,SIGKILL)
     }
 
-    func request(settings: NetworkSettings? = nil,action: LeaseCommand.Action,displacedPort: Int? = nil) throws {
+    @discardableResult
+    func request(settings: NetworkSettings? = nil,action: LeaseCommand.Action,displacedPort: Int? = nil) throws -> LeaseReply {
         let failure = LumaError.message("系统代理独占进程无响应，已停止接管")
         guard !closed,process.isRunning else { throw failure }
         // No later request may consume a late reply. Terminate before EOF so a
@@ -187,5 +192,6 @@ private final class Worker {
         received = true
         if response.ownershipLost { throw NetworkOwnershipError.lost }
         if let error = response.error { throw LumaError.message(error) }
+        return response
     }
 }

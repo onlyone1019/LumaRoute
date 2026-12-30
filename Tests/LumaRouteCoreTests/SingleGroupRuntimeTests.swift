@@ -179,7 +179,9 @@ final class SingleGroupRuntimeTests: XCTestCase {
         }
         let ports = try JSONDecoder().decode([String:Int].self,from:Data(contentsOf:portFile))
         let origin = try XCTUnwrap(ports["origin"]),upstream = try XCTUnwrap(ports["upstream"]),landing = try XCTUnwrap(ports["landing"])
-        var settings = NetworkSettings(); settings.mixedPort = try XCTUnwrap(ports["proxy"]); settings.controllerPort = try XCTUnwrap(ports["controller"])
+        var settings = NetworkSettings(); settings.controllerPort = try XCTUnwrap(ports["controller"])
+        let proxyPort = try fixtureMixedPort(excluding:settings.controllerPort)
+        settings.mixedPort = proxyPort
         settings.mode = .rule
         let store = try LocalStore(root:root.appendingPathComponent("store"))
         let runner = CoreRunner(binary:core,home:root.appendingPathComponent("core"),secret:"single-group-fixture-secret")
@@ -223,7 +225,7 @@ final class SingleGroupRuntimeTests: XCTestCase {
             try await Task.detached {
                 let call = Process(),pipe = Pipe()
                 call.executableURL = URL(fileURLWithPath:"/usr/bin/curl")
-                call.arguments = ["--disable","--silent","--fail","--noproxy","","--proxy","http://127.0.0.1:\(ports["proxy"]!)",
+                call.arguments = ["--disable","--silent","--fail","--noproxy","","--proxy","http://127.0.0.1:\(proxyPort)",
                     "--max-time","3","http://single-group.fixture/check"]
                 call.standardOutput = pipe; call.standardError = FileHandle.nullDevice
                 try call.run()
@@ -455,11 +457,10 @@ final class SingleGroupRuntimeTests: XCTestCase {
         landing = serve("landing")
         primary = serve("primary")
         secondary = serve("secondary")
-        with socket.socket() as controller, socket.socket() as proxy:
+        with socket.socket() as controller:
             controller.bind(("127.0.0.1", 0))
-            proxy.bind(("127.0.0.1", 0))
             info = {server.role: server.server_port for server in (origin, primary, secondary, landing)}
-            info.update(controller=controller.getsockname()[1], proxy=proxy.getsockname()[1])
+            info.update(controller=controller.getsockname()[1])
             (root / "ports.tmp").write_text(json.dumps(info))
         (root / "ports.tmp").rename(root / "ports")
         threading.Event().wait()
@@ -483,8 +484,8 @@ final class SingleGroupRuntimeTests: XCTestCase {
         let primary = try XCTUnwrap(ports["primary"])
         let secondary = try XCTUnwrap(ports["secondary"])
         let landing = try XCTUnwrap(ports["landing"])
-        let proxyPort = try XCTUnwrap(ports["proxy"])
         let controllerPort = try XCTUnwrap(ports["controller"])
+        let proxyPort = try fixtureMixedPort(excluding:controllerPort)
 
         var settings = NetworkSettings()
         settings.mixedPort = proxyPort
@@ -705,11 +706,10 @@ final class SingleGroupRuntimeTests: XCTestCase {
         landing = serve("landing")
         primary = serve("primary")
         secondary = serve("secondary")
-        with socket.socket() as controller, socket.socket() as proxy:
+        with socket.socket() as controller:
             controller.bind(("127.0.0.1", 0))
-            proxy.bind(("127.0.0.1", 0))
             info = {server.role: server.server_port for server in (origin, primary, secondary, landing)}
-            info.update(controller=controller.getsockname()[1], proxy=proxy.getsockname()[1])
+            info.update(controller=controller.getsockname()[1])
             (root / "ports.tmp").write_text(json.dumps(info))
         (root / "ports.tmp").rename(root / "ports")
         threading.Event().wait()
@@ -733,8 +733,8 @@ final class SingleGroupRuntimeTests: XCTestCase {
         let primary = try XCTUnwrap(ports["primary"])
         let secondary = try XCTUnwrap(ports["secondary"])
         let landing = try XCTUnwrap(ports["landing"])
-        let proxyPort = try XCTUnwrap(ports["proxy"])
         let controllerPort = try XCTUnwrap(ports["controller"])
+        let proxyPort = try fixtureMixedPort(excluding:controllerPort)
 
         var settings = NetworkSettings()
         settings.mixedPort = proxyPort
@@ -1013,7 +1013,7 @@ final class SingleGroupRuntimeTests: XCTestCase {
 
         var settings = NetworkSettings()
         settings.controllerPort = try availablePort()
-        repeat { settings.mixedPort = try availablePort() } while settings.mixedPort == settings.controllerPort
+        settings.mixedPort = try fixtureMixedPort(excluding:settings.controllerPort)
 
         let a = Profile(name:"A",isRemote:false),b = Profile(name:"B",isRemote:false)
         var composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]
@@ -1209,7 +1209,7 @@ final class SingleGroupRuntimeTests: XCTestCase {
 
         var settings = NetworkSettings()
         settings.controllerPort = try availablePort()
-        repeat { settings.mixedPort = try availablePort() } while settings.mixedPort == settings.controllerPort
+        settings.mixedPort = try fixtureMixedPort(excluding:settings.controllerPort)
 
         let a = Profile(name:"A",isRemote:false),b = Profile(name:"B",isRemote:false)
         var composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]
@@ -1351,7 +1351,7 @@ final class SingleGroupRuntimeTests: XCTestCase {
 
         var settings = NetworkSettings()
         settings.controllerPort = try availablePort()
-        repeat { settings.mixedPort = try availablePort() } while settings.mixedPort == settings.controllerPort
+        settings.mixedPort = try fixtureMixedPort(excluding:settings.controllerPort)
 
         let a = Profile(name:"A",isRemote:false),b = Profile(name:"B",isRemote:false)
         var composition = SubscriptionComposition(); composition.profileIDs = [a.id,b.id]

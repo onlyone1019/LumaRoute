@@ -24,7 +24,7 @@ class ProxyLeaseTests(unittest.TestCase):
             fake = fake.replace('SCPreferencesUnlock(_ prefs:FixturePreferences) -> Bool { true }',
                                 'SCPreferencesUnlock(_ prefs:FixturePreferences) -> Bool { close(prefs.fd) == 0 }')
             fake = fake.replace('->NSArray? { fixtureServices as NSArray }','->NSArray? { fixtureServices = [fixtureService()]; return fixtureServices as NSArray }')
-            fake = fake.replace('->Bool { fixtureCommit }','->Bool { writeLive(fixtureServices[0].protocols["Proxies"]!.configuration!); return fixtureCommit }')
+            fake = fake.replace('->Bool { fixtureCommit }','->Bool { writeLive(fixtureServices[0].protocols["Proxies"]!.configuration!); writeDNS(fixtureServices[0].protocols["DNS"]?.configuration); return fixtureCommit }')
             production = (ROOT / 'Sources/LumaRouteCore/SystemNetwork.swift').read_text().replace('import SystemConfiguration','')
             (folder / 'Network.swift').write_text(fake + production)
             for file in ['ManagedNetwork.swift','ProxyLease.swift']:
@@ -39,7 +39,7 @@ class ProxyLeaseTests(unittest.TestCase):
             result = subprocess.run([binary,'100',folder / 'network-journal.plist'],cwd=folder,
                                      capture_output=True,text=True,timeout=90)
             self.assertEqual(result.returncode,0,result.stdout + result.stderr)
-            self.assertEqual(result.stdout.count('PASS '),11)
+            self.assertEqual(result.stdout.count('PASS '),12)
             print(result.stdout)
             journal = folder / 'network-journal.plist'
             with subprocess.Popen([binary,'--parent',journal],cwd=folder,stdout=subprocess.PIPE) as parent:
@@ -62,7 +62,8 @@ class ProxyLeaseTests(unittest.TestCase):
                         time.sleep(0.01)
             self.assertEqual(plistlib.loads(journal.read_bytes()),{})
             self.assertEqual(plistlib.loads((folder / 'live.plist').read_bytes())['HTTPEnable'],0)
-            print('PASS helper SIGKILL releases the orphaned child and restores proxy')
+            self.assertEqual(plistlib.loads((folder / 'dns.plist').read_bytes()),{})
+            print('PASS helper SIGKILL releases the orphaned child and restores proxy and DNS')
 
 
 if __name__ == '__main__':

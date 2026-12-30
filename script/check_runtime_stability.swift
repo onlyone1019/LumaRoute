@@ -114,7 +114,7 @@ import LumaRouteCore
         let binary = URL(fileURLWithPath:CommandLine.arguments[2])
         setenv("LUMAROUTE_CORE",binary.path,1)
         let (occupied,controller) = try socketPort(); _ = listen(occupied,1)
-        let (other,mixed) = try socketPort(); close(other)
+        let mixed = try fixtureMixedPort(excluding:controller)
         let dataRoot = root.appendingPathComponent("bootstrap")
         let disk = try LocalStore(root:dataRoot)
         var db = AppDatabase(); db.settings.controllerPort = controller; db.settings.mixedPort = mixed
@@ -139,6 +139,7 @@ import LumaRouteCore
             guard app.coreReady else { throw LumaError.message("fixture core did not start") }
             app.refreshTask?.cancel(); await app.refreshTask?.value
 
+            try await checkWakeRecovery(root:root,database:db,secret:app.secret)
             let geo = AppStore()
             geo.helperActive = true
             try await geo.updateGeoData()
@@ -150,6 +151,8 @@ import LumaRouteCore
                 try await checkFirstComposition(root:root.appendingPathComponent(startup ? "retry-composite":"service-composite"),
                                                 database:db,secret:app.secret,startup:startup)
             }
+            try await checkFirstComposition(root:root.appendingPathComponent("wake-composite"),
+                                            database:db,secret:app.secret,startup:false,resuming:true)
             try await checkDelayedApproval(root:root.appendingPathComponent("approval"),database:db,secret:app.secret)
 
             try await checkApprovalExpiry(root:root.appendingPathComponent("expiry"),database:db,secret:app.secret)
@@ -161,6 +164,7 @@ import LumaRouteCore
                 check.database.settings.systemProxy = true; check.database.settings.tun = true
                 check.coreReady = true; check.helperActive = true
                 check.helper.status = .enabled; check.helper.networkSetup = .ready
+                check.network.lastRouteSnapshot = .init(satisfied:true,primaryInterface:"en0",gateways:[])
                 check.helper.statusUnavailable = scenario.hasSuffix("transport")
                 if scenario == "expired-transport" { check.monitor.leaseUnconfirmedSince = ProcessInfo.processInfo.systemUptime - 11 }
                 check.helper.denyRelease = scenario == "expired-transport"
@@ -172,16 +176,17 @@ import LumaRouteCore
                 await check.refresh()
                 if scenario == "lease-lost" || scenario == "expired-transport" {
                     let saved = try check.store.load()
-                    expect(check.coreReady && !check.database.settings.systemProxy && check.database.settings.tun &&
-                           !saved.settings.systemProxy && saved.settings.tun && !check.helper.calls.contains("stop"),
-                           "lost lease disables only system proxy and preserves TUN and core")
+                    expect(check.coreReady && check.database.settings.systemProxy && check.database.settings.tun &&
+                           saved.settings.systemProxy && saved.settings.tun && !check.helper.calls.contains("stop") &&
+                           (scenario == "expired-transport" || check.helper.exclusiveProxyActive),
+                           "lease recovery preserves user intent, TUN and core")
                     if scenario == "expired-transport" {
                         expect(check.monitor.pendingProxyRelease,"unconfirmed release remains pending")
                         check.helper.denyRelease = false
                         await check.refresh()
                         expect(!check.monitor.pendingProxyRelease && !check.helper.exclusiveProxyActive &&
                                check.helper.calls.filter { $0 == "release-proxy" }.count == 2,
-                               "failed proxy release is retried even with UI off")
+                               "failed proxy release is retried before reacquisition")
                     }
                 } else if hasConflict {
                     expect(!check.coreReady && !check.database.settings.systemProxy && !check.database.settings.tun && check.helper.calls.contains("stop"),"\(scenario): explicit ownership conflict stops takeover")

@@ -95,6 +95,7 @@ enum StartupPorts {
         guard (1024...65535).contains(port),(1024...65535).contains(settings.controllerPort),
               port != settings.controllerPort else { throw LumaError.message("代理端口配置无效") }
         if try Endpoint(family:AF_INET,kind:SOCK_STREAM,anyAddress:false).occupied(settings.controllerPort,reuse:true) {
+            LocalDiagnostics.record("ports.controllerBusy",.failed,port:settings.controllerPort)
             throw LumaError.message("控制端口 \(settings.controllerPort) 已被占用，请在设置中修改端口")
         }
         let families = settings.allowLAN ? [AF_INET,AF_INET6] : [AF_INET]
@@ -112,7 +113,10 @@ enum StartupPorts {
            !pids.contains(where:{ $0 > 1 && !matching(pid:$0,port:port,required:busy).isEmpty }) {
             return false
         }
-        guard let reclaim else { throw conflict }
+        guard let reclaim else {
+            LocalDiagnostics.record("ports.mixedBusy",.failed,port:port)
+            throw conflict
+        }
         let uid = reclaim.uid
         guard uid > 0,uid == geteuid() || geteuid() == 0 else { throw conflict }
         var targets: [(CoreProcessLease.Identity,Set<Endpoint>)] = []

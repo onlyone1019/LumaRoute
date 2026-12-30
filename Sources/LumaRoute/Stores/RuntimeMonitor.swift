@@ -8,13 +8,34 @@ final class RuntimeMonitor {
     var leaseUnconfirmedSince: TimeInterval?
     var pendingProxyRelease = false
 
-    func checkLease(_ app:AppStore,status:HelperResponse) async -> Bool {
+    func checkLease(_ app:AppStore,status:HelperResponse,now:Date = Date(),controllerReady:Bool = false) async -> Bool {
         if status.confirmedProxyRelease { pendingProxyRelease = false }
         guard app.helperActive,status.running,app.lifecycle.pendingTakeover == nil,
-              app.database.settings.systemProxy,status.exclusiveProxyActive != true else { return false }
-        await app.network.handleLeaseLoss(app,unconfirmed:!status.confirmedProxyRelease)
+              app.database.settings.systemProxy else { return false }
+        if status.exclusiveProxyActive == true && !pendingProxyRelease {
+            app.network.proxyRestored(app)
+            return false
+        }
+        app.network.noteLeaseLoss(app,unconfirmed:!status.confirmedProxyRelease)
+        if pendingProxyRelease {
+            await retryRelease(app)
+        } else if controllerReady {
+            await app.network.restoreProxy(app,now:now)
+            // The local controller remains usable while a proxy-only retry
+            // waits for connectivity or backoff. Keep refreshing its data.
+            return false
+        }
         return true
     }
+
+    func retryRelease(_ app:AppStore) async {
+        let wasBusy = app.busy
+        app.busy = true
+        defer { app.busy = wasBusy }
+        let reply = try? await app.helper.send(HelperRequest(action:"release-proxy"),responseTimeout:3)
+        pendingProxyRelease = reply?.confirmedProxyRelease != true
+    }
+
     var refreshing = false
     var refreshPending = false
     var forceRefreshPending = false
@@ -84,6 +105,7 @@ final class RuntimeMonitor {
             catch let err as URLError where err.code == .cancelled { return }
             catch { versionError = error }
             guard app.canPublishRefresh(revision:revision,cycle:cycle) else { return }
+            if versionError == nil { healthFailures = 0 }
             var confirmedStopped = false
             if !app.helperActive || !app.database.settings.systemProxy { leaseUnconfirmedSince = nil }
             if app.helperActive {
@@ -91,39 +113,45 @@ final class RuntimeMonitor {
                     guard app.canPublishRefresh(revision:revision,cycle:cycle) else { return }
                     leaseUnconfirmedSince = nil
                     if status.networkOwnershipLost == true { throw NetworkOwnershipError.lost }
-                    if await checkLease(app,status:status) { return }
                     app.updateServiceSnapshot(running:status.running,canRollbackGeo:status.canRollbackGeo ?? false)
+                    if await checkLease(app,status:status,now:now,controllerReady:versionError == nil) { return }
                     confirmedStopped = !status.running
                 } else if app.database.settings.systemProxy, app.canPublishRefresh(revision:revision,cycle:cycle) {
                     let uptime = ProcessInfo.processInfo.systemUptime
+                    if pendingProxyRelease { await retryRelease(app); return }
                     if let since = leaseUnconfirmedSince,uptime - since >= 10 {
                         leaseUnconfirmedSince = nil
-                        app.busy = true
-                        defer { app.busy = false }
-                        let reply = try? await app.helper.send(HelperRequest(action:"release-proxy"),responseTimeout:3)
-                        await app.network.handleLeaseLoss(app,unconfirmed:reply?.confirmedProxyRelease != true)
+                        app.network.noteLeaseLoss(app,unconfirmed:true)
+                        await retryRelease(app)
                         return
                     }
                     if leaseUnconfirmedSince == nil { leaseUnconfirmedSince = uptime }
                 }
-                if pendingProxyRelease,app.canPublishRefresh(revision:revision,cycle:cycle) {
-                    if app.database.settings.systemProxy { pendingProxyRelease = false }
-                    else {
-                        app.busy = true
-                        defer { app.busy = false }
-                        let reply = try? await app.helper.send(HelperRequest(action:"release-proxy"),responseTimeout:3)
-                        pendingProxyRelease = reply?.confirmedProxyRelease != true
-                    }
+                if pendingProxyRelease,!confirmedStopped,app.canPublishRefresh(revision:revision,cycle:cycle) {
+                    await retryRelease(app)
+                    return
                 }
             } else if let runner = app.runner,versionError != nil { confirmedStopped = !(await runner.running) }
             guard app.canPublishRefresh(revision:revision,cycle:cycle) else { return }
-            if confirmedStopped { throw LumaError.message(L10n.t("app.error.helper_core_stopped")) }
+            if confirmedStopped {
+                app.busy = true
+                defer { app.busy = false }
+                await app.network.handleRuntimeInterruption(app,LumaError.message(L10n.t("app.error.helper_core_stopped")),confirmedExit:true)
+                return
+            }
             if let versionError {
                 self.healthFailures += 1
+                // An unreachable controller is not proof that the privileged
+                // child exited. Only restart it on a confirmed stopped status.
+                if app.helperActive {
+                    if healthFailures == 3 {
+                        app.appendLog(level:"warning",source:L10n.t("log.source.network_recovery"),message:Redactor.clean(versionError.localizedDescription))
+                    }
+                    return
+                }
                 if self.healthFailures < 3 { return }
                 throw versionError
             }
-            self.healthFailures = 0
             if needsNodes,let freshProxies = try? await app.api.proxies() {
                 var providers = self.cachedProviders
                 let refreshProviders = immediate || now.timeIntervalSince(self.lastProviderRefresh) >= 30

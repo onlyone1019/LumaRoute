@@ -23,8 +23,14 @@ enum HelperTransportError: Error {
     var running = true
     var enforceOwnership = false
     var ownershipLost = false
+    var conflictOnStop = false
     var exclusiveProxyActive = true
     var statusUnavailable = false
+    var startGrantsProxy = false
+    var proxyFailures = 0
+    var proxyPending = false
+    var onStart: (() -> Void)?
+    var onProxyEnable: (() async -> Void)?
     var denyRelease = false
     var stopUnavailable = false
     func send(_ request: HelperRequest,responseTimeout: TimeInterval? = nil,onDispatch:(() -> Void)? = nil) async throws -> HelperResponse {
@@ -42,12 +48,20 @@ enum HelperTransportError: Error {
             }
             if statusUnavailable { throw HelperTransportError.connection }
         }
+        if request.action == "system-proxy",let enabled = request.systemProxyEnabled {
+            if enabled {
+                await onProxyEnable?()
+                if proxyFailures > 0 { proxyFailures -= 1; throw LumaError.message("fixture lock busy") }
+            }
+            exclusiveProxyActive = enabled
+        }
         if request.action == "release-proxy" {
             if denyRelease { throw HelperTransportError.connection }
             exclusiveProxyActive = false
         }
         if request.action == "stop",stopUnavailable { throw LumaError.message("fixture restore unavailable") }
         if ["start","apply"].contains(request.action) {
+            if request.action == "start" { onStart?() }
             if startFailures > 0 { startFailures -= 1; throw LumaError.message("fixture startup temporarily unavailable") }
             if enforceOwnership && ownershipLost {
                 // The real helper restores/stops after an apply ownership
@@ -55,13 +69,14 @@ enum HelperTransportError: Error {
                 ownershipLost = false; running = false
                 throw LumaError.message("fixture apply rejected due to ownership loss")
             }
+            if !running,request.settings?.systemProxy == true, startGrantsProxy { exclusiveProxyActive = true }
             running = true
         }
-        if request.action == "stop" { running = false; ownershipLost = false }
+        if request.action == "stop" { exclusiveProxyActive = false; running = false; ownershipLost = conflictOnStop }
         // Encoding the additive field also lets this test run against the old
         // contract, where the decoder ignores it and exposes the regression.
         let response: [String:Any] = ["success":true,"message":"","running":running,
-            "serviceUID":0,"protocolVersion":1,"supportsExtendedRouting":true,"exclusiveProxyActive":exclusiveProxyActive,"networkOwnershipLost":ownershipLost]
+            "proxyRecoveryPending":proxyPending,"serviceUID":0,"protocolVersion":1,"supportsExtendedRouting":true,"exclusiveProxyActive":exclusiveProxyActive,"networkOwnershipLost":ownershipLost]
         return try JSONDecoder().decode(HelperResponse.self,from:JSONSerialization.data(withJSONObject:response))
     }
     func requireSupportedSigning() throws {}

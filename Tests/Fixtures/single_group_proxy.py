@@ -75,11 +75,10 @@ def serve(role):
 origin = serve("origin")
 landing = serve("landing")
 upstream = serve("upstream")
-with socket.socket() as controller, socket.socket() as proxy:
+with socket.socket() as controller:
     controller.bind(("127.0.0.1", 0))
-    proxy.bind(("127.0.0.1", 0))
     info = {server.role: server.server_port for server in (origin, upstream, landing)}
-    info.update(controller=controller.getsockname()[1], proxy=proxy.getsockname()[1])
+    info.update(controller=controller.getsockname()[1])
     (root / "ports.tmp").write_text(json.dumps(info))
 (root / "ports.tmp").rename(root / "ports")
 threading.Event().wait()

@@ -3,7 +3,9 @@ import Foundation
 /// Retry bookkeeping for the core. AppStore owns network effects and commits
 /// recovery only after the resulting settings have been saved.
 struct CoreRecoveryState {
-    enum Reason { case startup, interrupted }
+    // A confirmed exit may restore the user's settings. An unsafe rollback
+    // or DNS ownership conflict (.interrupted) must always recover direct.
+    enum Reason { case startup, terminated, interrupted }
 
     var reason: Reason?
     private(set) var isRunning = false
@@ -31,6 +33,11 @@ struct CoreRecoveryState {
         isRunning = true
         attempts += 1
         return reason
+    }
+
+    mutating func deferAttempt() {
+        attempts = max(0,attempts - 1)
+        retryAt = .distantPast
     }
 
     mutating func end() { isRunning = false }

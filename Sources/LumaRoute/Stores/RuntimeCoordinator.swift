@@ -20,6 +20,7 @@ final class RuntimeCoordinator {
         if bootstrapping { return .starting }
         if app.recovery.isRunning { return .recovering }
         if app.coordinator.applying || app.coordinator.awaitingCommit { return .applying }
+        if let proxy = app.proxyRecovery { return proxy.exhausted ? .recoveryFailed : .recovering }
         if app.recovery.exhausted { return .recoveryFailed }
         if app.recovery.reason != nil { return .recovering }
         if app.monitor.refreshing { return .checking }
@@ -154,6 +155,12 @@ final class RuntimeCoordinator {
     func refreshInstalledService(_ app: AppStore) async {
         guard app.runner != nil,app.helper.status == .enabled,!app.recovery.isRunning else { return }
         self.pendingServiceRefresh = false
+        // The recovery coordinator must confirm cleanup and the new route
+        // before a service refresh can start a terminated core.
+        if app.recovery.reason == .terminated {
+            cancelApproval(app)
+            return
+        }
         self.serviceRefreshAttempts += 1
         let ownsLock = !app.busy
         if ownsLock { app.busy = true }
@@ -396,9 +403,13 @@ final class RuntimeCoordinator {
     }
     func uninstallService(_ app: AppStore) {
         app.perform {
-            if app.helperActive {
-                _ = try await app.helper.send(HelperRequest(action:"stop"))
+            if app.helperActive || app.recoveringTakeover {
+                if app.helperActive { _ = try await app.helper.send(HelperRequest(action:"stop")) }
                 app.helperActive = false; app.serviceRunning = false; app.coreReady = false
+                app.proxyRecovery = nil
+                app.recovery.complete()
+                self.pendingServiceRefresh = false
+                self.cancelApproval(app)
                 app.database.settings.tun = false; app.database.settings.systemProxy = false
                 app.trafficTask?.cancel(); app.logTask?.cancel()
                 try await app.store.saveAsync(app.database)

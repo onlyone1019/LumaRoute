@@ -104,11 +104,11 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.removeAllItems(); columns.removeAll(); contents.removeAll(); groupMenus.removeAll()
         shortCache.removeAll(); highlightedItems.removeAll(); columnHighlights.removeAll()
         let ready = store.coreReady && !store.busy
-        let toggleItem = add(store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect"),key:"p",enabled:store.connected || (ready && store.activeProfile != nil)) { store.toggleConnection() }
+        let toggleItem = add(store.canPause ? L10n.t("action.pause_connection") : L10n.t("action.connect"),key:"p",enabled:store.canPause || (ready && store.activeProfile != nil)) { store.toggleConnection() }
         toggleItem.keyEquivalentModifierMask = [.command,.shift]
         track(toggleItem) { item,store in
-            item.title = store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect")
-            item.isEnabled = store.connected || (store.coreReady && !store.busy && store.activeProfile != nil)
+            item.title = store.canPause ? L10n.t("action.pause_connection") : L10n.t("action.connect")
+            item.isEnabled = store.canPause || (store.coreReady && !store.busy && store.activeProfile != nil)
         }
         if next.temporary > 0 {
             add(L10n.t("nm.session")+" · "+String(next.temporary)+"…") { [weak self] in

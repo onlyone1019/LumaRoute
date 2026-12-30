@@ -91,7 +91,7 @@ final class SubscriptionManager {
             try await Task.sleep(nanoseconds:100_000_000)
         }
         try Task.checkCancellation()
-        guard !app.shuttingDown else { throw CancellationError() }
+        guard !app.shuttingDown,!app.recoveringTakeover else { throw CancellationError() }
         app.busy = true
     }
     func update(_ app: AppStore, _ proposed: Profile,background: Bool = false,refreshMemberSources: Bool = false) async throws {

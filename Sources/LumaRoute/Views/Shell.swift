@@ -63,7 +63,7 @@ struct SidebarStatus:View {
             StatusDot(active:store.connected).padding(.top,5)
             VStack(alignment:.leading,spacing:3) {
                 Text(store.recoveryStatus ?? (store.connected ? L10n.t("status.connected") : L10n.t("status.network_inactive"))).font(.system(size:13,weight:.medium)).foregroundStyle(Color.primary.opacity(0.95))
-                Text(!store.coreReady ? L10n.t("status.core_not_ready") : store.database.settings.tun ? L10n.t("status.tun_on") : store.database.settings.systemProxy ? L10n.t("status.system_proxy_on") : L10n.t("status.core_running")).font(.system(size:12)).foregroundStyle(Color.primary.opacity(0.65))
+                Text(!store.coreReady ? L10n.t("status.core_not_ready") : store.database.settings.tun ? L10n.t("status.tun_on") : store.database.settings.systemProxy && store.proxyRecovery == nil ? L10n.t("status.system_proxy_on") : L10n.t("status.core_running")).font(.system(size:12)).foregroundStyle(Color.primary.opacity(0.65))
             }
             Spacer(minLength:0)
         }.padding(.horizontal,14).padding(.vertical,12)

@@ -44,7 +44,7 @@ struct LumaRouteApp: App {
                 Button(L10n.t("menu.add_subscription")) { store.page = .subscriptions; store.addingSubscription = true; openWindow(id:"main") }.keyboardShortcut("n")
             }
             CommandMenu(L10n.t("menu.proxy")) {
-                Button(store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect")) { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(store.busy || !store.coreReady || (!store.connected && store.activeProfile == nil))
+                Button(store.canPause ? L10n.t("action.pause_connection") : L10n.t("action.connect")) { store.toggleConnection() }.keyboardShortcut("p",modifiers:[.command,.shift]).disabled(!store.recoveringTakeover && (store.busy || !store.coreReady || (!store.connected && store.activeProfile == nil)))
                 ForEach(LumaRouteCore.RouteMode.allCases) { mode in Button(L10n.f("menu.mode.item", mode.label)) { store.setMode(mode) } }
             }
         }

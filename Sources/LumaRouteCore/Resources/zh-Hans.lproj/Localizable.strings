@@ -1156,6 +1156,9 @@
 "recovery.running" = "正在恢复";
 "recovery.failed" = "恢复失败";
 "proxy.exclusive_failed" = "无法独占网络配置，系统代理未开启。";
+"proxy.pause_before_switch" = "连接尚未恢复，请先暂停连接再切换内核。";
+"proxy.recovering" = "正在恢复系统代理";
+"proxy.recovered" = "系统代理已恢复";
 "proxy.exclusive_lost" = "独占已失效，系统代理已关闭，本地内核仍在运行。";
 "proxy.release_unconfirmed" = "后台服务未确认释放，请检查系统代理设置后再连接。";
 "proxy.update_helper" = "系统代理独占和启动端口清理需要新版后台服务，请在「设置 → 网络」重新同步服务。";

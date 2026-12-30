@@ -26,8 +26,15 @@ func fixtureLock(_ prefs:FixturePreferences) -> Bool {
     prefs.fd = open(lockPath,O_RDWR|O_CREAT|O_EXLOCK|O_NONBLOCK,0o600)
     return prefs.fd >= 0
 }
+let dnsFile = root.appendingPathComponent("dns.plist")
+func writeDNS(_ value:[String:Any]?) {
+    try! PropertyListSerialization.data(fromPropertyList:value ?? [:],format:.binary,options:0).write(to:dnsFile,options:.atomic)
+}
+func readDNS() -> [String:Any]? {
+    try? PropertyListSerialization.propertyList(from:Data(contentsOf:dnsFile),format:nil) as? [String:Any]
+}
 func fixtureService() -> SCNetworkService {
-    SCNetworkService("wifi",["Proxies":FixtureProtocol(readLive()),"DNS":FixtureProtocol(nil)])
+    SCNetworkService("wifi",["Proxies":FixtureProtocol(readLive()),"DNS":FixtureProtocol(readDNS())])
 }
 func checkLocked(_ locked:Bool) {
     let descriptor = open(lockPath,O_RDWR|O_CREAT|O_EXLOCK|O_NONBLOCK,0o600)
@@ -49,6 +56,7 @@ func checkLocked(_ locked:Bool) {
         var settings = NetworkSettings()
         settings.systemProxy = true
         if CommandLine.arguments[1] == "--parent" {
+            settings.tun = true
             try network.apply(settings:settings)
             print("ready")
             sleep(30)
@@ -148,11 +156,24 @@ func checkLocked(_ locked:Bool) {
         try network.recoverProxy()
         precondition(readLive()["HTTPEnable"] as? Int == 0)
         print("PASS timeout invalidates channel before subsequent release")
+        settings.tun = true
         try network.apply(settings:settings)
+        let assigned = readDNS()?["ServerAddresses"] as? [String]
+        precondition(assigned?.isEmpty == false)
         sleep(11)
         waitForExit()
         precondition(readLive()["HTTPEnable"] as? Int == 0)
         try network.recoverProxy()
-        print("PASS heartbeat expiry")
+        precondition(readDNS()?["ServerAddresses"] as? [String] == assigned)
+        try network.applySystemProxy(settings:settings)
+        try network.verifyOwnership()
+        precondition(readDNS()?["ServerAddresses"] as? [String] == assigned)
+        print("PASS heartbeat expiry and reacquisition preserve TUN DNS")
+        let external = ["192.0.2.8"]
+        writeDNS(["ServerAddresses":external])
+        let conflict = try network.restore()
+        precondition(conflict && readDNS()?["ServerAddresses"] as? [String] == external)
+        print("PASS full restore reports and preserves foreign DNS")
+        writeDNS(nil)
     }
 }

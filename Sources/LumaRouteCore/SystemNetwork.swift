@@ -9,6 +9,7 @@ public enum NetworkOwnershipError: LocalizedError, Sendable {
 /// Runs only inside the authorized helper. Restores only values still owned by LumaRoute.
 public final class SystemNetwork {
     private let journal: URL
+    public private(set) var dnsOwnershipLost = false
     private var locked: SCPreferences?
     private var replacements: [String:Bool] = [:]
 
@@ -136,6 +137,7 @@ public final class SystemNetwork {
                 // Even an exact match only grants ownership of our own fields.
                 restored = Self.restoreOwnedGroups(current,record:record,original:restored)
             } else if !owned {
+                if !proxy { dnsOwnershipLost = true }
                 records[key]?.removeValue(forKey:"restoring")
                 return true
             }
@@ -321,6 +323,7 @@ public final class SystemNetwork {
         try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:journal.path)
     }
     public func restore() throws {
+        dnsOwnershipLost = false
         var settings = NetworkSettings(); settings.systemProxy = false; settings.tun = false
         try apply(settings:settings)
     }

@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import OSLog
 import SystemConfiguration
 import LumaRouteCore
 
@@ -14,6 +15,7 @@ struct LeaseCommand: Codable {
 struct LeaseReply: Codable {
     var error: String?
     var ownershipLost = false
+    var dnsConflictOnRestore = false
 }
 
 private final class ChangeSignal: @unchecked Sendable {
@@ -25,6 +27,7 @@ private final class ChangeSignal: @unchecked Sendable {
 
 enum ProxyLease {
     private static let changes = ChangeSignal()
+    private static let log = Logger(subsystem:"app.lumaroute.desktop",category:"ProxyLease")
     static func run(network: SystemNetwork) throws {
         signal(SIGPIPE,SIG_IGN)
         let store = SCDynamicStoreCreate(nil,"LumaRoute-lease" as CFString,{ _,_,_ in ProxyLease.changes.notify() },nil)
@@ -45,7 +48,10 @@ enum ProxyLease {
         // A blocked SystemConfiguration call must not leave a lock behind if
         // the parent has died too. The parent also bounds every RPC.
         let fuse = DispatchSource.makeTimerSource(queue:.global(qos:.userInitiated))
-        fuse.setEventHandler { _exit(74) }
+        fuse.setEventHandler {
+            log.error("Proxy lease worker exceeded its 14 second watchdog deadline")
+            _exit(74)
+        }
         fuse.schedule(deadline:.now() + 14)
         fuse.resume()
         defer { fuse.cancel() }
@@ -62,12 +68,14 @@ enum ProxyLease {
                 LocalDiagnostics.record("proxy.repair")
             }
         }
+        var heartbeatExpired = false
         while true {
             var input = pollfd(fd:STDIN_FILENO,events:Int16(POLLIN),revents:0)
             let ready = poll(&input,1,100)
             if ready < 0 && errno == EINTR { continue }
             let now = ProcessInfo.processInfo.systemUptime
-            if ready < 0 || now - pulse >= 10 || input.revents & Int16(POLLHUP|POLLERR|POLLNVAL) != 0 { break }
+            if ready < 0 || input.revents & Int16(POLLHUP|POLLERR|POLLNVAL) != 0 { break }
+            if now - pulse >= 10 { heartbeatExpired = true; break }
             if let active, now >= nextRepair, now >= nextCheck || changes.consume() {
                 nextCheck = now + 2
                 nextRepair = now + 0.25
@@ -76,6 +84,7 @@ enum ProxyLease {
                     failures += 1
                     LocalDiagnostics.record("proxy.repair",.failed,code:failures)
                     if failures >= 3 {
+                        log.error("Proxy lease ended after three failed repairs")
                         var disabled = active
                         disabled.systemProxy = false
                         try network.applySystemProxy(settings:disabled)
@@ -107,6 +116,7 @@ enum ProxyLease {
                 case .restore:
                     finish = true
                     try network.restore()
+                    reply.dnsConflictOnRestore = network.dnsOwnershipLost
                 case .heartbeat:
                     pulse = now
                     fuse.schedule(deadline:.now() + 14)
@@ -136,12 +146,19 @@ enum ProxyLease {
             catch { if finish { return }; break }
             if finish { return }
         }
-        // Pipe loss or lease expiry. The helper can replay the journal even
-        // after a hard kill or a failed restore.
-        if active != nil {
-            LocalDiagnostics.record("worker.disconnected",ProcessInfo.processInfo.systemUptime - pulse >= 10 ? .timeout : .lost)
-            do { try network.restore(); LocalDiagnostics.record("worker.restore") }
-            catch { LocalDiagnostics.record("worker.restore",.failed); throw error }
-        }
+        guard let active else { return }
+        // A missed pulse does not imply the parent or its TUN has exited.
+        // On pipe loss the parent can no longer supervise either resource.
+        if heartbeatExpired { log.notice("Proxy lease heartbeat expired") }
+        else { log.notice("Proxy lease command channel closed") }
+        LocalDiagnostics.record("worker.disconnected",heartbeatExpired ? .timeout : .lost)
+        do {
+            if heartbeatExpired && active.tun {
+                var off = active
+                off.systemProxy = false
+                try network.applySystemProxy(settings:off)
+            } else { try network.restore() }
+            LocalDiagnostics.record("worker.restore")
+        } catch { LocalDiagnostics.record("worker.restore",.failed); throw error }
     }
 }

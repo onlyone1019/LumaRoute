@@ -1,7 +1,9 @@
 import Foundation
+import OSLog
 import LumaRouteCore
 
 actor HelperController {
+    private let leaseLog = Logger(subsystem:"app.lumaroute.desktop",category:"ProxyLease")
     let app: URL
     private let usersDirectory: URL
     private let directoryOwner: uid_t
@@ -20,6 +22,13 @@ actor HelperController {
     private var proxyRecovery: Set<uid_t> = []
     private var geoOperations: [uid_t:Task<Void,Error>] = [:]
 
+    // Cleanup can run before the GUI polls status. Keep conflicts observed
+    // under the preferences lock until a new configuration is installed.
+    private var dnsConflicts: Set<uid_t> = []
+    private func restoreNetwork(_ uid:uid_t) throws {
+        guard let network = networks[uid] else { throw NetworkOwnershipError.lost }
+        if try network.restore() { dnsConflicts.insert(uid) }
+    }
     private func loseProxy(_ uid:uid_t) {
         appliedSettings[uid]?.systemProxy = false
         do {
@@ -35,7 +44,7 @@ actor HelperController {
             task.cancel()
         }
         if appliedSettings[uid]?.systemProxy == true || appliedSettings[uid]?.tun == true {
-            do { try networks[uid]?.restore() }
+            do { try restoreNetwork(uid) }
             catch { pendingRestores.insert(uid) }
             appliedSettings[uid]?.systemProxy = false
             appliedSettings[uid]?.tun = false
@@ -82,7 +91,7 @@ actor HelperController {
                 let network = try ManagedNetwork(journal:directory.appendingPathComponent("network-journal.plist"))
                 networks[uid] = network
                 // Restore before stopping the orphan so DNS/proxy never point at a dead core.
-                try network.restore()
+                try restoreNetwork(uid)
                 let updates = try coreUpdates(directory)
                 try await updates.recoverPendingSwitch(runtime:directory.appendingPathComponent("runtime"))
                 try await CoreRunner.recoverAbandonedProcess(binary:updates.currentBinary(),home:directory.appendingPathComponent("runtime"))
@@ -110,6 +119,7 @@ actor HelperController {
         for uid in Set(runners.keys).union(pendingRestores) {
             if appliedSettings[uid]?.systemProxy == true {
                 if let pulse = lastHeartbeat[uid], ProcessInfo.processInfo.systemUptime - pulse >= 10 {
+                    leaseLog.notice("Client heartbeat expired, releasing network and core")
                     LocalDiagnostics.record("helper.heartbeat",.timeout)
                     await clientDisconnected(uid:uid)
                     continue
@@ -154,7 +164,10 @@ actor HelperController {
                 lastHeartbeat[uid] = ProcessInfo.processInfo.systemUptime
                 if appliedSettings[uid]?.systemProxy == true {
                     do { try networks[uid]?.heartbeat() }
-                    catch { loseProxy(uid) }
+                    catch {
+                        leaseLog.notice("Worker failed heartbeat or lock verification")
+                        loseProxy(uid)
+                    }
                 }
                 return HelperResponse(success:true)
             }
@@ -200,7 +213,7 @@ actor HelperController {
         try checkOwnership(directory)
         switch request.action {
         case "status":
-            var ownershipLost = false
+            var ownershipLost = dnsConflicts.contains(uid)
             if appliedSettings[uid]?.systemProxy == true && networks[uid]?.exclusive != true { loseProxy(uid) }
             do { try networks[uid]?.verifyOwnership() }
             catch is NetworkOwnershipError { ownershipLost = true }
@@ -246,7 +259,10 @@ actor HelperController {
             guard let enabled = request.systemProxyEnabled,
                   let previous = appliedSettings[uid],let network = networks[uid],
                   let core = runners[uid],await core.running else { throw LumaError.message("授权内核尚未运行，请先重新检查后台服务") }
-            if enabled, !(await core.ownsListener(previous.mixedPort)) { throw LumaError.message("代理监听尚未就绪") }
+            if enabled, !(await core.ownsListener(previous.mixedPort)) {
+                leaseLog.error("Core does not own the configured proxy listener")
+                throw LumaError.message("代理监听尚未就绪")
+            }
             guard !releasing.contains(uid),!pendingStops.contains(uid) else { throw LumaError.message("正在退出网络接管") }
             var settings = previous
             settings.systemProxy = enabled
@@ -348,6 +364,7 @@ actor HelperController {
             }
             proxyRecovery.remove(uid)
             if changed { try updates.finishSwitch() }
+            dnsConflicts.remove(uid)
             if applied.systemProxy { lastHeartbeat[uid] = ProcessInfo.processInfo.systemUptime }
             appliedSettings[uid] = applied
             if applied.tun || applied.systemProxy { networkOwner = uid } else if networkOwner == uid { networkOwner = nil }
@@ -378,8 +395,7 @@ actor HelperController {
                 try checkOwnership(directory)
                 networks[uid] = try ManagedNetwork(journal:directory.appendingPathComponent("network-journal.plist"))
             }
-            guard let network = networks[uid] else { throw NetworkOwnershipError.lost }
-            try network.restore()
+            try restoreNetwork(uid)
         } catch { failure = error; pendingRestores.insert(uid); networkOwner = uid }
         // A restore failure must never leave privileged packet interception running.
         if let runner = runners[uid],!(await runner.stop()) { throw LumaError.message("授权内核尚未退出，网络设置已恢复，将继续清理进程") }

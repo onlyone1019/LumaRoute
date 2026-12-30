@@ -76,6 +76,15 @@ final class AppStore: ObservableObject {
         didSet {
             guard !busy else { return }
             coordinator.finishCommit()
+            if network.drainPause(self) { return }
+            if network.pendingRecheck {
+                network.pendingRecheck = false
+                if recoveringTakeover {
+                    recovery.allowImmediateRetry()
+                    proxyRecovery?.retryNow()
+                    monitor.refreshPending = true
+                }
+            }
             if network.pendingPostBusyNetworkResume,!network.sleeping {
                 let reset = network.pendingPostBusyConnectionReset; network.pendingPostBusyNetworkResume = false; network.pendingPostBusyConnectionReset = false
                 network.postBusyResumeTask?.cancel()
@@ -131,6 +140,7 @@ final class AppStore: ObservableObject {
     var updatingRuleSubscriptions: Set<UUID> = []
     var shuttingDown = false
     var recovery = CoreRecoveryState()
+    @Published var proxyRecovery: ProxyRecovery?
     var logStreamAvailable = false
     let configurationLoader = ConfigurationLoader()
     private var pendingLogs:[LogEntry] = []
@@ -169,10 +179,17 @@ final class AppStore: ObservableObject {
         return names.isEmpty ? L10n.t("app.selection.by_group") : names.map(L10n.displayGroupName).joined(separator:" → ")
     }
     var recoveryStatus: String? {
+        if let proxyRecovery, database.settings.systemProxy {
+            return L10n.t(proxyRecovery.exhausted ? "recovery.failed" : "recovery.running")
+        }
         guard recovery.reason != nil else { return nil }
         return L10n.t(recovery.exhausted ? "recovery.failed" : "recovery.running")
     }
-    var connected: Bool { coreReady && !shuttingDown && recovery.reason == nil && (database.settings.tun || database.settings.systemProxy) }
+    var connected: Bool { coreReady && !shuttingDown && recovery.reason == nil && (database.settings.tun || (database.settings.systemProxy && proxyRecovery == nil)) }
+    var recoveringTakeover: Bool {
+        (proxyRecovery != nil || recovery.reason == .terminated) && (database.settings.tun || database.settings.systemProxy)
+    }
+    var canPause: Bool { connected || recoveringTakeover }
     var activeNode: String {
         guard coreReady else { return L10n.t("status.not_selected") }
         if database.settings.mode == .direct { return "DIRECT" }
@@ -234,7 +251,7 @@ final class AppStore: ObservableObject {
             providerRefresh:providerRefresh,localProxyPort:coreReady ? database.settings.mixedPort:nil,nodeSourceDraftID:nodeSourceDraftID,nodeSourceOperationID:nodeSourceOperationID)
     }
     func toggleConnection() {
-        if connected { setNetwork(tun:false,systemProxy:false) }
+        if canPause { setNetwork(tun:false,systemProxy:false) }
         else if activeProfile == nil { page = .subscriptions; notice = L10n.t("app.notice.import_profile_first") }
         else { setNetwork(systemProxy:true) }
     }

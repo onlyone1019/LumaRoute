@@ -60,6 +60,13 @@ final class StartupPortsTests: XCTestCase {
         if task.isRunning,CoreProcessLease.info(task.processIdentifier)?.pbi_ppid == UInt32(getpid()) { task.terminate() }
         XCTAssertTrue(exited(task))
     }
+    func testMixedPortFixtureSkipsUDPOnlyOccupants() throws {
+        let (listener,port) = try fixture("udp")
+        defer { stop(listener) }
+        let available = try fixtureMixedPort(excluding:port)
+        XCTAssertEqual(try fixtureMixedPort(excluding:34171,candidates:[port,34171,available]),available)
+        XCTAssertTrue(listener.isRunning)
+    }
     func testOnlyColdLaunchReclaimsAndNeverRekills() async throws {
         for (kind,v6) in [("tcp",false),("udp",false),("tcp",true),("udp",true)] {
             let (task,port) = try fixture(kind,ipv6:v6)

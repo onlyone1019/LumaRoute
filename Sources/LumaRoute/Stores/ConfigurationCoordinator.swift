@@ -21,6 +21,14 @@ final class ConfigurationCoordinator {
     private var activated = false
     private(set) var applying = false
 
+    // Manual updates, routing reloads and compensating replays must use
+    // the actual lease state. Only restoreProxy may reacquire a missing lease.
+    private func helperSettings(_ requested:NetworkSettings,for app:AppStore) -> NetworkSettings {
+        var effective = requested
+        if app.proxyRecovery != nil { effective.systemProxy = false }
+        return effective
+    }
+
     func rememberSelections(_ live: [String:ProxyNode]) {
         active?.selectionSnapshot = GroupSelection.capture(live)
     }
@@ -96,6 +104,13 @@ final class ConfigurationCoordinator {
             return try await install(app, request, replay:false)
         } catch {
             guard revision == configurationRevision else { throw error }
+            if app.recovery.isRunning,app.recovery.reason == .terminated {
+                // There is no live predecessor to roll back to. Replaying the
+                // old configuration here could dispatch a second start.
+                if touched && error is HelperTransportError { app.helperActive = true }
+                finishCommit()
+                throw error
+            }
             if let failure = error as? CoreApplyError, failure.recovery != .stateUnknown {
                 finishCommit()
             } else if error is HelperTransportError && touched {
@@ -152,6 +167,11 @@ final class ConfigurationCoordinator {
         else if app.coreReady && keepSelection { selections = GroupSelection.capture(liveProxies) }
         else { selections = [] }
         var proposed = settings ?? state.settings
+        // Applying another profile must not turn an outstanding user request
+        // into an unthrottled takeover or restart.
+        if app.recovery.reason == .terminated && !app.recovery.isRunning {
+            throw LumaError.message(app.recoveryStatus ?? L10n.t("recovery.running"))
+        }
         let content: String?
         if replay || source != nil { content = source } else { content = try await app.activeSource(profileID,configuration:state,nodeSourceOperationID:nodeSourceOperationID) }
         let baseRules = rules ?? targetProfile?.composition?.customRules ?? state.customRules
@@ -200,17 +220,23 @@ final class ConfigurationCoordinator {
         // from rebinding even after the old process has exited.
         let serviceBackend = app.helper.localInstallation.map { !$0.healthOnly } ?? (app.helper.status == .enabled)
         let needsHelper = proposed.tun || proposed.systemProxy || app.helperActive || serviceBackend
-        let coldStart = app.lifecycle.coldStartPending && !replay
+        var needsProxyRecovery = false
+        let coldStart = app.lifecycle.coldStartPending && !replay && app.recovery.reason != .terminated
         if needsHelper {
             try app.helper.requireSupportedSigning()
             guard app.helper.status == .enabled else { throw LumaError.message(L10n.t("app.error.install_service_for_network")) }
             try await app.requireExtendedHelperIfNeeded(isComposition:compositionProfile,rules:customRules,ruleSubscriptions:ruleSnapshots)
             if !replay { touched = true }
             if !app.helperActive, !(await app.runner.stop()) { throw LumaError.message(L10n.t("app.error.local_core_not_stopped")) }
+            if app.recovery.reason == .terminated {
+                guard app.network.routeReady,cycle == app.network.sleepCycle,app.network.deferredPause == nil,
+                      !app.shuttingDown,!Task.isCancelled else { throw CancellationError() }
+            }
             let version = try app.coreUpdates.activationVersion()
+            let effective = helperSettings(proposed,for:app)
             let result: HelperResponse
             do {
-                var command = HelperRequest(action:app.helperActive ? "apply":"start",source:content,rules:customRules,settings:proposed,secret:app.secret,strategies:groupStrategies,coreVersion:version,selections:selections,ruleSubscriptions:ruleSnapshots)
+                var command = HelperRequest(action:app.helperActive ? "apply":"start",source:content,rules:customRules,settings:effective,secret:app.secret,strategies:groupStrategies,coreVersion:version,selections:selections,ruleSubscriptions:ruleSnapshots)
                 command.coldStart = coldStart && command.action == "start"
                 result = try await app.helper.send(command,onDispatch:{
                     if coldStart { app.lifecycle.coldStartPending = false }
@@ -226,12 +252,19 @@ final class ConfigurationCoordinator {
             app.helperActive = true; app.serviceRunning = result.running
             guard result.running else { throw LumaError.message(L10n.t("app.error.helper_core_not_running")) }
             if !replay { activated = true }
-            if proposed.systemProxy && result.exclusiveProxyActive != true {
+            if effective.systemProxy && result.exclusiveProxyActive != true {
                 let message = L10n.t("proxy.exclusive_failed") + " " + result.message
                 guard !request.waitsForCommit,!replay else { throw LumaError.message(message) }
-                proposed.systemProxy = false
-                app.report(LumaError.message(message))
-                try await app.store.saveSettingsAsync(proposed)
+                if app.recovery.reason == .terminated {
+                    // Helper started the core, but the preference lock was busy.
+                    // Keep the request and let the lease monitor retry just that part.
+                    needsProxyRecovery = true
+                    app.appendLog(level:"warning",source:L10n.t("log.source.network_recovery"),message:message)
+                } else {
+                    proposed.systemProxy = false
+                    app.report(LumaError.message(message))
+                    try await app.store.saveSettingsAsync(proposed)
+                }
             }
         } else {
             if !replay { touched = true }
@@ -277,6 +310,7 @@ final class ConfigurationCoordinator {
             persistNodeSources:false, preserveLiveSelection:false)
         pending = (prepared.metadata,compositionProfile)
         if !replay && (request.waitsForCommit || !persistNodeSources) { return result }
+        if needsProxyRecovery { app.proxyRecovery = ProxyRecovery() }
         app.database.settings = proposed
         await publish(app)
         if persistNodeSources,let warning = result.warning { app.notice = warning }
@@ -302,6 +336,7 @@ final class ConfigurationCoordinator {
         app.ruleTargetGroups = metadata.ruleTargetGroups
         guard !app.shuttingDown else { return }
         app.coreReady = true
+        if !app.database.settings.systemProxy { app.proxyRecovery = nil }
         if !app.recovery.isRunning { app.network.retrySnapshot = nil }
         app.recovery.configurationApplied()
         app.restartStreams()
@@ -346,7 +381,7 @@ final class ConfigurationCoordinator {
         if app.helperActive {
             try await app.requireExtendedHelperIfNeeded(isComposition:profile?.composition != nil,rules:effectiveRules,ruleSubscriptions:snapshots)
             do {
-                let result = try await app.helper.send(HelperRequest(action:"apply-routing",source:content,rules:effectiveRules,settings:state.settings,secret:app.secret,strategies:strategies,coreVersion:app.coreUpdates.activationVersion(),ruleSubscriptions:snapshots))
+                let result = try await app.helper.send(HelperRequest(action:"apply-routing",source:content,rules:effectiveRules,settings:helperSettings(state.settings,for:app),secret:app.secret,strategies:strategies,coreVersion:app.coreUpdates.activationVersion(),ruleSubscriptions:snapshots))
                 app.serviceRunning = result.running
                 if !result.running {
                     throw LumaError.message(L10n.t("app.error.helper_core_not_running"))

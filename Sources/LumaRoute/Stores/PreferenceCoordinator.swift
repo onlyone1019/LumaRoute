@@ -34,13 +34,41 @@ final class PreferenceCoordinator {
             }
         }
     }
-    func setNetwork(_ app: AppStore, tun: Bool? = nil,systemProxy: Bool? = nil) {
+    func setNetwork(_ app: AppStore, tun: Bool? = nil,systemProxy: Bool? = nil,cancellingRecovery: Bool = false) {
+        if app.network.deferPauseIfNeeded(app,tun:tun,systemProxy:systemProxy) { return }
         app.perform(L10n.t("busy.updating_takeover")) {
             var settings = app.database.settings
             if let tun { settings.tun = tun }
             if let systemProxy { settings.systemProxy = systemProxy }
             let previous = app.database
             guard settings != previous.settings else { return }
+            if !app.coreReady,app.recovery.reason == .terminated,tun != true,systemProxy != true {
+                // The old core has exited. Don't start it just to turn a switch off.
+                app.database.settings = settings
+                if !settings.systemProxy && !settings.tun {
+                    app.recovery.schedule(.interrupted,now:Date())
+                }
+                try await app.store.saveSettingsAsync(settings)
+                return
+            }
+            if (cancellingRecovery || app.proxyRecovery != nil),!settings.systemProxy {
+                // A late takeover can have succeeded even if its reply was lost.
+                // Never replay the enabled state on a failed pause or save.
+                app.coordinator.configurationRevision = UUID()
+                app.database.settings = settings
+                app.proxyRecovery = nil
+                if previous.settings.systemProxy { await app.monitor.retryRelease(app) }
+                if previous.settings.tun && !settings.tun {
+                    do { try await app.applyConfiguration(.init(settings:settings)) }
+                    catch {
+                        if app.coreReady { await app.handleRuntimeInterruption(error) }
+                        throw error
+                    }
+                }
+                try await app.store.saveSettingsAsync(settings)
+                if app.monitor.pendingProxyRelease { throw LumaError.message(L10n.t("proxy.release_unconfirmed")) }
+                return
+            }
             if (settings.tun || settings.systemProxy),app.helper.networkSetup != .ready {
                 app.lifecycle.pendingTakeover = .init(tun:tun,systemProxy:systemProxy)
                 try await app.authorizeService(networkReady:true)
@@ -61,6 +89,7 @@ final class PreferenceCoordinator {
         }
     }
     func saveSystemProxy(_ app: AppStore, _ enabled: Bool) async throws {
+        app.coordinator.configurationRevision = UUID()
         let started = ProcessInfo.processInfo.systemUptime
         let previous = app.database
         let response: HelperResponse
@@ -76,6 +105,7 @@ final class PreferenceCoordinator {
             guard response.running else { throw LumaError.message(L10n.t("app.error.helper_core_not_running")) }
             try await app.store.saveSettingsAsync(settings)
             app.database.settings = settings
+            app.proxyRecovery = nil
         }
         catch {
             let original = error
@@ -167,7 +197,15 @@ final class PreferenceCoordinator {
     func saveSettings(_ app: AppStore, _ settings: NetworkSettings) async throws {
         let previous = app.database
         guard settings != previous.settings else { return }
-        if settings.isApplicationOnlyChange(from:previous.settings) {
+        // Permit correcting e.g. a conflicting port even after the last
+        // restart failed. Validate before saving, then retry with the new ports.
+        let applicationOnly = settings.isApplicationOnlyChange(from:previous.settings)
+        let correctConfiguration = !applicationOnly && !app.coreReady && app.recovery.reason == .terminated
+        if correctConfiguration || applicationOnly {
+            if correctConfiguration {
+                let candidate = try await app.runner.prepareWithMetadata(source:nil,settings:settings,rules:[])
+                try await app.runner.validate(file:candidate.file)
+            }
             let wasEnabled = SMAppService.mainApp.status == .enabled
             let changesLogin = settings.autoLaunch != previous.settings.autoLaunch
             do {
@@ -178,6 +216,10 @@ final class PreferenceCoordinator {
                 var next = previous; next.settings = settings
                 try await app.store.saveSettingsAsync(settings)
                 app.database = next
+                if correctConfiguration {
+                    app.recovery.allowImmediateRetry()
+                    app.monitor.refreshPending = true
+                }
             } catch {
                 if changesLogin {
                     if wasEnabled && SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }

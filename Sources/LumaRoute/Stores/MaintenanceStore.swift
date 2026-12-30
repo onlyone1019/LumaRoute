@@ -18,6 +18,7 @@ extension AppStore {
     }
 
     private func switchCorePreservingTakeover(to artifact: CoreArtifact?) async throws {
+        guard !recoveringTakeover else { throw LumaError.message(L10n.t("proxy.pause_before_switch")) }
         let hadSystemProxy = database.settings.systemProxy
         let hadTUN = database.settings.tun
         let shouldRestore = connected

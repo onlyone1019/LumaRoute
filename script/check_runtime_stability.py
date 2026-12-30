@@ -24,8 +24,9 @@ command = ['xcrun', 'swiftc', '-swift-version', '6', '-parse-as-library',
            '-target', 'arm64-apple-macosx14.0', '-sdk', sdk,
            '-I', str(products / 'Modules'),
            '-I', str(build_root / 'checkouts/Yams/Sources/CYaml/include')]
-command += [str(ROOT / 'script/check_runtime_stability.swift'), str(ROOT / 'Tests/Fixtures/stability_helper.swift'),
-            str(ROOT / 'Tests/Fixtures/RuntimeFailureChecks.swift')]
+command += [str(ROOT / 'Tests/LumaRouteCoreTests/FixtureMixedPort.swift'),
+            str(ROOT / 'script/check_runtime_stability.swift'), str(ROOT / 'Tests/Fixtures/stability_helper.swift'),
+            str(ROOT / 'Tests/Fixtures/RuntimeFailureChecks.swift'), str(ROOT / 'Tests/Fixtures/WakeRecoveryChecks.swift')]
 command += [str(path) for path in sorted((ROOT / 'Sources/LumaRoute/Stores').glob('*.swift'))]
 for target in ['LumaRouteCore', 'Yams', 'CYaml']:
     objects = sorted((products / (target + '.build')).rglob('*.o'))

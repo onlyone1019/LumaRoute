@@ -3,7 +3,7 @@ import SQLite3
 import LumaRouteCore
 
 extension RuntimeStabilityCheck {
-    @MainActor static func checkFirstComposition(root: URL, database: AppDatabase, secret: String, startup: Bool) async throws {
+    @MainActor static func checkFirstComposition(root: URL, database: AppDatabase, secret: String, startup: Bool, resuming: Bool = false) async throws {
         let a = Profile(name:"A",isRemote:false), b = Profile(name:"B",isRemote:false)
         let content = "proxies: [{name: local, type: http, server: 127.0.0.1, port: 18771}]\nproxy-groups: [{name: pick, type: select, proxies: [local]}]\nrules: ['MATCH,pick']\n"
         var plan = SubscriptionComposition()
@@ -48,7 +48,12 @@ extension RuntimeStabilityCheck {
         app.store = try LocalStore(root:root,readOnly:true)
         app.helper.status = .enabled; app.helper.networkSetup = .ready; app.helper.running = false
         app.lifecycle.observedServiceState = app.helper.installationState
-        if startup {
+        if resuming {
+            app.helper.exclusiveProxyActive = false
+            app.network.lastRouteSnapshot = .init(satisfied:true,primaryInterface:"en0",gateways:[])
+            app.recovery.schedule(.terminated,now:.distantPast)
+            await app.recoverLocalCore()
+        } else if startup {
             app.recovery.schedule(.startup,now:.distantPast)
             await app.recoverLocalCore()
         } else { await app.refreshInstalledService() }
@@ -58,6 +63,18 @@ extension RuntimeStabilityCheck {
                "first composition reaches helper before cache write")
         expect(!app.coreReady && !app.helper.running && app.helper.calls.last == "stop",
                "first composition cache failure releases unconfirmed takeover")
+        if resuming {
+            expect(app.proxyRecovery == nil && app.recovery.reason == .terminated && app.database.settings.systemProxy,
+                   "failed composition cache write does not publish lease retry before startup")
+            app.store = disk
+            app.helper.startGrantsProxy = true
+            app.recovery.allowImmediateRetry()
+            await app.recoverLocalCore()
+            expect(app.coreReady && app.connected && app.helper.exclusiveProxyActive,
+                   "composition restarts after transient cache failure with busy lease")
+            await app.shutdown()
+            return
+        }
         expect(!app.lifecycle.pendingServiceRefresh && app.recovery.reason == .interrupted &&
                !app.database.settings.systemProxy,"first cache failure enters interrupted recovery")
         app.store = disk

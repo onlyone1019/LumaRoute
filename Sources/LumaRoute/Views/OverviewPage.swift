@@ -51,8 +51,8 @@ struct OverviewPage:View {
                         }
                         Spacer(minLength:12)
                         Button { store.toggleConnection() } label: {
-                            Label(store.connected ? L10n.t("action.pause_connection") : L10n.t("action.connect"),systemImage:store.connected ? "pause.fill":"play.fill")
-                        }.buttonStyle(.borderedProminent).disabled(store.busy || !store.coreReady)
+                            Label(store.canPause ? L10n.t("action.pause_connection") : L10n.t("action.connect"),systemImage:store.canPause ? "pause.fill":"play.fill")
+                        }.buttonStyle(.borderedProminent).disabled(!store.recoveringTakeover && (store.busy || !store.coreReady))
                     }
                     ViewThatFits(in:.horizontal) {
                         HStack(spacing:18) {

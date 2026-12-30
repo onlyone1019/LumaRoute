@@ -30,7 +30,7 @@ actor CoreRunner {
         return (yaml,file)
     }
     func validate(file: URL) {}
-    func ownsListener(_ port:Int) -> Bool { running }
+    func ownsListener(_ port:Int) -> Bool { running && failure != "foreign-listener" }
     func start(yaml: String,settings: NetworkSettings,reclaim:PortReclamation? = nil) throws {
         if failure == "restart-request" { throw CoreApplyError(recovery:.rolledBack,original:LumaError.message("fixture start failure")) }
         running = true
@@ -80,13 +80,19 @@ final class ManagedNetwork {
         applyCount += 1
         if failApply { throw LumaError.message("fixture network apply failed") }
     }
-    func applySystemProxy(settings: NetworkSettings) throws { try apply(settings:settings) }
-    func restore() throws {
+    func applySystemProxy(settings: NetworkSettings) throws {
+        try apply(settings:settings)
+        exclusive = settings.systemProxy
+    }
+    @discardableResult func restore() throws -> Bool {
+        let conflict = !ownsSettings
+        ownsSettings = true
         restoreCount += 1
         if failRestoreOnce {
             failRestoreOnce = false
             throw LumaError.message("fixture restore temporary failure")
         }
+        return conflict
     }
 }
 
@@ -328,8 +334,47 @@ final class ManagedNetwork {
                 fail("routing status changed network or stopped core")
             }
             print("PASS routing reports live lease state after reload without reapplying network settings")
+            let status = try await controller.execute(HelperRequest(action:"status"),uid:uid)
+            guard status.confirmedProxyRelease else { fail("lost lease still pending") }
+            await runner.setFailure("none")
+            var effective = previous
+            effective.systemProxy = false
+            let update = try await controller.execute(HelperRequest(action:"apply-routing",settings:effective,secret:secret),uid:uid)
+            guard update.running,update.exclusiveProxyActive == false,network.applyCount == applies,
+                  await controller.appliedSettings[uid] == effective else { fail("routing during lease loss") }
+            print("PASS TUN routing reload succeeds during lease recovery without acquiring the proxy")
+            let reacquire = HelperRequest(action:"system-proxy",systemProxyEnabled:true)
+            await runner.setFailure("foreign-listener")
+            do {
+                _ = try await controller.execute(reacquire,uid:uid)
+                fail("foreign listener accepted")
+            } catch {}
+            guard network.applyCount == applies,await runner.stopCount == stops else { fail("foreign listener changed takeover or core") }
+            await runner.setFailure("none")
+            let restored = try await controller.execute(reacquire,uid:uid)
+            guard restored.running,restored.exclusiveProxyActive == true,await controller.runners[uid] === runner,
+                  await runner.stopCount == stops,await controller.appliedSettings[uid] == previous else {
+                fail("proxy lease restoration replaced the runner or TUN")
+            }
+            print("PASS only the existing core's listener can regain the proxy lease, TUN survives")
         }
-        print("helper apply recovery suite passed: 19 scenarios")
+        do {
+            let controller = HelperController(app:root.appendingPathComponent("fixture.app"),usersDirectory:root.appendingPathComponent("service/users"))
+            await controller.prepareHealthOnly()
+            let start = HelperRequest(action:"start",settings:previous,secret:secret)
+            _ = try await controller.execute(start,uid:uid)
+            guard let runner = await controller.runners[uid],let network = await controller.networks[uid] else { fail("missing watchdog fixture") }
+            network.ownsSettings = false
+            _ = await runner.stop()
+            await controller.watchdog()
+            let status = try await controller.execute(HelperRequest(action:"status"),uid:uid)
+            guard !status.running,status.networkOwnershipLost == true else { fail("watchdog erased DNS conflict") }
+            _ = try await controller.execute(start,uid:uid)
+            let next = try await controller.execute(HelperRequest(action:"status"),uid:uid)
+            guard next.networkOwnershipLost != true else { fail("stale conflict after new start") }
+            print("PASS watchdog reports DNS conflict after restoring a terminated core")
+        }
+        print("helper apply recovery suite passed: 22 scenarios")
         #endif
     }
 }
